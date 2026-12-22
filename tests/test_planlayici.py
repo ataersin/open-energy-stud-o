@@ -99,3 +99,16 @@ def test_tani_savak_kapasitesi(ornek):
     with pytest.raises(CozumYok, match="Savak kapasitesi") as hata:
         planla(senaryo)
     assert sum(hata.value.tani.savak_asimi_m3s) == pytest.approx(168, rel=1e-5)
+
+
+def test_buyuk_rezervuarda_tam_sinirda_plan_bulunur(ornek):
+    # Toplam giriş toplam can suyuna eşit: tek çözüm hiç üretmemek ve başlangıç hacmine dönmek
+    senaryo = ornek(
+        rezervuar={"min_hm3": 19950, "maks_hm3": 20050, "baslangic_hm3": 20000},
+        giris_m3s=(29.0, 9.3, 26.6, 4.6, 23.4, 2.5),
+        can_suyu_m3s=(2.5, 4.6, 29.0, 23.4, 26.6, 9.3),
+        fiyat_tl_mwh=(100,) * 6,
+    )
+    s = planla(senaryo)
+    assert s.enerji_mwh == pytest.approx(0, abs=1e-3)
+    assert s.son_hacim_hm3 == pytest.approx(20000, abs=1e-6)

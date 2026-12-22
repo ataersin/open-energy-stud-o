@@ -65,7 +65,10 @@ def planla(senaryo: Senaryo) -> Sonuc:
     maliyet[2, model.hacim.stop - 1] = -1
     x = model.sirayla_coz(maliyet)
     if x is None:
-        raise CozumYok(tani_koy(senaryo))
+        tani = tani_koy(senaryo)
+        if not tani.mesajlar:
+            raise RuntimeError("Çözücü plan bulamadı ama eksik bir sınır da saptanamadı")
+        raise CozumYok(tani)
 
     sonuc = simule_et(senaryo, x[model.turbin], x[model.savak])
     if sonuc.ihlaller:
@@ -94,7 +97,11 @@ def tani_koy(senaryo: Senaryo) -> Tani:
 
 
 class _Model:
-    """Değişkenler: türbin debisi, savak debisi, hacim; `gevsek` ise ayrıca eksik miktarları."""
+    """Değişkenler: türbin debisi, savak debisi, hacim farkı; `gevsek` ise ayrıca eksikler.
+
+    Hacim, başlangıç hacmine göre fark olarak tutulur. Mutlak hacimle kurulan model binlerce
+    hm3'lük rezervuarda yuvarlama yüzünden çözülebilir planı reddedebiliyordu.
+    """
 
     def __init__(self, senaryo: Senaryo, gevsek: bool = False):
         n = senaryo.adim_sayisi
@@ -119,7 +126,6 @@ class _Model:
             denge += [-c * birim if baypas else sifir, sifir, *bosluk]
         self.A_eq = sp.hstack(denge, format="csr")
         self.b_eq = c * (np.array(senaryo.giris_m3s) - (can_suyu if baypas else 0))
-        self.b_eq[0] += rez.baslangic_hm3
 
         # A_ub x <= b_ub
         satirlar, sag = [], []
@@ -139,17 +145,18 @@ class _Model:
             son = sp.lil_array((1, self.boyut))
             son[0, 3 * n - 1] = son[0, self.son_eksik] = -1
             satirlar.append(son)
-            sag.append(np.array([-rez.son_min_hm3]))
+            sag.append(np.array([rez.baslangic_hm3 - rez.son_min_hm3]))
         self.A_ub = sp.vstack(satirlar, format="csr") if satirlar else None
         self.b_ub = np.concatenate(sag) if satirlar else None
 
         savak_ust = np.inf if gevsek or santral.savak_maks_m3s is None else santral.savak_maks_m3s
         self.sinirlar = [(0, santral.turbin_maks_m3s)] * n + [(0, savak_ust)] * n
-        self.sinirlar += [(rez.min_hm3, rez.maks_hm3)] * n
+        alt, ust = rez.min_hm3 - rez.baslangic_hm3, rez.maks_hm3 - rez.baslangic_hm3
+        self.sinirlar += [(alt, ust)] * n
         if gevsek:
             self.sinirlar += [(0, x) for x in can_suyu] + [(0, np.inf)] * (n + 2)
         else:
-            self.sinirlar[-1] = (rez.son_min_hm3, rez.maks_hm3)
+            self.sinirlar[-1] = (rez.son_min_hm3 - rez.baslangic_hm3, ust)
 
     def sirayla_coz(self, maliyetler: np.ndarray) -> np.ndarray | None:
         """Amaçları önem sırasıyla en küçükler. Çözüm yoksa None verir."""
