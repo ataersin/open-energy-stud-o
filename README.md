@@ -10,10 +10,9 @@ Depodaki bütün veriler sentetiktir.
 ## Windows uygulaması
 
 Model kurma, çalıştırma, grafikler, çalışmaları karşılaştırma ve ekonomik analiz tek pencerededir. Python
-gerekmez, internet istemez. Kurulum dosyasını
-[Windows paketi](https://github.com/ataersin/open-energy-stud-o/actions/workflows/paket.yml) sayfasındaki
-son başarılı çalışmanın altından indirebilirsiniz (GitHub'da oturum açmak gerekir). Dosya imzalı
-olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
+gerekmez, internet istemez.
+[Deneme sürümünün kurulum dosyasını indirin](https://github.com/ataersin/open-energy-stud-o/releases/download/deneme/HES-Planlayici-Kurulum.exe)
+ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
 
 Kaynak koddan açmak için, aşağıdaki kurulumdan sonra: `uv run hesplan ac`
 

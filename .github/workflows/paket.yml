@@ -3,6 +3,9 @@ name: Windows paketi
 on:
   pull_request:
     paths: ["src/**", "paket/**", "ornekler/**", "pyproject.toml", "uv.lock", ".github/workflows/paket.yml"]
+  push:
+    branches: [gelistirme]
+    paths: ["src/**", "paket/**", "ornekler/**", "pyproject.toml", "uv.lock", ".github/workflows/paket.yml"]
   workflow_dispatch:
 
 permissions:
@@ -62,3 +65,25 @@ jobs:
         with:
           name: HES-Planlayici-Kurulum
           path: dist/HES-Planlayici-Kurulum.exe
+
+  # Son deneme sürümünü tek bağlantıdan indirilebilir tutar
+  yayimla:
+    name: Deneme sürümünü yayımla
+    if: github.event_name == 'push'
+    needs: paket
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dosyalar
+          merge-multiple: true
+      - run: |
+          gh release delete deneme --yes --cleanup-tag || true
+          gh release create deneme dosyalar/HES-Planlayici-Kurulum.exe dosyalar/ekran.png \
+            --prerelease --target "$GITHUB_SHA" --title "Deneme sürümü" \
+            --notes "Geliştirme dalının son hâli. İndirmek için HES-Planlayici-Kurulum.exe dosyasına tıklayın. Dosya imzalı değildir. Araştırma ve eğitim içindir."
