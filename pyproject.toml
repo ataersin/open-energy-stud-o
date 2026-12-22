@@ -9,6 +9,9 @@ dependencies = [
     "scipy>=1.14",
 ]
 
+[project.scripts]
+hesplan = "hesplan.cli:main"
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
 
