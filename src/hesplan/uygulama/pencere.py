@@ -46,7 +46,7 @@ def _pencerede(sunucu: Sunucu, deneme: Path | None = None) -> bool:
         return False
     try:
         pencere = webview.create_window(
-            BASLIK, sunucu.adres, width=1320, height=860, min_size=(900, 600)
+            BASLIK, sunucu.adres, width=1320, height=860, min_size=(900, 600), maximized=True
         )
         # Windows'ta eski Internet Explorer motoruna düşmesin
         is_ = (_kendini_dene, (pencere, deneme)) if deneme else ()
