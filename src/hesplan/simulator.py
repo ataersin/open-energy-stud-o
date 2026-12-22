@@ -101,12 +101,16 @@ def simule_et(senaryo: Senaryo, turbin_m3s, savak_m3s) -> Sonuc:
     )
 
 
-def duz_isletme(senaryo: Senaryo) -> Sonuc:
-    """Karşılaştırma planı: fiyata bakmaz, gelen suyu bekletmeden türbinler, fazlasını savaklar."""
+def duz_plan(senaryo: Senaryo) -> tuple[list[float], list[float]]:
+    """Fiyata bakmayan plan: gelen suyu bekletmeden türbinler, fazlasını savaklar."""
     can_suyu_ayri = senaryo.santral.can_suyu_yolu == "baypas"
     turbin, savak = [], []
     for giris, can_suyu in zip(senaryo.giris_m3s, senaryo.can_suyu_m3s, strict=True):
         su = max(0.0, giris - can_suyu) if can_suyu_ayri else max(giris, can_suyu)
         turbin.append(min(su, senaryo.santral.turbin_maks_m3s))
         savak.append(su - turbin[-1])
-    return simule_et(senaryo, turbin, savak)
+    return turbin, savak
+
+
+def duz_isletme(senaryo: Senaryo) -> Sonuc:
+    return simule_et(senaryo, *duz_plan(senaryo))

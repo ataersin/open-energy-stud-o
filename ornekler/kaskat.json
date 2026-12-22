@@ -1,0 +1,7 @@
+{
+  "ad": "Sentetik iki santralli kaskat, 48 saat",
+  "santraller": [
+    { "senaryo_dosyasi": "kaskat_ust.json" },
+    { "senaryo_dosyasi": "kaskat_alt.json", "ulasim_saat": 3, "gecmis_birakilan_m3s": 30 }
+  ]
+}

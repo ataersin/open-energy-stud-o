@@ -12,7 +12,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from hesplan.fizik import guc_mw
-from hesplan.planlayici import COZUCU_AYARLARI, ESITLIK_PAYI
+from hesplan.planlayici import COZUCU_AYARLARI, ESITLIK_PAYLARI
 from hesplan.senaryo import Senaryo
 from hesplan.simulator import Sonuc
 
@@ -24,25 +24,15 @@ def yaz(senaryo: Senaryo, plan: Sonuc, duz: Sonuc, senaryo_yolu: Path, klasor: P
     (klasor / "run.json").write_text(
         json.dumps(kayit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    _plan_csv(senaryo, plan, klasor / "plan.csv")
+    plan_csv(senaryo, plan, klasor / "plan.csv")
     rapor = klasor / "rapor.html"
     rapor.write_text(html(senaryo, plan, duz), encoding="utf-8")
     return rapor
 
 
 def calisma_kaydi(senaryo: Senaryo, plan: Sonuc, duz: Sonuc, senaryo_yolu: Path) -> dict:
-    seri = senaryo_yolu.parent / json.loads(senaryo_yolu.read_text("utf-8-sig"))["seri_dosyasi"]
     return {
-        "senaryo": senaryo.ad,
-        "zaman_utc": datetime.now(UTC).isoformat(timespec="seconds"),
-        "girdi_sha256": {
-            yol.name: hashlib.sha256(yol.read_bytes()).hexdigest() for yol in (senaryo_yolu, seri)
-        },
-        "surumler": {
-            "python": platform.python_version(),
-            **{ad: version(ad) for ad in ("hesplan", "numpy", "scipy")},
-        },
-        "cozucu": {"yontem": "HiGHS", "amaclar_arasi_pay": ESITLIK_PAYI, **COZUCU_AYARLARI},
+        **ortak_kayit(senaryo.ad, senaryo_dosyalari(senaryo_yolu)),
         "sonuc": {
             "gelir_tl": plan.gelir_tl,
             "enerji_mwh": plan.enerji_mwh,
@@ -55,6 +45,25 @@ def calisma_kaydi(senaryo: Senaryo, plan: Sonuc, duz: Sonuc, senaryo_yolu: Path)
             "enerji_mwh": duz.enerji_mwh,
             "sinirlara_uyuyor": not duz.ihlaller,
         },
+    }
+
+
+def senaryo_dosyalari(yol: Path) -> list[Path]:
+    return [yol, yol.parent / json.loads(yol.read_text("utf-8-sig"))["seri_dosyasi"]]
+
+
+def ortak_kayit(ad: str, girdiler: list[Path]) -> dict:
+    return {
+        "senaryo": ad,
+        "zaman_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "girdi_sha256": {
+            yol.name: hashlib.sha256(yol.read_bytes()).hexdigest() for yol in girdiler
+        },
+        "surumler": {
+            "python": platform.python_version(),
+            **{paket: version(paket) for paket in ("hesplan", "numpy", "scipy")},
+        },
+        "cozucu": {"yontem": "HiGHS", "amaclar_arasi_paylar": ESITLIK_PAYLARI, **COZUCU_AYARLARI},
     }
 
 
@@ -84,7 +93,7 @@ def _satirlar(senaryo: Senaryo, plan: Sonuc):
     )
 
 
-def _plan_csv(senaryo: Senaryo, plan: Sonuc, yol: Path) -> None:
+def plan_csv(senaryo: Senaryo, plan: Sonuc, yol: Path) -> None:
     """Türkçe Excel'de doğrudan açılsın diye noktalı virgül ve ondalık virgül kullanır."""
     with yol.open("w", encoding="utf-8-sig", newline="") as dosya:
         yazici = csv.writer(dosya, delimiter=";")
@@ -140,6 +149,7 @@ def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
     ]
     veri = {
         "saat": saatler,
+        "adlar": ["Fiyat", "Türbin", "Hacim"],
         "seri": [[sayi(x, b) + " " + birim for x in s] for _, birim, s, b, _ in grafikler],
     }
     satirlar = "".join(
@@ -159,7 +169,7 @@ def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
         ),
         "GRAFIKLER": "".join(
             f"<figure><figcaption>{ad} <span>{birim}</span></figcaption>"
-            f"{_svg(seri, basamakli=i < 2, cizgiler=cizgiler, saatler=saatler, ilk=rez.baslangic_hm3)}</figure>"
+            f"{svg(seri, basamakli=i < 2, cizgiler=cizgiler, saatler=saatler, ilk=rez.baslangic_hm3)}</figure>"
             for i, (ad, birim, seri, _, cizgiler) in enumerate(grafikler)
         ),
         "KONTROL": _elle_kontrol(senaryo, plan, saatler),
@@ -172,7 +182,11 @@ def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
 def doldur(sablon_adi: str, parcalar: dict[str, str]) -> str:
     """Şablondaki {{AD}} yerlerini doldurur. Yerleştirilen metin yeniden taranmaz."""
     klasor = files("hesplan")
-    parcalar = {"STIL": klasor.joinpath("stil.css").read_text("utf-8"), **parcalar}
+    parcalar = {
+        "STIL": klasor.joinpath("stil.css").read_text("utf-8"),
+        "IMLEC": klasor.joinpath("imlec.js").read_text("utf-8"),
+        **parcalar,
+    }
     sablon = klasor.joinpath(sablon_adi).read_text("utf-8")
     return re.sub(r"\{\{(\w+)\}\}", lambda m: parcalar[m[1]], sablon)
 
@@ -199,7 +213,7 @@ def _elle_kontrol(senaryo: Senaryo, plan: Sonuc, saatler: list[str]) -> str:
 EN, BOY, SOL, UST, ALT = 760, 170, 58, 12, 26
 
 
-def _svg(seri, basamakli: bool, cizgiler, saatler, ilk: float) -> str:
+def svg(seri, basamakli: bool, cizgiler, saatler, ilk: float) -> str:
     n = len(seri)
     degerler = [*seri, *(y for _, y in cizgiler)]
     alt = min(degerler) if cizgiler else min(0, *degerler)

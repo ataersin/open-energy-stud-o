@@ -29,3 +29,4 @@ jobs:
       - run: uv run pytest
       - run: uv run hesplan ornekler/tek_santral.json
       - run: uv run hesplan ekonomi ornekler/yatirim.json
+      - run: uv run hesplan kaskat ornekler/kaskat.json

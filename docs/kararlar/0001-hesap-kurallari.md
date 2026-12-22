@@ -49,7 +49,7 @@ Fiyatın işareti kısıtlanmaz. Fiyat negatifse plan üretimi azaltır.
 
 Program yalnız "çözüm yok" demez. Sınırları en az ihlal eden durumu bulur ve eksiği söyler. Önce son
 hacim koşulu gevşetilir; can suyu ve savak kapasitesi ancak bu yetmezse gevşetilir. Eksik can suyu
-saatlere dağıtılırken en büyük saatlik eksik en küçük tutulur.
+ve savak aşımı saatlere dağıtılırken en büyük saatlik değer en küçük tutulur.
 
 ## Bilinen basitleştirmeler
 
