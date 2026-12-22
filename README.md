@@ -7,7 +7,16 @@ bulur ve grafikli bir rapor yazar.
 Bu araç araştırma ve eğitim içindir. Gerçek santral işletme kararlarında kullanılmamalıdır.
 Depodaki bütün veriler sentetiktir.
 
-## Kurulum ve ilk çalıştırma
+## Windows uygulaması
+
+Model kurma, çalıştırma, grafikler, çalışmaları karşılaştırma ve ekonomik analiz tek pencerededir. Python
+gerekmez, internet istemez.
+[Deneme sürümünün kurulum dosyasını indirin](https://github.com/ataersin/open-energy-stud-o/releases/download/deneme/HES-Planlayici-Kurulum.exe)
+ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
+
+Kaynak koddan açmak için, aşağıdaki kurulumdan sonra: `uv run hesplan ac`
+
+## Komut satırı: kurulum ve ilk çalıştırma
 
 1. [uv](https://docs.astral.sh/uv/getting-started/installation/) kurun.
 2. Bu sayfada **Code > Download ZIP** ile dosyaları indirip klasöre çıkarın.
@@ -54,7 +63,7 @@ havzadan gelen sudur.
 | `ulasim_saat` | Suyun üst santralden buraya ulaşma süresi, adım süresinin katı |
 | `gecmis_birakilan_m3s` | Dönem başlamadan önceki `ulasim_saat` içinde üstten bırakılan debi: tek sayı veya en eskiden yeniye liste |
 
-Ekonomik analiz şimdilik yalnız tek santral senaryosu alır.
+Kaskatın ekonomik analizi için `uv run hesplan ekonomi ornekler/kaskat_yatirim.json` çalıştırın.
 
 ## Ekonomik analiz
 
@@ -72,7 +81,7 @@ Yatırım, gider ve vergi girdilerinden NPV, IRR, LCOE, geri ödeme süresi ve d
 | `sabit_gider_tl_yil`, `degisken_gider_tl_mwh` | İşletme giderleri; değişken gider isteğe bağlı |
 | `vergi_orani`, `amortisman_yil`, `zarar_devir_yil` | Vergi girdileri, isteğe bağlı |
 | `yenileme_tl`, `hurda_tl` | `[[20, 250000000]]` 20. işletme yılındaki yenileme demektir; isteğe bağlı |
-| `uretim` | Yıllık senaryo dosyası ile `gelir_gerceklesme_orani`, ya da `yillik_enerji_mwh` ile `ortalama_fiyat_tl_mwh` |
+| `uretim` | Yıllık `senaryo_dosyasi` veya `kaskat_dosyasi` ile `gelir_gerceklesme_orani`, ya da `yillik_enerji_mwh` ile `ortalama_fiyat_tl_mwh` |
 
 Saatlik plan fiyatı önceden bildiği için geliri bir üst sınırdır. `gelir_gerceklesme_orani`, bunun ne
 kadarına ulaşılacağına dair sizin varsayımınızdır.
@@ -82,6 +91,7 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Hesap kuralları ve sınırlamalar](docs/kararlar/0001-hesap-kurallari.md)
 - [Ekonomik analiz kuralları](docs/kararlar/0002-ekonomik-analiz.md)
 - [Kaskat kuralları](docs/kararlar/0003-kaskat.md)
+- [Uygulama kararları](docs/kararlar/0004-uygulama.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme

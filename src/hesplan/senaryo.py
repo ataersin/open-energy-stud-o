@@ -164,17 +164,23 @@ def _seri_oku(yol: Path, baslangic: datetime, adim_saat: float) -> dict[str, tup
         raise SenaryoHatasi(f"Seri dosyası bulunamadı: {yol}") from None
     except UnicodeDecodeError:
         raise SenaryoHatasi(f"{yol.name} UTF-8 olarak kaydedilmeli") from None
+    return seri_coz(metin, yol.name, baslangic, adim_saat)
+
+
+def seri_coz(
+    metin: str, dosya: str, baslangic: datetime, adim_saat: float
+) -> dict[str, tuple[float, ...]]:
     satirlar = metin.splitlines()
     turkce = bool(satirlar) and ";" in satirlar[0]
     okuyucu = csv.DictReader(satirlar, delimiter=";" if turkce else ",")
     if sorted(okuyucu.fieldnames or []) != sorted(SUTUNLAR):
         raise SenaryoHatasi(
-            f"{yol.name} sütunları şunlar olmalı: {', '.join(SUTUNLAR)}. "
+            f"{dosya} sütunları şunlar olmalı: {', '.join(SUTUNLAR)}. "
             f"Bulunan: {', '.join(okuyucu.fieldnames or ['yok'])}"
         )
     seriler = {ad: [] for ad in SUTUNLAR[1:]}
     for i, satir in enumerate(okuyucu):
-        yer = f"{yol.name}, {i + 2}. satır"
+        yer = f"{dosya}, {i + 2}. satır"
         if None in satir or None in satir.values():
             raise SenaryoHatasi(f"{yer}: sütun sayısı başlıktakiyle aynı değil")
         beklenen = baslangic + i * timedelta(hours=adim_saat)

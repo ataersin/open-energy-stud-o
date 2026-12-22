@@ -15,7 +15,6 @@ HES simülasyonu ile ekonomik analizi birlikte yapan bir uygulama.
 
 - **Çekirdek arayüzü bilmez.** Hesap modülleri ekran, dosya seçici veya grafik kütüphanesi kullanmaz.
   Komut satırı ve uygulama aynı fonksiyonları çağırır.
-- **Arayüz teknolojisi 4. aşamanın başında seçilir.** Hedef masaüstü uygulaması olduğu için Streamlit
-  kesin seçim değildir; masaüstü seçenekleriyle küçük bir denemede karşılaştırılacak.
+- **Arayüz yerel bir web sayfasıdır**, kendi penceresinde açılır. Gerekçe: `docs/kararlar/0004-uygulama.md`.
 - **Ekonomik analiz planlayıcının gelirini üst sınır sayar.** Gerçekçi gelir için ayrı bir düşürme oranı
   kullanıcıdan istenir. Vergi, kur ve enflasyon varsayımları açık girdi olur.

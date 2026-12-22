@@ -1,0 +1,167 @@
+"""Ekranları ve hesap isteklerini yalnız bu bilgisayara sunan küçük sunucu."""
+
+import json
+import logging
+import re
+import secrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+
+from hesplan.planlayici import CozumYok
+from hesplan.senaryo import SenaryoHatasi
+from hesplan.uygulama import depo, model
+
+gunluk = logging.getLogger(__name__)
+DOSYALAR = {
+    "/uygulama.js": "text/javascript",
+    "/grafik.js": "text/javascript",
+    "/uygulama.css": "text/css",
+}
+EN_BUYUK_ISTEK = 200_000_000
+# Hata mesajlarındaki dosya alanı adlarının ekrandaki karşılıkları
+ALAN_ADLARI = {
+    "net_dusu_m": "Net düşü",
+    "verim": "Verim",
+    "turbin_maks_m3s": "En büyük türbin debisi",
+    "savak_maks_m3s": "Savak kapasitesi",
+    "can_suyu_yolu": "Can suyu yolu",
+    "min_hm3": "En az hacim",
+    "maks_hm3": "En çok hacim",
+    "baslangic_hm3": "Başlangıç hacmi",
+    "son_min_hm3": "Dönem sonu en az hacim",
+    "giris_m3s": "Gelen su",
+    "can_suyu_m3s": "Can suyu",
+    "fiyat_tl_mwh": "Fiyat",
+    "adim_saat": "Adım süresi",
+    "ulasim_saat": "Suyun ulaşım süresi",
+    "gecmis_birakilan_m3s": "Önceden bırakılan debi",
+    "yatirim_tl": "Yatırım",
+    "omur_yil": "İşletme süresi",
+    "iskonto_orani": "İskonto oranı",
+    "sabit_gider_tl_yil": "Yıllık sabit gider",
+    "degisken_gider_tl_mwh": "Değişken gider",
+    "vergi_orani": "Vergi oranı",
+    "amortisman_yil": "Amortisman süresi",
+    "zarar_devir_yil": "Zarar devir süresi",
+    "hurda_tl": "Hurda değeri",
+    "yenileme_tl": "Yenileme",
+    "gelir_gerceklesme_orani": "Gelir gerçekleşme oranı",
+}
+
+
+def ekran_dili(mesaj: str) -> str:
+    mesaj = mesaj.replace('"yila_olcekle": true yazın', '"Bir yıla oranla" kutusunu işaretleyin')
+    return re.sub(r"[a-z0-9_]+", lambda m: ALAN_ADLARI.get(m[0], m[0]), mesaj)
+
+
+def _disa_aktar(istek):
+    klasor = depo.disa_aktar(istek["proje"])
+    if istek.get("goster"):
+        try:
+            depo.klasoru_goster(klasor)
+        except OSError:  # dosyalar yazıldı; klasör penceresi açılamasa da yolu ekranda yazar
+            gunluk.exception("Klasör gösterilemedi")
+    return {"klasor": str(klasor)}
+
+
+ISLEMLER = {
+    "acilis": lambda i: {
+        "yeni": model.yeni_proje(),
+        "ornekler": [{"kod": k, "ad": a} for k, a in depo.ORNEKLER.items()],
+        "klasor": str(depo.ana_klasor()),
+        "son": depo.otomatik_ac(),
+    },
+    "projeler": lambda i: depo.listele(),
+    "ornek": lambda i: depo.ornek_ac(i["kod"]),
+    "ac": lambda i: depo.ac(i["ad"]),
+    "denetle": lambda i: depo.denetle(i["proje"]),
+    "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True),
+    "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
+    "calistir": lambda i: model.calistir(i["proje"]),
+    "ekonomi": lambda i: model.ekonomi_hesapla(i["proje"]),
+    "csv": lambda i: model.csv_al(i["metin"]),
+    "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
+    "disa_aktar": _disa_aktar,
+    "nabiz": lambda i: {},
+}
+
+
+class Sunucu(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), _Istek)
+        self.anahtar = secrets.token_urlsafe(24)
+        self.son_istek = time.monotonic()
+
+    @property
+    def adres(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}/?a={self.anahtar}"
+
+    def baslat(self) -> None:
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+class _Istek(BaseHTTPRequestHandler):
+    server: Sunucu
+
+    def log_message(self, *_):  # pencereli sürümde stderr yoktur
+        pass
+
+    def _yanit(self, kod: int, govde: bytes, tur: str) -> None:
+        self.send_response(kod)
+        self.send_header("Content-Type", tur + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(govde)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(govde)
+
+    def _json(self, kod: int, veri) -> None:
+        self._yanit(kod, json.dumps(veri, ensure_ascii=False).encode(), "application/json")
+
+    def _yerel(self) -> bool:
+        """Başka bir sitenin bu sunucuya ad çözümleme oyunuyla ulaşmasını önler."""
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+
+    def do_GET(self):
+        yol, _, sorgu = self.path.partition("?")
+        web = files("hesplan.uygulama") / "web"
+        if not self._yerel():
+            self._yanit(403, b"", "text/plain")
+        elif yol == "/" and secrets.compare_digest(sorgu, f"a={self.server.anahtar}"):
+            self._yanit(200, (web / "index.html").read_bytes(), "text/html")
+        elif yol in DOSYALAR:
+            self._yanit(200, (web / yol[1:]).read_bytes(), DOSYALAR[yol])
+        else:
+            self._yanit(404, b"", "text/plain")
+
+    def do_POST(self):
+        self.server.son_istek = time.monotonic()
+        anahtar = self.headers.get("X-Anahtar", "")
+        if not self._yerel() or not secrets.compare_digest(anahtar, self.server.anahtar):
+            return self._json(403, {"hata": "Bu istek uygulamadan gelmedi"})
+        islem = ISLEMLER.get(self.path.removeprefix("/api/"))
+        if islem is None:
+            return self._json(404, {"hata": "Bilinmeyen işlem"})
+        uzunluk = int(self.headers.get("Content-Length") or 0)
+        if uzunluk > EN_BUYUK_ISTEK:
+            return self._json(413, {"hata": "Dosya çok büyük"})
+        try:
+            self._json(200, islem(json.loads(self.rfile.read(uzunluk) or b"{}")))
+        except (SenaryoHatasi, CozumYok) as hata:
+            self._json(400, {"hata": ekran_dili(str(hata))})
+        except OSError as hata:
+            self._json(400, {"hata": f"Dosya yazılamadı veya okunamadı: {hata}"})
+        except Exception:  # noqa: BLE001 - hata ekranda ve günlükte görünsün
+            gunluk.exception("Beklenmeyen hata: %s", self.path)
+            self._json(
+                500, {"hata": "Beklenmeyen bir hata oldu. Projeyi kaydedip yeniden deneyin."}
+            )

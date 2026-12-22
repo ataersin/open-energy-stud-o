@@ -1,0 +1,92 @@
+:root {
+  --koyu: #0b4a5e; --zemin: #e9eff1; --kart: #fff; --yazi: #10262e; --soluk: #4d626a; --cizgi: #d3dcdf;
+  --su: #1a78a0; --ikinci: #c2510c; --hata: #b3261e; --secili: #dcebf0;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--zemin); color: var(--yazi); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { border: 1px solid #b9c7cc; border-radius: 5px; background: var(--kart); padding: 6px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--koyu); }
+button:disabled { opacity: .5; cursor: default; }
+button.ana { background: #f0b429; border-color: #f0b429; color: #10262e; font-weight: 600; }
+button.sade { border: 0; background: none; color: #0b5f7a; padding: 4px 6px; text-decoration: underline; }
+:focus-visible { outline: 3px solid #e8893f; outline-offset: 1px; }
+header { display: flex; align-items: center; gap: 14px; background: var(--koyu); color: #fff; padding: 8px 16px; }
+header strong { font-size: 17px; white-space: nowrap; }
+header input { flex: 0 1 340px; min-width: 120px; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 5px 8px; color: #fff; }
+header input:hover, header input:focus { border-color: #7fa9b7; }
+header .dugmeler { display: flex; gap: 6px; margin-left: auto; }
+header .dugmeler button { background: transparent; border-color: #5f8f9f; color: #fff; white-space: nowrap; }
+header .dugmeler button:hover:not(:disabled) { background: #1f6f8a; }
+#calistir { min-width: 124px; font-size: 16px; padding: 7px 18px; }
+#govde { flex: 1; display: flex; min-height: 0; }
+nav { width: 236px; flex: none; overflow-y: auto; background: var(--kart); border-right: 1px solid var(--cizgi); padding: 12px 8px; }
+nav h2 { font-size: 13px; font-weight: 600; color: var(--soluk); margin: 16px 8px 4px; }
+nav h2:first-child { margin-top: 0; }
+nav .satir { display: block; width: 100%; text-align: left; border: 0; border-radius: 4px; background: none; padding: 7px 10px; overflow-wrap: anywhere; }
+nav .satir:hover { background: #f1f5f6; }
+nav .satir[aria-current=true] { background: var(--secili); font-weight: 600; }
+nav .satir small { display: block; font-weight: 400; color: var(--soluk); }
+main { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 22px 40px; outline: none; }
+h1 { font-size: 21px; margin: 0 0 4px; }
+main h2 { font-size: 16px; margin: 0 0 10px; }
+.kart { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 6px; padding: 16px 18px; margin-top: 14px; }
+.izgara { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+.izgara .kart { margin-top: 0; }
+.izgara { margin-top: 14px; }
+.not { color: var(--soluk); font-size: 14px; margin: 4px 0; max-width: 75ch; }
+.ust { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ust .sag { margin-left: auto; }
+.alan { display: grid; grid-template-columns: 1fr 118px 62px; gap: 2px 8px; align-items: center; padding: 5px 0; }
+.alan input, .alan select { width: 100%; border: 1px solid #b9c7cc; border-radius: 4px; padding: 5px 8px; background: var(--kart); }
+.alan input { text-align: right; }
+.alan.genis { grid-template-columns: 1fr 188px; }
+.alan.genis input { text-align: left; }
+.alan span.birim { color: var(--soluk); font-size: 14px; }
+.alan .uyari { grid-column: 1 / -1; color: var(--hata); font-size: 13.5px; }
+.alan .uyari:empty { display: none; }
+input.hatali { border-color: var(--hata) !important; background: #fdf0ef; }
+label.kutu { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; }
+.olculer { display: flex; flex-wrap: wrap; gap: 14px 40px; margin-top: 12px; }
+.olculer span { display: block; color: var(--soluk); font-size: 14px; }
+.olculer b { font-size: 24px; font-weight: 600; }
+.bilgi { border-left: 0; background: #fdf4e3; border: 1px solid #ecd3a0; border-radius: 5px; padding: 8px 12px; margin-top: 12px; }
+.bilgi.hata { background: #fdf0ef; border-color: #e5b5b1; }
+svg { display: block; width: 100%; user-select: none; }
+svg text { fill: var(--soluk); font-size: 11.5px; }
+.sema { max-height: 250px; }
+.sema text { fill: var(--yazi); font-size: 9.5px; }
+.sema .ad { font-weight: 600; }
+.sema g[role=button] { cursor: pointer; outline: none; }
+.sema g[role=button]:focus-visible .cerceve, .sema .secili .cerceve { stroke: #e8893f; stroke-width: 2; }
+.grafik { margin-top: 12px; }
+.grafik .baslik { display: flex; gap: 14px; font-size: 14px; }
+.grafik .baslik b { font-weight: 600; }
+.grafik .baslik i, .aciklama i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle; }
+.grafik .deger { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--soluk); }
+.grafik svg { cursor: crosshair; touch-action: pan-y; }
+.cizgi { stroke: #e3e9eb; }
+.imlec { stroke: var(--yazi); stroke-width: 1; }
+.secim { fill: #1a78a022; }
+input[type=range] { width: 100%; accent-color: var(--su); }
+.tablo { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 14px; }
+th, td { text-align: right; padding: 5px 9px; border-bottom: 1px solid var(--cizgi); white-space: nowrap; }
+th { font-weight: 600; }
+th:first-child, td:first-child { text-align: left; }
+tr.secili td { background: var(--secili); }
+.veri td { padding: 0; border: 1px solid var(--cizgi); }
+.veri td:first-child { padding: 0 9px; }
+.veri input { width: 100%; min-width: 92px; border: 0; padding: 4px 9px; text-align: right; background: transparent; }
+.veri input:focus { outline: 2px solid var(--su); outline-offset: -2px; }
+.fark td { font-weight: 600; }
+footer { background: var(--kart); border-top: 1px solid var(--cizgi); padding: 5px 16px; font-size: 14px; color: var(--soluk); min-height: 31px; }
+footer.hata { color: var(--hata); font-weight: 600; }
+dialog { border: 0; border-radius: 8px; padding: 20px 22px; width: min(520px, 92vw); color: var(--yazi); box-shadow: 0 12px 48px #0005; }
+dialog::backdrop { background: #10262e88; }
+dialog h2 { margin: 0 0 10px; font-size: 18px; }
+dialog .liste { max-height: 260px; overflow-y: auto; margin: 6px 0 14px; }
+dialog .liste button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+dialog .alt { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+@media (max-width: 900px) { nav { width: 180px; } header strong { display: none; } }
