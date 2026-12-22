@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{BASLIK}}</title>
+<style>
+:root { color-scheme: light dark; --zemin: #fff; --yazi: #191919; --soluk: #666; --seri: #257de0; --izgara: #e7e7e7; }
+@media (prefers-color-scheme: dark) {
+  :root { --zemin: #191919; --yazi: #efefef; --soluk: #9c9c9c; --seri: #338ced; --izgara: #303030; }
+}
+body { background: var(--zemin); color: var(--yazi); font: 16px/1.5 system-ui, sans-serif; max-width: 800px; margin: 32px auto; padding: 0 16px; }
+h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 18px; margin: 32px 0 8px; }
+.kutular { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 20px 0; color: var(--soluk); }
+.kutular span { display: block; font-size: 14px; }
+.kutular strong { color: var(--yazi); font-size: 24px; font-weight: 600; }
+figure { margin: 20px 0 0; }
+figcaption { font-weight: 600; font-size: 15px; }
+figcaption span, .not { color: var(--soluk); font-weight: 400; font-size: 14px; }
+svg { width: 100%; display: block; touch-action: pan-y; }
+svg text { fill: var(--soluk); font-size: 11px; }
+.izgara { stroke: var(--izgara); }
+polyline { fill: none; stroke: var(--seri); stroke-width: 2; stroke-linejoin: round; }
+.imlec { stroke: var(--soluk); }
+#okuma { position: sticky; top: 0; background: var(--zemin); padding: 6px 0; min-height: 24px; font-size: 14px; color: var(--soluk); font-variant-numeric: tabular-nums; }
+.tablo { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; width: 100%; }
+th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--izgara); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+summary { cursor: pointer; font-weight: 600; margin-top: 32px; }
+</style>
+<h1>{{BASLIK}}</h1>
+<p>{{OZET}}</p>
+<div class="kutular">{{KUTULAR}}</div>
+<div id="okuma">Bir saatin değerlerini görmek için grafiğin üzerine gelin.</div>
+{{GRAFIKLER}}
+<h2>Bir adımı elle kontrol edin</h2>
+{{KONTROL}}
+<details><summary>Bütün adımlar</summary>
+<div class="tablo"><table>
+<thead><tr><th>Zaman<th>Fiyat TL/MWh<th>Giriş m³/s<th>Türbin m³/s<th>Savak m³/s<th>Hacim hm³<th>Güç MW<th>Gelir TL</thead>
+<tbody>{{SATIRLAR}}</tbody></table></div></details>
+<h2>Sınırlamalar</h2>
+<p class="not">Fiyatın önceden bilindiği varsayılır, bu yüzden gelir bir üst sınırdır. Net düşü ve verim sabittir. Ünite açma kapama ve en küçük türbin debisi hesaba katılmaz. Araştırma ve eğitim içindir; gerçek santral işletme kararlarında kullanmayın.</p>
+<script type="application/json" id="veri">{{VERI}}</script>
+<script>
+const veri = JSON.parse(document.getElementById("veri").textContent);
+const adlar = ["Fiyat", "Türbin", "Hacim"], okuma = document.getElementById("okuma");
+const cizimler = [...document.querySelectorAll("svg")];
+for (const svg of cizimler) svg.addEventListener("pointermove", (olay) => {
+  const kutu = svg.getBoundingClientRect(), n = +svg.dataset.n, adim = (760 - 58 - 10) / n;
+  const x = (olay.clientX - kutu.left) / kutu.width * 760;
+  const i = Math.min(n - 1, Math.max(0, Math.floor((x - 58) / adim)));
+  okuma.textContent = veri.saat[i] + "  ·  " + adlar.map((ad, k) => ad + " " + veri.seri[k][i]).join("  ·  ");
+  for (const s of cizimler) for (const u of ["x1", "x2"]) s.querySelector(".imlec").setAttribute(u, 58 + (i + 0.5) * adim);
+});
+</script>
+</html>
