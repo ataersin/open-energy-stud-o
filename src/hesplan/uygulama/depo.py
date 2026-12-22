@@ -1,0 +1,163 @@
+"""Projeleri kullanıcının klasöründe saklar ve raporları oraya yazar."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from hesplan.ekonomi import degerlendir
+from hesplan.ekonomi_rapor import ekonomi_html
+from hesplan.kaskat import Kaskat, kaskat_oku
+from hesplan.kaskat_rapor import kaskat_html
+from hesplan.rapor import html, plan_csv
+from hesplan.senaryo import SenaryoHatasi, senaryo_oku
+from hesplan.uygulama.model import (
+    coz,
+    ekonomi_girdisi,
+    gelenli_senaryo,
+    kaskata_cevir,
+    projeye_cevir,
+)
+
+UZANTI = ".hes.json"
+OTOMATIK = "otomatik-kayit.json"
+WINDOWS_ADLARI = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"{a}{i}" for a in ("COM", "LPT") for i in range(10)),
+}
+ORNEKLER = {
+    "tek": "Tek santral, 24 saat",
+    "kaskat": "İki santralli kaskat, 48 saat",
+    "yatirim": "Yatırım analizi, bir yıl",
+}
+
+
+def ana_klasor() -> Path:
+    ozel = os.environ.get("HESPLAN_KLASOR")
+    return Path(ozel) if ozel else Path.home() / "HES Planlayici"
+
+
+def _dosya(ad: str) -> Path:
+    temiz = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", ad if isinstance(ad, str) else "").strip(" .")[
+        :80
+    ]
+    if not temiz:
+        raise SenaryoHatasi("Projeye bir ad verin")
+    if temiz.split(".")[0].upper() in WINDOWS_ADLARI:
+        temiz += "-proje"
+    return ana_klasor() / (temiz + UZANTI)
+
+
+def listele() -> list[dict]:
+    dosyalar = sorted(
+        ana_klasor().glob("*" + UZANTI), key=lambda y: y.stat().st_mtime, reverse=True
+    )
+    return [{"ad": y.name.removesuffix(UZANTI), "zaman": y.stat().st_mtime} for y in dosyalar]
+
+
+def kaydet(proje: dict, uzerine_yaz: bool) -> dict:
+    """Var olan başka bir projenin üzerine ancak `uzerine_yaz` ile yazar."""
+    yol = _dosya(proje.get("ad"))
+    if yol.exists() and not uzerine_yaz:
+        return {"var": True, "ad": yol.name.removesuffix(UZANTI)}
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    _yaz(yol, proje)
+    return {"var": False, "ad": yol.name.removesuffix(UZANTI), "yol": str(yol)}
+
+
+def ac(ad: str) -> dict:
+    yol = _dosya(ad)
+    try:
+        return denetle(json.loads(yol.read_text(encoding="utf-8-sig")))
+    except FileNotFoundError:
+        raise SenaryoHatasi(f"Proje bulunamadı: {ad}") from None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise SenaryoHatasi(f"{yol.name} okunamadı, dosya bozulmuş olabilir") from None
+
+
+def denetle(proje) -> dict:
+    """Dışarıdan gelen proje dosyasının ekranda açılabileceğini denetler."""
+    try:
+        kaskata_cevir(proje)
+    except (TypeError, AttributeError, KeyError):  # alan var ama türü yanlış
+        raise SenaryoHatasi(
+            "Proje dosyasındaki alanlar okunamadı, dosya bozulmuş olabilir"
+        ) from None
+    if proje.get("surum") != 1:
+        raise SenaryoHatasi("Bu proje dosyası uygulamanın başka bir sürümüyle yazılmış")
+    proje.setdefault("ekonomi", None)
+    proje.setdefault("calismalar", [])
+    return proje
+
+
+def otomatik_kaydet(proje: dict) -> None:
+    """Pencere kapansa da son hâl kaybolmasın diye ayrı bir dosyaya yazar."""
+    ana_klasor().mkdir(parents=True, exist_ok=True)
+    _yaz(ana_klasor() / OTOMATIK, proje)
+
+
+def otomatik_ac() -> dict | None:
+    try:
+        return denetle(json.loads((ana_klasor() / OTOMATIK).read_text(encoding="utf-8")))
+    except (OSError, ValueError):  # yoksa veya yarım kalmışsa yeni projeyle açılır
+        return None
+
+
+def _yaz(yol: Path, proje: dict) -> None:
+    gecici = yol.with_name(yol.name + ".yeni")  # yarıda kalan yazma eski dosyayı bozmasın
+    gecici.write_text(json.dumps(proje, ensure_ascii=False), encoding="utf-8")
+    gecici.replace(yol)
+
+
+def _ornek_klasoru() -> Path:
+    paket = Path(__file__).resolve().parents[1] / "ornekler"
+    return paket if paket.is_dir() else Path(__file__).resolve().parents[3] / "ornekler"
+
+
+def ornek_ac(ad: str) -> dict:
+    klasor = _ornek_klasoru()
+    if ad == "tek":
+        s = senaryo_oku(klasor / "tek_santral.json")
+        return projeye_cevir(Kaskat(s.ad, (s,)))
+    if ad == "kaskat":
+        return projeye_cevir(kaskat_oku(klasor / "kaskat.json"))
+    if ad == "yatirim":
+        veri = json.loads((klasor / "yatirim.json").read_text(encoding="utf-8"))
+        uretim = veri.pop("uretim")
+        s = senaryo_oku(klasor / uretim["senaryo_dosyasi"])
+        baslik = veri.pop("ad")
+        veri["gelir_gerceklesme_orani"] = uretim["gelir_gerceklesme_orani"]
+        return projeye_cevir(Kaskat(baslik, (s,)), veri)
+    raise SenaryoHatasi(f"Örnek bulunamadı: {ad}")
+
+
+def disa_aktar(proje: dict) -> Path:
+    """HTML raporu, santral başına Excel CSV'sini ve varsa ekonomi raporunu yazar."""
+    kaskat, plan, ayri, duz = coz(proje)
+    klasor = ana_klasor() / (_dosya(proje.get("ad")).name.removesuffix(UZANTI) + " - rapor")
+    klasor.mkdir(parents=True, exist_ok=True)
+    if len(kaskat.santraller) == 1:
+        metin = html(kaskat.santraller[0], plan.santraller[0], duz.santraller[0])
+    else:
+        metin = kaskat_html(kaskat, plan, ayri, duz)
+    (klasor / "rapor.html").write_text(metin, encoding="utf-8")
+    for i, sonuc in enumerate(plan.santraller):
+        plan_csv(gelenli_senaryo(kaskat, plan, i), sonuc, klasor / f"plan_{i + 1}.csv")
+    if proje.get("ekonomi"):
+        girdi = ekonomi_girdisi(proje)
+        ana, d = degerlendir(girdi.ana), degerlendir(girdi.duz) if girdi.duz else None
+        (klasor / "ekonomi.html").write_text(ekonomi_html(girdi, ana, d), encoding="utf-8")
+    return klasor
+
+
+def klasoru_goster(klasor: Path) -> None:
+    klasor.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        os.startfile(klasor)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(klasor)])

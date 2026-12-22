@@ -6,6 +6,8 @@ from conftest import ORNEK
 
 from hesplan.cli import main
 from hesplan.ekonomi import Proje, degerlendir
+from hesplan.kaskat import kaskat_oku
+from hesplan.planlayici import planla_kaskat
 from hesplan.proje import proje_oku
 from hesplan.senaryo import SenaryoHatasi
 
@@ -87,3 +89,10 @@ def test_elle_yazilan_uretim_ve_hata_kodu(dosya, tmp_path, capsys):
     assert main(["ekonomi", str(yol), "--cikti", str(tmp_path)]) == 0
     assert main(["ekonomi", str(dosya(GUNLUK)), "--cikti", str(tmp_path)]) == 1
     assert "yila_olcekle" in capsys.readouterr().err
+
+
+def test_kaskat_dosyasi_ile_ekonomi():
+    girdi = proje_oku(ORNEK.with_name("kaskat_yatirim.json"))
+    plan = planla_kaskat(kaskat_oku(ORNEK.with_name("kaskat.json")))
+    assert girdi.ana.yillik_enerji_mwh == pytest.approx(plan.enerji_mwh * 8760 / 48)
+    assert len(girdi.notlar) == 2 and girdi.duz is not None

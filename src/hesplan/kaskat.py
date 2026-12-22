@@ -98,17 +98,24 @@ def kaskat_oku(yol: str | Path) -> Kaskat:
         senaryo = senaryo_oku(yol.parent / s["senaryo_dosyasi"])
         senaryolar.append(senaryo)
         if i:
-            _sayi("ulasim_saat", s["ulasim_saat"])
-            adim = max(0, round(s["ulasim_saat"] / senaryo.adim_saat))
-            gecmis = s.get("gecmis_birakilan_m3s", [] if adim == 0 else None)
-            if gecmis is None:
-                raise SenaryoHatasi(
-                    f"{yer}: gecmis_birakilan_m3s yazılmalı. Dönem başlamadan önceki "
-                    f"{s['ulasim_saat']:g} saatte üst santralin bıraktığı debidir"
-                )
-            gecmis = tuple(gecmis) if isinstance(gecmis, list) else (gecmis,) * adim
-            baglantilar.append(Baglanti(s["ulasim_saat"], gecmis))
+            gecmis = s.get("gecmis_birakilan_m3s")
+            baglantilar.append(baglanti_kur(s["ulasim_saat"], gecmis, senaryo.adim_saat, yer))
     return Kaskat(veri["ad"], tuple(senaryolar), tuple(baglantilar))
+
+
+def baglanti_kur(ulasim_saat, gecmis, adim_saat: float, yer: str) -> Baglanti:
+    """`gecmis`: tek sayı, gecikme adımı kadar sayı içeren liste veya gecikme yoksa None."""
+    _sayi("ulasim_saat", ulasim_saat)
+    adim = max(0, round(ulasim_saat / adim_saat))
+    if gecmis is None:
+        if adim:
+            raise SenaryoHatasi(
+                f"{yer}: gecmis_birakilan_m3s yazılmalı. Dönem başlamadan önceki "
+                f"{ulasim_saat:g} saatte üst santralin bıraktığı debidir"
+            )
+        gecmis = []
+    gecmis = tuple(gecmis) if isinstance(gecmis, list) else (gecmis,) * adim
+    return Baglanti(ulasim_saat, gecmis)
 
 
 def simule_kaskat(kaskat: Kaskat, planlar) -> KaskatSonucu:

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HES Planlayıcı</title>
+<link rel="stylesheet" href="uygulama.css">
+</head>
+<body>
+<header>
+  <strong>HES Planlayıcı</strong>
+  <input id="proje-adi" aria-label="Proje adı" maxlength="80" spellcheck="false">
+  <div class="dugmeler">
+    <button data-is="yeni">Yeni</button>
+    <button data-is="ac">Aç</button>
+    <button data-is="kaydet">Kaydet</button>
+    <button data-is="geri" disabled>Geri al</button>
+    <button data-is="rapor">Rapor çıkar</button>
+  </div>
+  <button id="calistir" class="ana">Çalıştır</button>
+</header>
+<div id="govde">
+  <nav aria-label="Proje"></nav>
+  <main tabindex="-1"></main>
+</div>
+<footer role="status"></footer>
+<dialog></dialog>
+<script type="module" src="uygulama.js"></script>
+</body>
+</html>

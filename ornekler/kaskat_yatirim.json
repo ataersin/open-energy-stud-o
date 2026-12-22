@@ -1,0 +1,16 @@
+{
+  "ad": "Sentetik kaskat yatırımı, 67 MW",
+  "uretim": {
+    "kaskat_dosyasi": "kaskat.json",
+    "gelir_gerceklesme_orani": 0.85,
+    "yila_olcekle": true
+  },
+  "yatirim_tl": [
+    1200000000,
+    1500000000
+  ],
+  "omur_yil": 40,
+  "iskonto_orani": 0.08,
+  "sabit_gider_tl_yil": 60000000,
+  "vergi_orani": 0.25
+}
