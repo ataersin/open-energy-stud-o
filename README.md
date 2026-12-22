@@ -37,6 +37,25 @@ Rapor `sonuclar/tek_santral/rapor.html` dosyasına yazılır, tarayıcıda açı
 CSV sütunları: `zaman`, `giris_m3s`, `can_suyu_m3s`, `fiyat_tl_mwh`. Türkçe Excel'in noktalı virgüllü,
 ondalık virgüllü CSV dosyası da okunur.
 
+## Kaskat: aynı akarsudaki santraller
+
+```
+uv run hesplan kaskat ornekler/kaskat.json
+```
+
+Üst santralin bıraktığı suyun alttakine gecikmeyle ulaşmasını hesaba katar ve bütün santralleri birlikte
+planlar. Rapor, bunu her santrali ayrı planlamayla karşılaştırır. Kaskat dosyası santralleri yukarıdan
+aşağıya sıralar; her santral yukarıdaki senaryo biçimindedir ve alttakinin `giris_m3s` sütunu yalnız ara
+havzadan gelen sudur.
+
+| Alan | Anlamı |
+| --- | --- |
+| `senaryo_dosyasi` | Santralin senaryo dosyası |
+| `ulasim_saat` | Suyun üst santralden buraya ulaşma süresi, adım süresinin katı |
+| `gecmis_birakilan_m3s` | Dönem başlamadan önceki `ulasim_saat` içinde üstten bırakılan debi: tek sayı veya en eskiden yeniye liste |
+
+Ekonomik analiz şimdilik yalnız tek santral senaryosu alır.
+
 ## Ekonomik analiz
 
 ```
@@ -62,6 +81,7 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 
 - [Hesap kuralları ve sınırlamalar](docs/kararlar/0001-hesap-kurallari.md)
 - [Ekonomik analiz kuralları](docs/kararlar/0002-ekonomik-analiz.md)
+- [Kaskat kuralları](docs/kararlar/0003-kaskat.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme
