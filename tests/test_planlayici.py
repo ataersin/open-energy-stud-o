@@ -112,3 +112,40 @@ def test_buyuk_rezervuarda_tam_sinirda_plan_bulunur(ornek):
     s = planla(senaryo)
     assert s.enerji_mwh == pytest.approx(0, abs=1e-3)
     assert s.son_hacim_hm3 == pytest.approx(20000, abs=1e-6)
+
+
+def test_cok_kucuk_rezervuarda_sonraki_amac_cokmez(ornek):
+    # 1 m3/s gelir, bir saat, türbin en çok 1: tek adımda k x 1000, k = 9,81 x 118 x 0,7 / 1000
+    s = planla(
+        ornek(
+            santral={
+                "net_dusu_m": 118,
+                "verim": 0.7,
+                "turbin_maks_m3s": 1,
+                "savak_maks_m3s": 2,
+                "can_suyu_yolu": "turbin",
+            },
+            rezervuar={
+                "min_hm3": 0.0036,
+                "maks_hm3": 0.018,
+                "baslangic_hm3": 0.0144,
+                "son_min_hm3": 0.0108,
+            },
+            giris_m3s=(0,),
+            can_suyu_m3s=(1,),
+            fiyat_tl_mwh=(1000,),
+        )
+    )
+    assert s.gelir_tl == pytest.approx(9.81 * 118 * 0.7, **YAKIN)
+
+
+def test_savak_asimi_saatlere_yayilir(ornek):
+    # Her saat 17 savaklanmalı, kapasite 10: en küçük tepe değeri 7
+    senaryo = ornek(giris_m3s=80, rezervuar={"baslangic_hm3": 8}, santral={"savak_maks_m3s": 10})
+    assert max(tani_koy(senaryo).savak_asimi_m3s) == pytest.approx(7, rel=1e-5)
+
+
+def test_bir_metrekupten_kucuk_eksik_de_soylenir(ornek):
+    senaryo = ornek(giris_m3s=0, can_suyu_m3s=0, rezervuar={"son_min_hm3": 5 + 5e-7})
+    with pytest.raises(CozumYok, match="0.50 m3 eksik"):
+        planla(senaryo)

@@ -40,3 +40,12 @@ Son hacim koşulu her rezervuara ayrı uygulanır. Bütün santraller aynı zama
 - Gecikme debiden bağımsızdır; gerçekte yüksek debide su daha hızlı gider.
 - Alt rezervuarın seviyesi üst santralin düşüsünü etkilemez.
 - Yalnız tek kol vardır; iki kolun birleştiği düzen desteklenmez.
+- Ekonomik analiz henüz kaskat dosyası almaz.
+
+## Doğrulama (2026-12-22)
+
+- Planlayıcıyı görmeden yazılan bir dinamik programlama çözücüsü 4.000 küçük rastgele kaskatta aynı
+  çözülebilirlik sonucunu ve aynı geliri verdi.
+- RTC-Tools 2.8.3 ile 168 saatlik, 3 saat gecikmeli üç kaskatta gelir farkı %0,0000001 oldu. Bu,
+  amaçlar arasında bırakılan paydır. Karşılaştırmada dönem öncesi debi sabit alındı: RTC-Tools'a verdiğimiz
+  değişken geçmiş serisinin yalnız son değeri kullanıldı. Değişken geçmiş ilk yöntemle denetlendi.

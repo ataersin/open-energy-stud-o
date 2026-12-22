@@ -1,0 +1,17 @@
+{
+  "ad": "Alt santral",
+  "baslangic": "2026-01-01T00:00+03:00",
+  "adim_saat": 1,
+  "santral": {
+    "net_dusu_m": 50,
+    "verim": 0.9,
+    "turbin_maks_m3s": 55,
+    "can_suyu_yolu": "turbin"
+  },
+  "rezervuar": {
+    "min_hm3": 1,
+    "maks_hm3": 1.4,
+    "baslangic_hm3": 1.2
+  },
+  "seri_dosyasi": "kaskat_alt.csv"
+}

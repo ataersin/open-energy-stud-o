@@ -10,12 +10,13 @@ import scipy.sparse as sp
 from scipy.optimize import linprog
 
 from hesplan.fizik import guc_mw
-from hesplan.kaskat import Kaskat, KaskatSonucu, simule_kaskat
+from hesplan.kaskat import Kaskat, KaskatSonucu, simule_kaskat, yurut
 from hesplan.senaryo import Senaryo
 from hesplan.simulator import Sonuc
 
-# Bir amaç sabitlenip sonrakine geçilirken bırakılan göreli pay
-ESITLIK_PAYI = 1e-9
+# Bir amaç sabitlenip sonrakine geçilirken bırakılan göreli pay. Küçük pay çözücünün kendi
+# toleransına takılırsa sıradaki denenir; hiçbiri olmazsa önceki amacın planı geçerli kalır.
+ESITLIK_PAYLARI = (1e-9, 1e-8, 1e-7)
 COZUCU_AYARLARI = {"primal_feasibility_tolerance": 1e-9, "dual_feasibility_tolerance": 1e-9}
 
 
@@ -30,8 +31,10 @@ class Tani:
     @property
     def mesajlar(self) -> list[str]:
         mesajlar = []
-        if self.son_hacim_eksik_hm3 > 1e-6:
-            mesajlar.append(f"Son hacim hedefi {self.son_hacim_eksik_hm3:.4f} hm3 eksik kalıyor.")
+        eksik = self.son_hacim_eksik_hm3
+        if eksik > 2e-9:
+            miktar = f"{eksik:.4f} hm3" if eksik >= 1e-3 else f"{max(0.01, eksik * 1e6):.2f} m3"
+            mesajlar.append(f"Son hacim hedefi {miktar} eksik kalıyor.")
         for ad, seri in (
             ("Can suyu", self.can_suyu_eksik_m3s),
             ("Savak kapasitesi", self.savak_asimi_m3s),
@@ -109,6 +112,16 @@ def planla_kaskat(kaskat: Kaskat) -> KaskatSonucu:
     return sonuc
 
 
+def planla_ayri_ayri(kaskat: Kaskat) -> KaskatSonucu:
+    """Karşılaştırma: her santral, altındakini düşünmeden yalnız kendi gelirini en yüksek yapar."""
+
+    def sec(i, senaryo):
+        plan = planla(senaryo)
+        return plan.turbin_m3s, plan.savak_m3s
+
+    return yurut(kaskat, sec)
+
+
 def tani_koy(senaryo: Senaryo) -> Tani:
     return tani_koy_kaskat(Kaskat(senaryo.ad, (senaryo,)))[0]
 
@@ -120,7 +133,7 @@ def tani_koy_kaskat(kaskat: Kaskat) -> list[Tani]:
     for blok, bas in zip(model.bloklar, model.baslar, strict=True):
         maliyet[0, _kaydir(blok.can_eksik, bas)] = maliyet[0, _kaydir(blok.savak_asim, bas)] = 1
         maliyet[1, bas + blok.son_eksik] = 1
-        maliyet[2, bas + blok.en_buyuk_eksik] = 1
+        maliyet[2, bas + blok.en_buyuk_eksik] = maliyet[2, bas + blok.en_buyuk_asim] = 1
     x = model.sirayla_coz(maliyet)
     if x is None:
         raise RuntimeError("Tanı modeli çözülemedi")
@@ -156,13 +169,13 @@ class _SantralModeli:
 
         self.turbin, self.savak, self.hacim = slice(0, n), slice(n, 2 * n), slice(2 * n, 3 * n)
         self.can_eksik, self.savak_asim = slice(3 * n, 4 * n), slice(4 * n, 5 * n)
-        self.son_eksik, self.en_buyuk_eksik = 5 * n, 5 * n + 1
-        self.boyut = 5 * n + 2 if gevsek else 3 * n
+        self.son_eksik, self.en_buyuk_eksik, self.en_buyuk_asim = 5 * n, 5 * n + 1, 5 * n + 2
+        self.boyut = 5 * n + 3 if gevsek else 3 * n
 
         birim = sp.eye_array(n, format="csr")
         sifir = sp.csr_array((n, n))
         fark = birim - sp.eye_array(n, k=-1, format="csr")  # V[t] - V[t-1]
-        bosluk = [sp.csr_array((n, 2))]
+        bosluk = [sp.csr_array((n, 3))]
 
         # Su dengesi
         denge = [c * birim, c * birim, fark]
@@ -183,9 +196,11 @@ class _SantralModeli:
             if santral.savak_maks_m3s is not None:
                 satirlar.append(sp.hstack([sifir, birim, sifir, sifir, -birim, *bosluk]))
                 sag.append(np.full(n, santral.savak_maks_m3s))
-            en_buyuk = sp.csr_array(np.column_stack([np.zeros(n), -np.ones(n)]))
+            en_buyuk = sp.csr_array(np.column_stack([np.zeros(n), -np.ones(n), np.zeros(n)]))
             satirlar.append(sp.hstack([sifir, sifir, sifir, birim, sifir, en_buyuk]))
-            sag.append(np.zeros(n))
+            en_buyuk = sp.csr_array(np.column_stack([np.zeros((n, 2)), -np.ones(n)]))
+            satirlar.append(sp.hstack([sifir, sifir, sifir, sifir, birim, en_buyuk]))
+            sag += [np.zeros(n), np.zeros(n)]
             son = sp.lil_array((1, self.boyut))
             son[0, 3 * n - 1] = son[0, self.son_eksik] = -1
             satirlar.append(son)
@@ -198,7 +213,7 @@ class _SantralModeli:
         alt, ust = rez.min_hm3 - rez.baslangic_hm3, rez.maks_hm3 - rez.baslangic_hm3
         self.sinirlar += [(alt, ust)] * n
         if gevsek:
-            self.sinirlar += [(0, x) for x in can_suyu] + [(0, np.inf)] * (n + 2)
+            self.sinirlar += [(0, x) for x in can_suyu] + [(0, np.inf)] * (n + 3)
         else:
             self.sinirlar[-1] = (rez.son_min_hm3 - rez.baslangic_hm3, ust)
 
@@ -239,25 +254,32 @@ class _KaskatModeli:
 
     def sirayla_coz(self, maliyetler: np.ndarray) -> np.ndarray | None:
         """Amaçları önem sırasıyla en küçükler. Çözüm yoksa None verir."""
-        A_ub, b_ub, x = self.A_ub, self.b_ub, None
-        for i, maliyet in enumerate(maliyetler):
-            r = linprog(
-                maliyet,
-                A_ub=A_ub,
-                b_ub=b_ub,
-                A_eq=self.A_eq,
-                b_eq=self.b_eq,
-                bounds=self.sinirlar,
-                method="highs",
-                options=COZUCU_AYARLARI,
-            )
-            if r.status == 2 and i == 0:
-                return None
-            if r.status != 0:
-                raise RuntimeError(f"Çözücü sonuç veremedi ({i + 1}. amaç): {r.message}")
-            x = r.x
-            satir = sp.csr_array(maliyet.reshape(1, -1))
-            pay = ESITLIK_PAYI * max(1.0, abs(r.fun))
-            A_ub = sp.vstack([A_ub, satir], format="csr")
-            b_ub = np.append(b_ub, r.fun + pay)
+        ilk = self._coz(maliyetler[0], self.A_ub, self.b_ub)
+        if ilk.status == 2:
+            return None
+        if ilk.status != 0:
+            raise RuntimeError(f"Çözücü sonuç veremedi: {ilk.message}")
+        x, degerler = ilk.x, [ilk.fun]
+        for i in range(1, len(maliyetler)):
+            A_ub = sp.vstack([self.A_ub, sp.csr_array(maliyetler[:i])], format="csr")
+            f = np.array(degerler)
+            for pay in ESITLIK_PAYLARI:
+                b_ub = np.concatenate([self.b_ub, f + pay * np.maximum(1, np.abs(f))])
+                sonuc = self._coz(maliyetler[i], A_ub, b_ub)
+                if sonuc.status == 0:
+                    x = sonuc.x
+                    break
+            degerler.append(float(maliyetler[i] @ x))
         return x
+
+    def _coz(self, maliyet, A_ub, b_ub):
+        return linprog(
+            maliyet,
+            A_ub=A_ub,
+            b_ub=b_ub,
+            A_eq=self.A_eq,
+            b_eq=self.b_eq,
+            bounds=self.sinirlar,
+            method="highs",
+            options=COZUCU_AYARLARI,
+        )

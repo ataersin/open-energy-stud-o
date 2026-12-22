@@ -11,6 +11,8 @@ from pathlib import Path
 from hesplan.senaryo import Senaryo, SenaryoHatasi, _alanlar, _sayi, senaryo_oku
 from hesplan.simulator import Sonuc, duz_plan, simule_et
 
+GECMIS = {"gecmis_birakilan_m3s"}
+
 
 @dataclass(frozen=True)
 class Baglanti:
@@ -109,20 +111,19 @@ def kaskat_oku(yol: str | Path) -> Kaskat:
     return Kaskat(veri["ad"], tuple(senaryolar), tuple(baglantilar))
 
 
-GECMIS = {"gecmis_birakilan_m3s"}
-
-
 def simule_kaskat(kaskat: Kaskat, planlar) -> KaskatSonucu:
     """Planları yukarıdan aşağıya uygular. `planlar`: her santral için (türbin, savak) debileri."""
-    return _yurut(kaskat, lambda i, senaryo: planlar[i])
+    return yurut(kaskat, lambda i, senaryo: planlar[i])
 
 
 def duz_isletme_kaskat(kaskat: Kaskat) -> KaskatSonucu:
     """Karşılaştırma: her santral kendisine ulaşan suyu bekletmeden türbinler."""
-    return _yurut(kaskat, lambda i, senaryo: duz_plan(senaryo))
+    return yurut(kaskat, lambda i, senaryo: duz_plan(senaryo))
 
 
-def _yurut(kaskat: Kaskat, plan_sec) -> KaskatSonucu:
+def yurut(kaskat: Kaskat, plan_sec) -> KaskatSonucu:
+    """Suyu yukarıdan aşağıya izler. `plan_sec(i, senaryo)`, üstten gelen suyu içeren senaryoya
+    bakarak o santralin (türbin, savak) planını verir."""
     n = kaskat.santraller[0].adim_sayisi
     carpan = kaskat.santraller[0].hm3_carpani
     gelen = (0.0,) * n
