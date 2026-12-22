@@ -1,0 +1,23 @@
+{
+  "ad": "Sentetik HES yatırımı, 42 MW",
+  "uretim": {
+    "senaryo_dosyasi": "yillik_santral.json",
+    "gelir_gerceklesme_orani": 0.85
+  },
+  "yatirim_tl": [
+    800000000,
+    1000000000
+  ],
+  "omur_yil": 40,
+  "iskonto_orani": 0.08,
+  "sabit_gider_tl_yil": 40000000,
+  "degisken_gider_tl_mwh": 50,
+  "vergi_orani": 0.25,
+  "amortisman_yil": 25,
+  "yenileme_tl": [
+    [
+      20,
+      250000000
+    ]
+  ]
+}
