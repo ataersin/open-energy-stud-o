@@ -1,0 +1,17 @@
+{
+  "ad": "Sentetik tek santral, bir yıl",
+  "baslangic": "2026-01-01T00:00+03:00",
+  "adim_saat": 3,
+  "santral": {
+    "net_dusu_m": 80,
+    "verim": 0.9,
+    "turbin_maks_m3s": 60,
+    "can_suyu_yolu": "baypas"
+  },
+  "rezervuar": {
+    "min_hm3": 2,
+    "maks_hm3": 8,
+    "baslangic_hm3": 5
+  },
+  "seri_dosyasi": "yillik_santral.csv"
+}

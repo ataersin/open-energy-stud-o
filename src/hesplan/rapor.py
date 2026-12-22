@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import platform
+import re
 from datetime import UTC, datetime
 from html import escape
 from importlib.metadata import version
@@ -149,7 +150,6 @@ def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
         )
         for saat, satir in zip(saatler, _satirlar(senaryo, plan), strict=True)
     )
-    sablon = files("hesplan").joinpath("rapor.html").read_text(encoding="utf-8")
     parcalar = {
         "BASLIK": escape(senaryo.ad),
         "OZET": karsilastirma,
@@ -166,9 +166,15 @@ def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
         "SATIRLAR": satirlar,
         "VERI": json.dumps(veri, ensure_ascii=False).replace("<", "\\u003c"),
     }
-    for ad, deger in parcalar.items():
-        sablon = sablon.replace("{{" + ad + "}}", deger)
-    return sablon
+    return doldur("rapor.html", parcalar)
+
+
+def doldur(sablon_adi: str, parcalar: dict[str, str]) -> str:
+    """Şablondaki {{AD}} yerlerini doldurur. Yerleştirilen metin yeniden taranmaz."""
+    klasor = files("hesplan")
+    parcalar = {"STIL": klasor.joinpath("stil.css").read_text("utf-8"), **parcalar}
+    sablon = klasor.joinpath(sablon_adi).read_text("utf-8")
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: parcalar[m[1]], sablon)
 
 
 def _elle_kontrol(senaryo: Senaryo, plan: Sonuc, saatler: list[str]) -> str:

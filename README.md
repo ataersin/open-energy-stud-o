@@ -37,9 +37,31 @@ Rapor `sonuclar/tek_santral/rapor.html` dosyasına yazılır, tarayıcıda açı
 CSV sütunları: `zaman`, `giris_m3s`, `can_suyu_m3s`, `fiyat_tl_mwh`. Türkçe Excel'in noktalı virgüllü,
 ondalık virgüllü CSV dosyası da okunur.
 
+## Ekonomik analiz
+
+```
+uv run hesplan ekonomi ornekler/yatirim.json
+```
+
+Yatırım, gider ve vergi girdilerinden NPV, IRR, LCOE, geri ödeme süresi ve duyarlılık hesaplar. Rapor
+`sonuclar/yatirim/ekonomi.html` dosyasına yazılır.
+
+| Alan | Anlamı |
+| --- | --- |
+| `yatirim_tl` | Yatırım yıllarına göre tutarlar, örneğin `[800000000, 1000000000]` |
+| `omur_yil`, `iskonto_orani` | İşletme süresi ve reel iskonto oranı (yüzde 8 için `0.08`) |
+| `sabit_gider_tl_yil`, `degisken_gider_tl_mwh` | İşletme giderleri; değişken gider isteğe bağlı |
+| `vergi_orani`, `amortisman_yil`, `zarar_devir_yil` | Vergi girdileri, isteğe bağlı |
+| `yenileme_tl`, `hurda_tl` | `[[20, 250000000]]` 20. işletme yılındaki yenileme demektir; isteğe bağlı |
+| `uretim` | Yıllık senaryo dosyası ile `gelir_gerceklesme_orani`, ya da `yillik_enerji_mwh` ile `ortalama_fiyat_tl_mwh` |
+
+Saatlik plan fiyatı önceden bildiği için geliri bir üst sınırdır. `gelir_gerceklesme_orani`, bunun ne
+kadarına ulaşılacağına dair sizin varsayımınızdır.
+
 ## Belgeler
 
 - [Hesap kuralları ve sınırlamalar](docs/kararlar/0001-hesap-kurallari.md)
+- [Ekonomik analiz kuralları](docs/kararlar/0002-ekonomik-analiz.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme
