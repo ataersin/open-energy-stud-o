@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
 from hesplan import (
+    dinamik,
     finansman,
     fiyat,
     fizibilite,
@@ -45,6 +46,7 @@ DOSYALAR = {
     "/baslangic.js": "text/javascript",
     "/neden.js": "text/javascript",
     "/suyolu.js": "text/javascript",
+    "/dinamik.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
     "/gunici.js": "text/javascript",
@@ -183,6 +185,8 @@ ISLEMLER = {
     "gun_ici": gun_ici.simdiki_plan,
     "gun_ici_deneme": gun_ici.deneme,
     "su_yolu": fizibilite.su_yolu_incele,
+    "dinamik": dinamik.dinamik,
+    "turbin_ici": dinamik.turbin_ici,
     "tasarim": fizibilite.tasarim,
     "gecmis": lambda i: cevrim_ici.gecmis(i["enlem"], i["boylam"]),
     "risk": risk.risk,

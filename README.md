@@ -23,6 +23,8 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **Adım adım yeni HES:** yer, su, baraj, türbin ve boru, bağlantı. Sonunda "Mantıklı mı?" cevabı, gelir,
   maliyet ve grafikler; Tasarım ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0008-fizibilite.md)
 - **Su yolu:** boruda türbülanslı akış, yerel kayıplar, Moody eğrisi ve ani kapanmada su darbesi. [Kurallar](docs/kararlar/0012-su-yolu.md)
+- **Türbinin içi:** dönen çark, su hızları, kısmi yükte girdap halatı, devir, çark çapı ve kavitasyon sınırı.
+- **Santral dinamiği:** şebeke kopması, takılan vana, talep değişimi ve devreye almada saniye saniye hız, basınç ve güç; güvenli kapanma süresi. [Kurallar](docs/kararlar/0018-santral-dinamigi.md)
 - **Saatlik model (uzman):** saatlik plan; düşü göl seviyesiyle değişir. İnce ayarlar Hesap ayarları ekranındadır.
 - **Kredi ve YEKDEM:** enflasyon, kur, kredi, YEKDEM, DSİ ve iletim bedelleriyle yıl yıl para akışı, borç karşılama ve kötü durum denemeleri. [Kurallar](docs/kararlar/0013-turkiye-ekonomisi.md)
 - **Suyun özellikleri:** sıcaklık, kum, buz ve çözünmüş gazın yıllık üretime etkisi, çark aşınması ve en ucuz onarım aralığı. [Kurallar](docs/kararlar/0015-su-ozellikleri.md)
