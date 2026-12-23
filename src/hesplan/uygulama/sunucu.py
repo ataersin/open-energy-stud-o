@@ -33,7 +33,7 @@ from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.su_yolu import MALZEMELER, YEREL
-from hesplan.uygulama import cevrim_ici, depo, epias, model
+from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum
 
 gunluk = logging.getLogger(__name__)
 DOSYALAR = {
@@ -57,6 +57,7 @@ DOSYALAR = {
     "/gip.js": "text/javascript",
     "/kotlar.js": "text/javascript",
     "/karne.js": "text/javascript",
+    "/scada.js": "text/javascript",
     "/govde.js": "text/javascript",
     "/denge.js": "text/javascript",
     "/sudegeri.js": "text/javascript",
@@ -215,6 +216,7 @@ ISLEMLER = {
     "ceyrek": ceyrek.program,
     "ptf_karne": lambda i: fiyat.karne(fiyat.gecmis_kur(i["ptf"])),
     "govde": govde.hesapla,
+    "olcum": olcum.oku,
     "kotlar": kot.kotlar,
     "denge": denge.denge,
     "kot_seyir": kot.seyir,

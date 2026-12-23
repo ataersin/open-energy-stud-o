@@ -35,6 +35,7 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **Plan ve gerçek:** sayaç değerleriyle planın farkı, fiyat ve üretim etkisi, dengesizlik bedeli.
 - **Denge bacası:** türbin kapanınca tünelde ve bacada suyun salınımı, gereken baca çapı ve yüksekliği; borudaki basınç dalgasının hareketli çizimi. [Kurallar](docs/kararlar/0023-denge-bacasi.md)
 - **Gövde hesabı:** beton ağırlık barajın kayma ve devrilme dengesi, dolgunun şevi, dalga ve hava payı ([0025](docs/kararlar/0025-govde-ve-karlilik.md)).
+- **SCADA:** göl kotu, akış, güç ve çalışan üniteyi Modbus TCP cihazından veya CSV dosyasından okur, gün içi plana yazar. Komut göndermez ([0026](docs/kararlar/0026-scada.md)).
 - **Tahmin karnesi ve 15 dakikalık program:** fiyat tahmini geçmiş günlerde ne kadar tuttu, üniteler hangi çeyrekte kaç MW yüklenecek ([0024](docs/kararlar/0024-ceyrek-ve-karne.md)).
 - **Göl kotları:** her ay gölün kalması gereken en düşük ve en yüksek kot, gelen ve giden debiyle kotun gidişi, kuyruksuyu, su alma ağzı ve kret kotu. [Kurallar](docs/kararlar/0021-kotlar-ve-kural-egrisi.md)
 - **Bugün mü, sonra mı?:** yağış belirsizken gölde saklanan suyun değeri ve bu haftanın kararı. [Kurallar](docs/kararlar/0022-suyun-degeri.md)
