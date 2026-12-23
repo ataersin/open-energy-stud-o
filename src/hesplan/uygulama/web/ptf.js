@@ -1,11 +1,11 @@
 // Fiyat tahmini ekranı: geçmiş, tahmin, neden, senaryo ve geçmişin çözümlemesi. Kurallar: docs/kararlar/0006
-import { cubuk, h, isi, katkilar, paylar, RENK, sayi, zamanGrafikleri } from "./grafik.js";
+import { cubuk, h, isi, katkilar, paylar, RENK, sacilim, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, kart, not, olcu, secim } from "./ekranlar.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 const UFUKLAR = [[1, "Yarın (1 gün)"], [7, "1 hafta"], [30, "1 ay"], [365, "1 yıl"]], GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
-const YONTEMLER = [["", "Kendisi seçsin (geçmişte en az yanılan)"], ["kapsamli", "Kapsamlı: fiyat, tatil, mevsim, etkenler"], ["birlesim", "Birleşim: üç yöntemin ortalaması"], ["regresyon", "Regresyon"], ["benzer_gun", "Benzer gün"], ["haftalar", "Son dört hafta"], ["profil", "Mevsim ve gün tipi"]];
+const YONTEMLER = [["", "Kendisi seçsin (geçmişte en az yanılan)"], ["kapsamli", "Kapsamlı: fiyat, tatil, mevsim, etkenler"], ["birlesim", "Birleşim: üç modelin ortalaması"], ["butun_saatler", "Bütün saatler: dünün 24 saati birlikte"], ["regresyon", "Regresyon"], ["benzer_gun", "Benzer gün"], ["haftalar", "Son dört hafta"], ["profil", "Mevsim ve gün tipi"]];
 const ETKENLER = [["gaz", "Doğal gaz fiyatı"], ["talep", "Elektrik talebi"], ["su", "Barajlardaki su"], ["kur", "Dolar kuru"]];
 let ufuk = 1, saklanan = {};
 
@@ -18,12 +18,26 @@ async function ptfAl(v) {
   u.degistir((p) => { p.ptf = { ilk_gun: v.ilk_gun, fiyat_tl_mwh: v.fiyat_tl_mwh, ...(p.ptf?.ayar || !v.sentetik ? { ayar: p.ptf?.ayar ?? { tavan_tl_mwh: u.acilis().ptf_tavan } } : {}), ...(v.etken ? { etken: v.etken } : !v.sentetik && p.ptf?.etken && !p.ptf.sentetik ? { etken: p.ptf.etken } : {}), ...(v.sentetik ? { sentetik: true } : {}) }; });
   await u.ciz(); u.bildir([`${sayi(v.fiyat_tl_mwh.length / 24)} günlük fiyat alındı.`, ...v.notlar].join(" "));
 }
+const SAATLIK = [["yuk", "yük"], ["ruzgar", "rüzgâr"], ["gunes", "güneş"]];
+const okuB64 = (f) => new Promise((tamam, olmadi) => { const r = new FileReader(); r.onload = () => tamam(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = () => olmadi(new Error("Dosya okunamadı")); r.readAsDataURL(f); });
+async function dosyaAl(liste) {
+  if (!liste.length) return;
+  const eski = u.proje().ptf, v = await u.istek("ptf_dosya", { ptf: eski ?? null, dosyalar: await Promise.all([...liste].map(async (f) => ({ ad: f.name, veri: await okuB64(f) }))) });
+  u.degistir((p) => {
+    const temel = p.ptf && !p.ptf.sentetik ? p.ptf : { ayar: { tavan_tl_mwh: u.acilis().ptf_tavan } }, { notlar, ...yeni } = v;
+    p.ptf = { ...temel, ...yeni };
+  });
+  await u.ciz(); u.bildir([`${sayi(u.proje().ptf.fiyat_tl_mwh.length / 24)} günlük geçmiş hazır.`, ...v.notlar].join(" "));
+}
+function dosyaDugmesi(ad, ana) {
+  const dosya = h("input", { type: "file", multiple: true, accept: ".xlsx,.csv,.txt", hidden: true, onchange: u.dene(async () => { try { await dosyaAl(dosya.files); } finally { dosya.value = ""; } }) });
+  return [h("button", { class: ana ? "ana" : null, onclick: () => dosya.click() }, ad), dosya];
+}
 function gecmisGirisi() {
   const metin = h("textarea", { id: "ptf-metin", rows: 6, spellcheck: "false", class: "genis-metin", placeholder: "01.12.2026  00:00  2.500,00" }), bas = h("input", { type: "date", id: "ptf-bas" });
-  const dosya = h("input", { type: "file", accept: ".csv,.txt,text/csv,text/plain", hidden: true, onchange: u.dene(async () => { if (dosya.files[0]) await ptfAl(await u.istek("ptf_oku", { metin: await dosya.files[0].text() })); }) });
-  return h("div", {}, not("EPİAŞ Şeffaflık Platformu'nda Piyasa Takas Fiyatı tablosunu indirin; tarih, saat ve TL fiyat sütunlarını kopyalayıp buraya yapıştırın. Yalnız fiyat sütununu yapıştırırsanız ilk günün tarihini de seçin. En iyi tahmin için bir yıldan uzun geçmiş verin."), metin,
+  return h("div", {}, not("EPİAŞ Şeffaflık Platformu'ndan Piyasa Takas Fiyatı tablosunu Excel veya CSV olarak indirip buradan seçin. Birden çok dosya seçebilirsiniz; yeni günler eldeki geçmişe eklenir. En iyi tahmin için bir yıldan uzun geçmiş verin."), h("div", { class: "ust" }, dosyaDugmesi("EPİAŞ dosyası seç", true)), not("Dosya yoksa tarih, saat ve TL fiyat sütunlarını buraya yapıştırın. Yalnız fiyat yapıştırırsanız ilk günü de seçin."), metin,
     h("div", { class: "ust", style: "margin-top:8px" }, h("label", { for: "ptf-bas" }, "İlk gün (yalnız fiyat yapıştırıldıysa)"), bas,
-      h("button", { class: "ana", onclick: u.dene(async () => ptfAl(await u.istek("ptf_oku", { metin: metin.value, baslangic: bas.value || null }))) }, "Geçmişi al"), h("button", { onclick: () => dosya.click() }, "CSV dosyasından al"), dosya,
+      h("button", { onclick: u.dene(async () => ptfAl(await u.istek("ptf_oku", { metin: metin.value, baslangic: bas.value || null }))) }, "Yapıştırılanı al"),
       h("button", { class: "sade", onclick: u.dene(async () => ptfAl(await u.istek("ptf_ornek"))) }, "Denemek için uydurma geçmiş kullan")));
 }
 function etkenGirisi(p) {
@@ -31,6 +45,14 @@ function etkenGirisi(p) {
   return kart("Fiyatı etkileyen veriler", not("İsteğe bağlı. Doğal gaz fiyatı, elektrik talebi, baraj doluluğu ve dolar kurunu günlük olarak Excel'den yapıştırın; başlık satırı da olsun. Tahmin bunları kullanır ve fiyata etkilerini ölçer."), var_.length > 0 && h("p", {}, `Yüklü: ${ETKENLER.filter(([k]) => var_.includes(k)).map(([, a]) => a.toLocaleLowerCase("tr")).join(", ")}, ${sayi(Object.values(p.etken.degerler)[0].length)} gün.`), metin,
     h("div", { class: "ust", style: "margin-top:8px" }, h("button", { onclick: u.dene(async () => { const e = await u.istek("ptf_etken", { metin: metin.value }); u.degistir(() => { p.etken = e; }); await u.ciz(); u.bildir("Veriler alındı, tahmin yenilendi."); }) }, "Verileri al"), var_.length > 0 && h("button", { class: "sade", onclick: () => { u.degistir(() => { delete p.etken; }); u.ciz(); } }, "Verileri çıkar")));
 }
+function saatlikGirisi(p, son) {
+  const var_ = SAATLIK.filter(([k]) => p.saatlik?.[k]), bitis = var_.map(([k]) => gunEkle(p.saatlik[k].ilk_gun, p.saatlik[k].degerler.length / 24)).sort()[0], hazir = bitis > son;
+  return kart("Yarının yük, rüzgâr ve güneş tahmini", not("Fiyatı en çok bunlar oynatır: rüzgâr ve güneş çoksa fiyat düşer. EPİAŞ'tan saatlik yük, rüzgâr ve güneş tahmini tablolarını geçmişiyle birlikte (en az 42 gün) indirip seçin. Yarını da içermelidir; yarını olmayan veri kullanılmaz."),
+    var_.length > 0 && h("p", { class: hazir ? "bilgi iyi" : "bilgi" }, `Yüklü: ${var_.map(([, a]) => a).join(", ")}, ${tarihYaz(gunEkle(bitis, -1))} gününe kadar. ` + (hazir ? "Tahminde kullanılıyor." : `Kullanılması için ${tarihYaz(son)} gününün verisi de gerekli.`)),
+    h("div", { class: "ust", style: "margin-top:8px" }, dosyaDugmesi("Saatlik tahmin dosyası seç"), var_.length > 0 && h("button", { class: "sade", onclick: () => { u.degistir(() => { delete p.saatlik; }); u.ciz(); } }, "Verileri çıkar")));
+}
+const OLCULER = (o) => [["Ortalama hata (MAE)", `${sayi(o.mae)} TL/MWh`, "Her saatteki farkın ortalaması."], ["Yüzde hata (MAPE)", o.mape === null ? "yok" : yuzde(o.mape, 1), "Sıfıra yakın fiyatlı saatler sayılmaz."], ["Büyük hata ölçüsü (RMSE)", `${sayi(o.rmse)} TL/MWh`, "Ortalama hatadan çok büyükse ara sıra büyük yanılıyordur."],
+  ["Kayma", `${o.sapma < 0 ? "-" : "+"}${sayi(Math.abs(o.sapma))} TL/MWh`, o.sapma > 0 ? "Tahmin genelde yüksek kalıyor." : "Tahmin genelde düşük kalıyor."], ["Kopyalamaya göre hata", o.goreli === null ? "yok" : yuzde(o.goreli), "%100'ün altı, benzer günü kopyalamaktan iyi demektir."], ["Pahalı saatleri bilme", yuzde(o.pahali_saat), "Günün en pahalı 8 saatinden kaçı doğru bulundu. Üretim planı için en önemlisi budur."]];
 export function ptfAyarlari(p) {
   const a = (p.ayar ??= {}), sen = (a.senaryo ??= {}), ciz = () => setTimeout(u.ciz, 0), sifirsiz = Object.values(sen).some(Boolean);
   return [secim("Tahmin yöntemi", a.yontem ?? "", YONTEMLER, (v) => { if (v) a.yontem = v; else delete a.yontem; }),
@@ -76,18 +98,22 @@ export async function ptfEkrani() {
       d && kart(null, zamanGrafikleri(d.gunler, [{ ad: "Denemede tahmin ve gerçek", birim: "TL/MWh", basamak: 0, boy: 210, seriler: [{ ad: "Gerçek", renk: RENK.koyu, veri: d.gercek }, { ad: "Tahmin", renk: RENK.mavi, veri: d.tahmin }] }], { en: 480 }).el),
       d && kart(null, cubuk({ baslik: "Hangi saatte ne kadar yanılıyor?", birim: "TL/MWh", etiketler: Array.from({ length: 24 }, (_, i) => String(i)), seriler: [{ ad: "Ortalama hata", renk: RENK.turuncu, veri: d.saat_mae }] })),
       kart(null, cubuk({ baslik: "Aylara göre ortalama fiyat", birim: "TL/MWh", etiketler: a.aylar.map((x) => x[0]), seriler: [{ ad: "Fiyat", renk: RENK.mavi, veri: a.aylar.map((x) => x[1]) }] }))),
+    d && kart("Tahmin ne kadar doğru?", h("div", { class: "olcu-tablosu" }, tablo(["Ölçü", "Değer", "Anlamı"], OLCULER(d.olculer)))),
+    d && h("div", { class: "ikili" },
+      kart(null, sacilim({ baslik: "Gerçek fiyat ve tahmin", birim: "TL/MWh", xAd: "Gerçek", yAd: "Tahmin", noktalar: d.sacilim, not: "Her nokta bir saattir. Çizgiye yakın nokta doğru tahmindir." })),
+      d.gun_mae.length > 1 && kart(null, cubuk({ baslik: "Kaç gün sonrası ne kadar yanılıyor?", birim: "TL/MWh", etiketler: d.gun_mae.map((_, i) => `${i + 1}`), seriler: [{ ad: "Seçilen yöntem", renk: RENK.mavi, veri: d.gun_mae }, { ad: "Kopyalama", renk: RENK.turuncu, veri: d.gun_mae_basit }], not: "Alt eksen: tahminin kaçıncı günü." }))),
     kart(null, isi({ baslik: "Haftanın hangi saati pahalı?", birim: "TL/MWh, ortalamadan fark", etiket: "", satirlar: GUNLER, sutunlar: Array.from({ length: 24 }, (_, i) => i), hucreler: haftalik.map((s, k) => s ? s.map((x, i) => ({ deger: x - tum, metin: `${GUNLER[k]} ${i}:00, ${sayi(x)} TL/MWh` })) : Array(24).fill(null)) }),
       not(`Son yılda ortalama ${sayi(tum)} TL/MWh. Gün içinde en pahalı ve en ucuz saat arasında ortalama ${sayi(a.gun_ici_fark)} TL fark var.` + (a.dusuk_saat_orani > 0.001 ? ` Saatlerin ${yuzde(a.dusuk_saat_orani, 1)} kadarında fiyat sıfıra yakın.` : "") + (a.tavanda_saat_orani > 0.002 ? ` Saatlerin ${yuzde(a.tavanda_saat_orani, 1)} kadarında fiyat en yüksek değerdeydi.` : ""))),
     h("div", { class: "ikili" },
       kart(r.ortalamalar.birim === "Ay" ? "Tahmin, aylara göre" : r.ortalamalar.birim === "Hafta" ? "Tahmin, haftalara göre" : "Tahmin, günlere göre", tablo([r.ortalamalar.birim, "Ortalama", "Ucuz saat", "Pahalı saat"], r.ortalamalar.satirlar.map(([x, ...y]) => [x, ...y.map((z) => sayi(z))]))),
       a.tatiller.length > 0 && kart("Tatiller fiyatı nasıl değiştirdi?", tablo(["Gün", "Sayı", "Normal iş gününe göre"], a.tatiller.map(([ad, n, f]) => [ad, sayi(n), `${f < 0 ? "-" : "+"}${yuzde(Math.abs(f))}`]))),
-      etkenGirisi(p),
+      saatlikGirisi(p, son), etkenGirisi(p),
       kart("Tahminle çalışmak ne kadar gelir kaybettirir?", not("Son 14 gün için bir gün önceki tahminle plan kurulur ve gerçek fiyatla satılır. Sonuç, fiyatı önceden bilen planla karşılaştırılır. Modelin ilk 24 saatindeki su kullanılır."),
         h("button", { onclick: u.dene(async () => {
           oran.replaceChildren(not("Hesaplanıyor"));
           try {
             const o = await u.istek("ptf_oran", { ptf: p, proje: u.modelVerisi() });
-            oran.replaceChildren(h("p", {}, `Tahminle yapılan plan, fiyatı bilen planın gelirinin ${yuzde(o.oran, 1)} kadarını getirdi (${o.gun} gün).`), h("button", { onclick: () => { u.degistir((x) => { const v = Math.max(0.01, +o.oran.toFixed(3)); if (x.ekonomi) x.ekonomi.gelir_gerceklesme_orani = v; if (x.fizibilite) x.fizibilite.gerceklesme_orani = v; }); u.bildir("Gelir gerçekleşme oranı yatırım hesabına yazıldı."); } }, "Bu oranı yatırım hesabında kullan"));
+            oran.replaceChildren(h("p", {}, `Tahminle yapılan plan, fiyatı bilen planın gelirinin ${yuzde(o.oran, 1)} kadarını getirdi (${o.gun} gün). Benzer günü kopyalasaydınız bu oran ${yuzde(o.basit_tl / o.bilen_tl, 1)} olurdu.`), h("button", { onclick: () => { u.degistir((x) => { const v = Math.max(0.01, +o.oran.toFixed(3)); if (x.ekonomi) x.ekonomi.gelir_gerceklesme_orani = v; if (x.fizibilite) x.fizibilite.gerceklesme_orani = v; }); u.bildir("Gelir gerçekleşme oranı yatırım hesabına yazıldı."); } }, "Bu oranı yatırım hesabında kullan"));
           } catch (e) { oran.replaceChildren(h("p", { class: "bilgi hata" }, e.message)); }
         }) }, "Son 14 günde dene"), oran)),
     kart("Tahmin yerine gerçekleşen fiyatı kullan", h("div", { class: "ust" }, h("button", { onclick: kopya(1) }, "Son günü kopyala"), gun >= 7 && h("button", { onclick: kopya(7) }, "Son haftayı kopyala"))),

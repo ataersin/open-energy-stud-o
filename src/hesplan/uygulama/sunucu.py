@@ -1,5 +1,6 @@
 """Ekranları ve hesap isteklerini yalnız bu bilgisayara sunan küçük sunucu."""
 
+import base64
 import json
 import logging
 import re
@@ -106,6 +107,14 @@ def _akis(i):
     return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"])
 
 
+def _ptf_dosya(i: dict) -> dict:
+    try:
+        dosyalar = [(d["ad"], base64.b64decode(d["veri"], validate=True)) for d in i["dosyalar"]]
+    except ValueError:
+        raise SenaryoHatasi("Dosya okunamadı") from None
+    return fiyat.dosyalardan(dosyalar, i.get("ptf"))
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -131,6 +140,7 @@ ISLEMLER = {
     "ekonomi": lambda i: model.ekonomi_hesapla(i["proje"]),
     "makine": lambda i: model.makine_bilgisi(i["santral"]),
     "ptf_oku": lambda i: fiyat.metinden(i["metin"], i.get("baslangic")),
+    "ptf_dosya": _ptf_dosya,
     "ptf_etken": lambda i: fiyat.etken_oku(i["metin"]),
     "ptf_analiz": lambda i: fiyat.cozumle(fiyat.gecmis_kur(i["ptf"])),
     "ptf_ornek": lambda i: fiyat.sentetik_gecmis(),
