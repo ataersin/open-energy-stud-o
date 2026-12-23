@@ -153,19 +153,45 @@ export function yagisAlani(ag, akis, cikis) {
   return { maske, alan_km2: alan, ortalama_m: toplamZ / alan, kenarda };
 }
 
-// Baraj hücresinin gerisinde, su `seviye` m kotuna çıkınca oluşan göl
-export function gol(ag, akis, maske, baraj, seviye) {
-  const { en, boy, z } = ag, islak = new Uint8Array(en * boy), sira = [baraj];
+// Baraj hücresinin gerisinde, su `seviye` m kotuna çıkınca oluşan göl. e: barajın ekseni (eksen).
+// Geniş vadide baraja yakın yamaçlar suyunu barajın altına verir ama göl oraya da yayılır. Bu yüzden baraja
+// eksenin üç katı kadar yakın yerde gölü yağış alanı değil eksen sınırlar. Su eksenin çevresinden dolanıp
+// aşağıya kaçıyorsa yalnız yağış alanına bakılır.
+export function gol(ag, akis, maske, baraj, seviye, e = null) {
+  return (e && golDoldur(ag, akis, maske, baraj, seviye, e)) || golDoldur(ag, akis, maske, baraj, seviye, null);
+}
+function golDoldur(ag, akis, maske, baraj, seviye, e) {
+  const { en, boy, z } = ag, islak = new Uint8Array(en * boy), sira = [];
   let hacim = 0, alan = 0, kenarda = false;
   if (z[baraj] >= seviye) return { maske: islak, hacim_hm3: 0, alan_km2: 0, kenarda };
-  islak[baraj] = 1;
+  const bx = baraj % en, by = Math.floor(baraj / en), set = new Set(), alt = new Set();
+  let yakin = 0;
+  if (e) {
+    const ux = e.b[0] - e.a[0], uy = e.b[1] - e.a[1], u = Math.hypot(ux, uy) || 1;
+    for (let r = -1.5; r <= u + 1.5; r += 0.25) {
+      const x = Math.round(e.a[0] + ux * r / u), y = Math.round(e.a[1] + uy * r / u);
+      if (x > 0 && y > 0 && x < en - 1 && y < boy - 1) set.add(y * en + x);
+    }
+    const taraf = (c) => ux * (Math.floor(c / en) - by) - uy * (c % en - bx), yol = asagiya(ag, akis, baraj, 2000).yol;
+    const ilk = yol.find((c) => Math.abs(taraf(c)) > 2 * u);  // eksenden iki hücreden uzak ilk nokta
+    if (ilk === undefined) return null;
+    const yon = Math.sign(taraf(ilk));
+    for (const c of yol) if (!set.has(c) && taraf(c) * yon > u) alt.add(c);
+    yakin = (3 * u) ** 2;
+    for (const c of set) if (z[c] < seviye) {
+      islak[c] = 1; hacim += (seviye - z[c]) * satirBoyu(ag, Math.floor(c / en)) ** 2; alan += satirBoyu(ag, Math.floor(c / en)) ** 2;
+      for (let d = 0; d < 8; d += 2) { const m = c + DY[d] * en + DX[d]; if (!set.has(m) && !islak[m] && maske[m] && z[m] < seviye && taraf(m) * yon < 0) { islak[m] = 1; sira.push(m); } }
+    }
+  } else { islak[baraj] = 1; sira.push(baraj); }
   while (sira.length) {
     const c = sira.pop(), x = c % en, y = (c - x) / en, a = satirBoyu(ag, y) ** 2;
+    if (alt.has(c)) return null;
     if (x <= 1 || y <= 1 || x >= en - 2 || y >= boy - 2) kenarda = true;
     hacim += (seviye - z[c]) * a; alan += a;
-    for (let d = 0; d < 8; d++) {
-      const m = c + DY[d] * en + DX[d];
-      if (!islak[m] && maske[m] && z[m] < seviye) { islak[m] = 1; sira.push(m); }
+    for (let d = 0; d < 8; d += e ? 2 : 1) {  // eksen çizgisi çapraz geçirmesin diye dört komşu
+      const X = x + DX[d], Y = y + DY[d], m = Y * en + X;
+      if (X < 0 || Y < 0 || X >= en || Y >= boy || islak[m] || z[m] >= seviye || set.has(m)) continue;
+      if (maske[m] || (e && (X - bx) ** 2 + (Y - by) ** 2 < yakin)) { islak[m] = 1; sira.push(m); }
     }
   }
   return { maske: islak, hacim_hm3: hacim / 1e6, alan_km2: alan / 1e6, kenarda };

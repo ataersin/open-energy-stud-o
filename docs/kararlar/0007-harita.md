@@ -28,7 +28,8 @@ dışındaki bölümleri internetsiz çalışır.
   geldiği kenardan geri çıkarır ve yağış alanı çok küçük bulunur.
 - Yağış alanı, kenara dayanmadığı en ince ağda ölçülür. En geniş ağ yaklaşık 800 km'dir; onu aşan
   havzada ekran uyarı verir.
-- Göl, barajın yağış alanında su seviyesinden alçak ve baraja bağlı hücrelerdir. Yükseklik verisinde
+- Göl, barajın yağış alanında su seviyesinden alçak ve baraja bağlı hücrelerdir. Barajın
+  hemen gerisinde sınır, yağış alanı yerine baraj eksenidir; geniş vadide göl yamaçlara yayılır. Yükseklik verisinde
   var olan göllerin tabanı değil yüzeyi vardır; bu yüzden onların altındaki hacim sayılmaz.
 - Yükseklik hatası birkaç metredir. Küçük barajda göl hacmi bundan çok etkilenir.
 

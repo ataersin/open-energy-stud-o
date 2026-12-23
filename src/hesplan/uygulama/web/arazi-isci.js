@@ -37,10 +37,10 @@ const isler = {
     return { x: c % ince.ag.en, y: Math.floor(c / ince.ag.en), kot: ince.ag.z[c], sira, alan_km2: genis.havza.alan_km2, ortalama_m: genis.havza.ortalama_m, kenarda: genis.havza.kenarda, maske: genis.havza.maske, biriken: hedef };
   },
   gol({ yukseklik }) {
-    const { ag, akis, c, havza } = yakin, dere = ag.z[c], g = A.gol(ag, akis, havza.maske, c, dere + yukseklik);
+    const { ag, akis, c, havza } = yakin, dere = ag.z[c], e = A.eksen(ag, c, dere + yukseklik), g = A.gol(ag, akis, havza.maske, c, dere + yukseklik, e);
     const egri = [];
-    for (let k = 1; k <= 20; k++) { const s = dere + yukseklik * k / 20, r = k === 20 ? g : A.gol(ag, akis, havza.maske, c, s); egri.push([s, r.hacim_hm3, r.alan_km2]); }
-    return { ...g, egri, eksen: A.eksen(ag, c, dere + yukseklik) };
+    for (let k = 1; k <= 20; k++) { const s = dere + yukseklik * k / 20, r = k === 20 ? g : A.gol(ag, akis, havza.maske, c, s, e); egri.push([s, r.hacim_hm3, r.alan_km2]); }
+    return { ...g, egri, eksen: e };
   },
   // Barajın altındaki akarsuda, tıklanan yere en yakın nokta
   asagi({ x, y }) {

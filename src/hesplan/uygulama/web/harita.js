@@ -25,6 +25,9 @@ const isle = (is, veri) => new Promise((ok, olmaz) => {
 });
 const harita = () => u.proje().harita ?? { barajlar: [] };
 const baraj = () => harita().barajlar[secili];
+const anahtarOf = (enlem, boylam) => `${enlem.toFixed(5)} ${boylam.toFixed(5)}`;
+// Yüklü arazi ve göl, seçili barajın mı
+const hazir = () => !!gecici.gol && gecici.anahtar === anahtarOf(baraj().enlem, baraj().boylam);
 const yaz = (is) => u.degistir((p) => { p.harita ??= { barajlar: [] }; is(p.harita); });
 
 // ---- Yükseklik karoları ----
@@ -171,15 +174,15 @@ function yakinlas(d, px = tuval.clientWidth / 2, py = tuval.clientHeight / 2) {
 async function mesgulken(metin, is) {
   if (mesgul) return;
   mesgul = metin; panelCiz(); u.bildir(metin);
-  try { await is(); u.bildir("Hazır."); } catch (e) { u.bildir(e.message, true); } finally { mesgul = ""; panelCiz(); cizdir(); }
+  try { u.bildir(await is() || "Hazır."); } catch (e) { u.bildir(e.message, true); } finally { mesgul = ""; panelCiz(); cizdir(); }
 }
 // Seçili barajın çevresini üç ölçekte yükler ve yağış alanını bulur.
 async function hazirla(enlem, boylam, oturtma) {
-  const anahtar = `${enlem.toFixed(5)} ${boylam.toFixed(5)}`;
+  const anahtar = anahtarOf(enlem, boylam);
   if (gecici.anahtar === anahtar) return gecici;
   const aglar = await Promise.all(DUZEYLER.map(([zoom, r]) => agYukle(enlem, boylam, zoom, r))), ag = aglar.at(-1), [x, y] = agPiksel(ag, enlem, boylam);
   const b = await isle("baraj", { aglar, x, y, yaricap: oturtma }), genisAg = aglar[b.sira], [e, l] = agYer(ag, b.x, b.y);
-  gecici = { anahtar: `${e.toFixed(5)} ${l.toFixed(5)}`, enlem: e, boylam: l, baraj: b, yakinAg: ag, genisAg, havzaResmi: maskeResmi(genisAg, b.maske, [240, 180, 41, 80]) };
+  gecici = { anahtar: anahtarOf(e, l), enlem: e, boylam: l, baraj: b, yakinAg: ag, genisAg, havzaResmi: maskeResmi(genisAg, b.maske, [240, 180, 41, 80]) };
   return gecici;
 }
 async function golHesapla(yukseklik) {
@@ -194,7 +197,7 @@ const barajKoy = (enlem, boylam) => mesgulken("Yağış alanı ve göl hesaplan�
   yaz((p) => p.barajlar.push({ ad: `Baraj ${no}`, enlem: g.enlem, boylam: g.boylam, dere_kotu_m: g.baraj.kot, alan_km2: g.baraj.alan_km2, ortalama_kot_m: g.baraj.ortalama_m, alan_eksik: g.baraj.kenarda, cozunurluk_m: pikselBoyu(g.enlem, g.genisAg.zoom), en_az_oran: 0.6, santral: null, ...gol }));
   secili = harita().barajlar.length - 1; kip = "gez";
 });
-const barajSec = (i) => { secili = i; const d = baraj(); if (!d) return panelCiz(); gorunum.enlem = d.enlem; gorunum.boylam = d.boylam; if (gorunum.zoom < 11) gorunum.zoom = 12; nehirleriIste(); return mesgulken("Baraj yükleniyor", async () => { await hazirla(d.enlem, d.boylam, 1); await golHesapla(d.yukseklik_m); }); };
+const barajSec = (i) => { ucKapat(); secili = i; const d = baraj(); if (!d) return panelCiz(); gorunum.enlem = d.enlem; gorunum.boylam = d.boylam; if (gorunum.zoom < 11) gorunum.zoom = 12; nehirleriIste(); return mesgulken("Baraj yükleniyor", async () => { await hazirla(d.enlem, d.boylam, 1); await golHesapla(d.yukseklik_m); }); };
 const santralKoy = (enlem, boylam) => mesgulken("Santral yeri bulunuyor", async () => {
   const d = baraj(); await hazirla(d.enlem, d.boylam, 1);
   const ag = gecici.yakinAg, [x, y] = agPiksel(ag, enlem, boylam), s = await isle("asagi", { x, y });
@@ -284,7 +287,7 @@ async function modeleAktar() {
     q.harita.baglanti_tl = tl;
   });
   u.git("santral");
-  u.bildir(`${liste.length} santral modele yazıldı. Değerler yaklaşıktır; düzenleyip Çalıştır düğmesine basın.`);
+  return `${liste.length} santral modele yazıldı. Değerler yaklaşıktır; düzenleyip Çalıştır düğmesine basın.`;
 }
 
 // ---- Panel ----
@@ -294,7 +297,7 @@ function panelCiz() {
   const d = baraj(), liste = harita().barajlar;
   kap.classList.toggle("nisan", kip !== "gez");
   const kur = h("button", { class: liste.length ? null : "ana", disabled: !!mesgul, "aria-pressed": kip === "baraj", onclick: () => { kip = kip === "baraj" ? "gez" : "baraj"; panelCiz(); u.bildir(kip === "baraj" ? "Baraj kurmak için haritada bir akarsuya tıklayın." : "Hazır."); } }, kip === "baraj" ? "Vazgeç" : "Baraj kur");
-  const parca = [h("div", { class: "ust" }, h("h1", {}, "Harita"), h("div", { class: "sag ust" }, kur, liste.length > 0 && h("button", { class: "ana", disabled: !!mesgul, onclick: u.dene(modeleAktar) }, "Modele aktar")))];
+  const parca = [h("div", { class: "ust" }, h("h1", {}, "Harita"), h("div", { class: "sag ust" }, kur, liste.length > 0 && h("button", { class: "ana", disabled: !!mesgul, onclick: () => mesgulken("Model hazırlanıyor", modeleAktar) }, "Modele aktar")))];
   if (mesgul) parca.push(h("p", { class: "bilgi" }, mesgul + "…"));
   else if (kip === "baraj") parca.push(h("p", { class: "bilgi" }, gorunum.zoom < 10 ? "Akarsuları görmek için yakınlaşın, sonra akarsuya tıklayın." : "Haritada akarsuyun üstüne tıklayın."));
   else if (kip === "santral") parca.push(h("p", { class: "bilgi" }, "Barajın aşağısında, akarsu üzerinde santralin yerine tıklayın."));
@@ -366,8 +369,8 @@ async function ucGoster(ac = false) {
   if (!d || (!ac && !uc)) return;
   const aci = uc?.aci;
   ucKapat();
-  if (!gecici.gol) await mesgulken("3B görünüm hazırlanıyor", async () => { await hazirla(d.enlem, d.boylam, 1); await golHesapla(d.yukseklik_m); });
-  if (!gecici.gol) return;
+  if (!hazir()) await mesgulken("3B görünüm hazırlanıyor", async () => { await hazirla(d.enlem, d.boylam, 1); await golHesapla(d.yukseklik_m); });
+  if (!hazir()) return;
   const kutu = h("div", { class: "uc" }, h("button", { class: "uc-kapat", onclick: ucKapat }, "Haritaya dön")), ag = gecici.yakinAg;
   kap.append(kutu);
   try {
@@ -423,6 +426,6 @@ export function haritaEkrani(uygulama) {
     panel = h("div", { class: "harita-panel" });
     new ResizeObserver(cizdir).observe(kap);
   }
-  panelCiz(); setTimeout(() => { cizdir(); nehirleriIste(); if (baraj() && !gecici.anahtar) barajSec(secili); }, 0);
+  panelCiz(); setTimeout(() => { cizdir(); nehirleriIste(); if (baraj() && !hazir()) barajSec(secili); }, 0);
   return [h("div", { class: "harita" }, kap, panel)];
 }

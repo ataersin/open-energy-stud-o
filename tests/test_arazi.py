@@ -143,3 +143,23 @@ def test_kenarlar_genis_agdan_ogrenilir():
     assert v[1] == pytest.approx(beklenen, rel=0.1)
     assert v[2] is True
     assert v[3:] == [0, 1]  # kuzeyden girer, güneyden çıkar
+
+
+def test_genis_tabanda_golu_eksen_sinirlar():
+    """Düz tabanlı vadide göl, tabanın bütün genişliğini kaplar; barajın altına geçmez."""
+    v = kos(
+        """
+        // Taban 20 hücre geniş (x = 20-40), güneye 0,5 m/hücre iner; yanlar 20 m/hücre yükselir.
+        // Doğuya küçük eğim: dere x = 40'ta akar, taban suyu dereye çapraz iner
+        const f = (x, y) => (100 - y) * 0.5 + (x < 20 ? 1 + 20 * (20 - x) : x > 40 ? 20 * (x - 40) : 0.05 * (40 - x));
+        const g = ag(61, 101, f), s = A.akisYonu(g), c = 80 * 61 + 40, h = A.yagisAlani(g, s, c), e = A.eksen(g, c, 20);
+        const r = A.gol(g, s, h.maske, c, 20, e), satir = (y) => [...r.maske.slice(y * 61, y * 61 + 61)].reduce((a, b) => a + b);
+        console.log(JSON.stringify([satir(75), satir(65), satir(90), r.hacim_hm3, r.kenarda]));"""
+    )
+    # Su kotu 20: 75. satırda taban 12,5 m, 65. satırda 17,5 m; 21 taban hücresinin hepsi sudadır
+    assert v[0] == pytest.approx(21, abs=1)
+    assert v[1] == pytest.approx(21, abs=1)
+    assert v[2] == 0
+    # Kesit: ortalama derinlik 5 m (baraj dibinde 10, 60. satırda 0), 21 satır, 21 hücre
+    assert v[3] == pytest.approx(21 * 21 * 5 * HUCRE**2 / 1e6, rel=0.15)
+    assert v[4] is False
