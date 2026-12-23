@@ -9,7 +9,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
-from hesplan import fiyat, havza
+from hesplan import fiyat, fizibilite, havza, isletme
+from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.uygulama import cevrim_ici, depo, model
@@ -23,6 +24,11 @@ DOSYALAR = {
     "/arazi-isci.js": "text/javascript",
     "/harita.js": "text/javascript",
     "/uc_boyut.js": "text/javascript",
+    "/karo-isci.js": "text/javascript",
+    "/kesit.js": "text/javascript",
+    "/ikon.js": "text/javascript",
+    "/ekranlar.js": "text/javascript",
+    "/takvim.js": "text/javascript",
     "/turkiye.json": "application/json",
 }
 EN_BUYUK_ISTEK = 200_000_000
@@ -97,6 +103,9 @@ ISLEMLER = {
         "ornekler": [{"kod": k, "ad": a} for k, a in depo.ORNEKLER.items()],
         "klasor": str(depo.ana_klasor()),
         "son": depo.otomatik_ac(),
+        "bugun": isletme.bugun(),
+        "birim": fizibilite.BIRIM,
+        "turbinler": [[ad, *aralik] for ad, _, aralik in TIPLER.values() if aralik],
     },
     "projeler": lambda i: depo.listele(),
     "ornek": lambda i: depo.ornek_ac(i["kod"]),
@@ -117,6 +126,12 @@ ISLEMLER = {
     "akis": _akis,
     "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
+    "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
+    "barajlar": lambda i: cevrim_ici.barajlar(i.get("yenile") is True, i.get("kayitli") is True),
+    "fizibilite": fizibilite.fizibilite,
+    "boru_egrisi": fizibilite.boru_egrisi,
+    "tasarim": fizibilite.tasarim,
+    "takvim": lambda i: isletme.takvim(i, model.calistir),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
     "disa_aktar": _disa_aktar,
