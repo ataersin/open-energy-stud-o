@@ -5,6 +5,7 @@ import { aylar, birikim, cubuk, egri, h, isi, paylar, RENK, s as svg, sayi, torn
 import { aylikSeri } from "./harita.js";
 import { ikon } from "./ikon.js";
 import { kesit } from "./kesit.js";
+import { riskKarti } from "./taskin.js";
 
 const MN = 1e6, DEPO_USSU = 2.5;  // V vadide hacim, derinliğin yaklaşık 2,5 üssüyle artar
 let u;
@@ -68,7 +69,7 @@ export function hesapGirdisi(i = sira()) {
   const pr = p(), s = pr.santraller[i], t = tesis(i), f = fiz();
   return {
     santral: s.santral, rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, akis_m3s: t.akis_m3s, sureklilik_m3s: t.sureklilik_m3s ?? null, can_suyu_orani: t.can_orani,
-    baraj: { ...t.baraj, egri: t.baraj.egri?.filter((n) => n[0] <= t.baraj.dere_kotu_m + t.baraj.yukseklik_m + 1e-6) }, hat: t.hat, kur_tl_usd: f.kur_tl_usd, birim: f.birim, ekonomi: f.ekonomi, gerceklesme_orani: f.gerceklesme_orani, yatirim_tl: t.yatirim_tl ?? null,
+    baraj: { ...t.baraj, egri: t.baraj.egri?.filter((n) => n[0] <= t.baraj.dere_kotu_m + t.baraj.yukseklik_m + 1e-6) }, hat: t.hat, kur_tl_usd: f.kur_tl_usd, birim: f.birim, ekonomi: f.ekonomi, gerceklesme_orani: f.gerceklesme_orani, yatirim_tl: t.yatirim_tl ?? null, dusu_egrisi: dusuEgrisi(i),
     ptf: pr.ptf ?? null, ortalama_fiyat_tl_mwh: f.ortalama_fiyat_tl_mwh ?? (pr.ptf ? null : ort(pr.fiyat_tl_mwh)),
   };
 }
@@ -83,6 +84,8 @@ export function dusuEgrisi(i = sira()) {
   const e = Array.from({ length: n + 1 }, (_, k) => { const v = r.min_hm3 + (r.maks_hm3 - r.min_hm3) * k / n; return [v, d.seviye(v) + b.ek_dusu_m]; });
   return e[0][1] > 0 ? e : null;
 }
+// Dere yatağından göl seviyesi: [[hm3, m], ...], dolu göle kadar
+export function golEgrisi(i = sira()) { tesis(i); const v = p().santraller[i].rezervuar.maks_hm3, d = depo(i); return Array.from({ length: 21 }, (_, k) => [v * k / 20, d.seviye(v * k / 20)]); }
 export const seviye = (i, hacim) => { tesis(i); return depo(i).seviye(hacim); };
 
 // ---- Ortak giriş parçaları ----
@@ -205,7 +208,7 @@ export function barajEkrani() {
   return [baslik("baraj", "Baraj ve rezervuar", h("button", { onclick: () => u.git("harita") }, "Haritada göster")), h("div", { style: "margin-top:12px" }, kesit(kesitVerisi()).el),
     h("div", { class: "izgara" }, kart("Gövde", ...barajAlanlari(i), not(`Gövde hacmi yaklaşık ${sayi(govdeHacmi(b) / 1000)} bin m³. ${depoYorumu(r, t)}`)),
       kart("Rezervuar", alan(r, "min_hm3", { ad: "En az hacim", birim: "hm³", alt: 0 }), alan(r, "maks_hm3", { ad: "En çok hacim", birim: "hm³", alt: 0 }), alan(r, "baslangic_hm3", { ad: "Başlangıç hacmi", birim: "hm³", alt: 0 }), alan(r, "son_min_hm3", { ad: "Dönem sonunda en az", birim: "hm³", alt: 0, bos: true }), not("Dönem sonu boş bırakılırsa başlangıç hacmi kadar su istenir.")),
-      kart("Savak ve can suyu", alan(st, "savak_maks_m3s", { ad: "Savak kapasitesi", birim: "m³/s", alt: 0, bos: true }), not("Boş bırakılırsa savak sınırsız sayılır. Gerçek projede savak, en büyük taşkına göre boyutlanır."),
+      kart("Savak ve can suyu", alan(st, "savak_maks_m3s", { ad: "Savak kapasitesi", birim: "m³/s", alt: 0, bos: true }), not("Boş bırakılırsa savak sınırsız sayılır. Gerçek projede savak, en büyük taşkına göre boyutlanır."), h("button", { onclick: () => u.git("taskin") }, "Taşkınla dene"),
         secim("Can suyu", st.can_suyu_yolu ?? "baypas", [["baypas", "Türbinden geçmez"], ["turbin", "Türbinden geçebilir"]], (v) => { st.can_suyu_yolu = v; })), u.ustSantral?.()),
     h("div", { class: "ikili" }, kart(null, kotHacim(i)), kart(null, egri({ baslik: "Yüksekliğe göre gövde maliyeti", birim: "milyon USD", xBirim: "m", seriler: [{ ad: "Beton ağırlık", renk: RENK.mavi, noktalar: para("beton") }, { ad: "Dolgu", renk: RENK.turuncu, noktalar: para("dolgu") }], dikey: [["şimdiki yükseklik", b.yukseklik_m]], not: "Yalnız gövde; dolusavak, batardo ve temel iyileştirme ayrıdır. Dolguda dolusavak ayrı bir yapı olduğu için fark göründüğünden azdır." })))];
 }
@@ -332,7 +335,7 @@ export function fizibiliteEkrani() {
   else { yer.append(kart(null, h("p", {}, "Bir yıl, üç saatlik adımlarla hesaplanıyor…"))); u.istek("fizibilite", hesapGirdisi(i)).then((r) => { sonuclar.set(k, r); bas(r); u.agac(); }, (e) => yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message))); }
   const ek = f.ekonomi, b = f.birim, v = u.acilis().birim, birim = (ad, anahtar2, br, ek2 = {}) => u.sayiAlani({ ad, birim: br, alt: 0, bos: true, ...ek2, deger: b[anahtar2] ?? v[anahtar2], yaz: (x) => { if (x === null) delete b[anahtar2]; else b[anahtar2] = x; setTimeout(u.ciz, 0); } });
   const olculmus = h("input", { type: "checkbox", checked: !!t.olculmus, onchange: () => { u.degistir(() => { t.olculmus = olculmus.checked; }); u.ciz(); } });
-  return [baslik("fizibilite", "Fizibilite: HES açılsın mı?", h("button", { onclick: () => u.git("tasarim") }, "Daha iyi boyut ara")), t.varsayim && bilgi("Akış ve baraj bilgileri henüz başlangıç varsayımı. Sonucu yorumlamadan önce onları girin."), yer,
+  return [baslik("fizibilite", "Fizibilite: HES açılsın mı?", h("button", { onclick: () => u.git("tasarim") }, "Daha iyi boyut ara")), t.varsayim && bilgi("Akış ve baraj bilgileri henüz başlangıç varsayımı. Sonucu yorumlamadan önce onları girin."), yer, riskKarti(),
     h("div", { class: "izgara" }, kart("Fiyat ve para", alan(f, "ortalama_fiyat_tl_mwh", { ad: "Ortalama satış fiyatı", birim: "TL/MWh", alt: 0, bos: true }), not(p().ptf ? "Boşsa PTF geçmişinin ay ve saat ortalamaları kullanılır. Yazarsanız aynı biçim bu ortalamaya ölçeklenir." : `PTF geçmişi yok. Boşsa ${sayi(ort(p().fiyat_tl_mwh))} TL/MWh kullanılır; gün içindeki iniş çıkış örnek biçimdir.`),
       alan(f, "gerceklesme_orani", { ad: "Gelirin gerçekleşen payı", birim: "%", carpan: 0.01, alt: 1, ust: 100, ipucu: "Hesap fiyatı ve suyu önceden bilir. Gerçekte bu gelirin bir kısmı kaçar." }), alan(f, "kur_tl_usd", { ad: "Dolar kuru", birim: "TL", alt: 0.01 }), not("Başlangıç değeri TCMB'nin 21.12.2026 satış kurudur (yuvarlanmış)."),
       alan(ek, "iskonto_orani", { ad: "İskonto oranı (enflasyondan arındırılmış)", birim: "%", carpan: 0.01, alt: 0, ust: 50 }), alan(ek, "omur_yil", { ad: "İşletme süresi", birim: "yıl", alt: 1, ust: 100, tam: true }), alan(ek, "vergi_orani", { ad: "Kurumlar vergisi", birim: "%", carpan: 0.01, alt: 0, ust: 99 }), secim("İnşaat süresi", ek.insaat_yil, [[1, "1 yıl"], [2, "2 yıl"], [3, "3 yıl"]], (x) => { ek.insaat_yil = x; }),
@@ -353,7 +356,9 @@ function fizibiliteSonucu(r, t) {
     h("div", { class: "ikili" }, kart(null, cubuk({ baslik: "Aylık gelir", birim: "milyon TL", basamak: 1, seriler: [{ ad: "Gelir", renk: RENK.mavi, veri: a.gelir_tl.map((x) => x / MN) }] })), kart(null, cubuk({ baslik: "Aylık üretim", birim: "GWh", basamak: 1, seriler: [{ ad: "Üretim", renk: RENK.mavi, veri: a.enerji_mwh.map((x) => x / 1000) }] })),
       kart(null, cubuk({ baslik: "Aylık gelen ve savaklanan su", birim: "hm³", basamak: 1, seriler: [{ ad: "Gelen", renk: RENK.mavi, veri: a.gelen_hm3 }, { ad: "Savaklanan", renk: RENK.turuncu, veri: a.savak_hm3 }] })), kart(null, egri({ baslik: "Yıl boyunca göl hacmi", birim: "hm³", xBirim: "gün", xBasamak: 0, seriler: [{ ad: "Hacim", renk: RENK.mavi, alan: true, noktalar: gun.map((v, n) => [n + 1, v]) }], yatay: [["en çok", s.rezervuar.maks_hm3], ["en az", s.rezervuar.min_hm3]] })),
       kart(null, sureklilik(r.sureklilik_m3s, s.santral.turbin_maks_m3s, t.sureklilik_m3s ? "GloFAS günlük debilerinden." : "Aylık akıştan üretilen günlük seriden; taşkınlar görünmez.")), kart(null, paylar({ baslik: "Yatırım kalemleri", birim: "milyon TL", satirlar: r.maliyet.map(([ad, x]) => [ad, x / MN]) }), t.yatirim_tl != null && not("Hesapta bu kalemler yerine yazdığınız teklif kullanıldı.")),
-      kart(null, egri({ baslik: "Ortalama bir günde güç", birim: "MW", xBirim: "saat", xBasamak: 0, boy: 180, seriler: [{ ad: "Güç", renk: RENK.mavi, alan: true, noktalar: r.saatlik_guc_mw.map((v, n) => [n, v]) }] }), egri({ baslik: "Aynı günde fiyat", birim: "TL/MWh", xBirim: "saat", xBasamak: 0, basamak: 0, boy: 180, seriler: [{ ad: "Fiyat", renk: RENK.koyu, noktalar: r.saatlik_fiyat.map((v, n) => [n, v]) }] })), kart("Birikimli nakit akışı, milyon TL", birikim(birikimli), not(`Yatırım ${fiz().ekonomi.insaat_yil} yılda harcanır, sonra ${fiz().ekonomi.omur_yil} yıl gelir gelir. Değerler bugünün parasıyladır.`))),
+      kart(null, egri({ baslik: "Ortalama bir günde güç", birim: "MW", xBirim: "saat", xBasamak: 0, boy: 180, seriler: [{ ad: "Güç", renk: RENK.mavi, alan: true, noktalar: r.saatlik_guc_mw.map((v, n) => [n, v]) }] }), egri({ baslik: "Aynı günde fiyat", birim: "TL/MWh", xBirim: "saat", xBasamak: 0, basamak: 0, boy: 180, seriler: [{ ad: "Fiyat", renk: RENK.koyu, noktalar: r.saatlik_fiyat.map((v, n) => [n, v]) }] })), kart("Birikimli nakit akışı, milyon TL", birikim(birikimli), not(`Yatırım ${fiz().ekonomi.insaat_yil} yılda harcanır, sonra ${fiz().ekonomi.omur_yil} yıl gelir gelir. Değerler bugünün parasıyladır.`)),
+      kart(null, egri({ baslik: "Suyun değeri: fiyat kaçı geçince üretmeli?", birim: "TL/MWh", xBirim: "gün", xBasamak: 0, basamak: 0, seriler: [{ ad: "Eşik fiyat", renk: RENK.turuncu, noktalar: r.esik_tl_mwh.map((v, n) => [n + 1, v]) }], yatay: [["yılın ortalama fiyatı", r.ortalama_fiyat_tl_mwh]], not: "Fiyat eşiğin altındaysa suyu gölde tutmak daha kârlıdır. Eşik sıfıra yakınsa su boldur, her saat üretmek gerekir." }),
+      r.seviye_kazanci > 0.001 && not(`Plan göl seviyesini de gözetir: su yüksekten düşünce aynı su daha çok elektrik verir. Bunu gözetmeyen plana göre gelir %${sayi(100 * r.seviye_kazanci, 1)} fazladır.`))),
     kart("Ne ters giderse proje batar? NPV, milyon TL", h("p", { class: "not aciklama" }, h("i", { style: "background:#c2510c" }), "kötüye giderse  ", h("i", { style: "background:#1a78a0" }), "iyiye giderse"), tornado(r.tornado, e.npv_tl)),
     h("details", { class: "kart" }, h("summary", {}, "Aylık tablo"), h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Ay", "Gelen su hm³", "Savak hm³", "Ay sonu hacim hm³", "Üretim GWh", "Gelir milyon TL"].map((x) => h("th", {}, x)))), h("tbody", {}, aylar.map((ay, n) => h("tr", {}, h("td", {}, ay), [[a.gelen_hm3[n], 1], [a.savak_hm3[n], 1], [a.hacim_hm3[n], 1], [a.enerji_mwh[n] / 1000, 2], [a.gelir_tl[n] / MN, 1]].map(([x, b]) => h("td", {}, sayi(x, b)))))))))];
 }
@@ -380,5 +385,5 @@ export function tasarimEkrani() {
       kart(null, egri({ baslik: "Kurulu güce göre NPV", birim: "milyon TL", xBirim: "MW", basamak: 0, sifirdan: false, seriler: [{ ad: "NPV", renk: RENK.mavi, noktalar: zarf.map((x) => [x.guc_mw, x.npv_tl / MN]).sort((a, b) => a[0] - b[0]) }], isaret: [...(o ? [["şimdiki", o.guc_mw, o.npv_tl / MN, RENK.turuncu]] : []), ["en iyi", e.guc_mw, e.npv_tl / MN, RENK.mavi]], not: "Her güçte en iyi boru çapıyla." })),
       y.length > 2 && kart(null, egri({ baslik: "Baraj yüksekliğine göre NPV", birim: "milyon TL", xBirim: "m", xBasamak: 0, basamak: 0, sifirdan: false, seriler: [{ ad: "NPV", renk: RENK.mavi, noktalar: y.map((x) => [x.yukseklik_m, x.npv_tl / MN]) }], isaret: [["en iyi", yEn.yukseklik_m, yEn.npv_tl / MN, RENK.mavi]], not: "Şimdiki debi ve boruyla. Hacim ve düşü haritadaki araziden, tepe uzunluğu yükseklikle orantılı." }), Math.abs(yEn.yukseklik_m - tesis(i).baraj.yukseklik_m) > 0.5 && h("button", { onclick: () => { u.degistir(() => { const b = tesis(i).baraj; b.tepe_boyu_m = r4(b.tepe_boyu_m * yEn.yukseklik_m / b.yukseklik_m); boyutla(i, { yukseklik: r4(yEn.yukseklik_m) }); }); u.git("fizibilite"); } }, `Yüksekliği ${sayi(yEn.yukseklik_m)} m yap`))),
     m?.boru_boyu_m && kart(null, isi({ baslik: "Debi ve borudaki su hızına göre NPV", birim: "milyon TL", etiket: "debi \\ hız", satirlar: debiler.map((q) => `${debiYaz(q)} m³/s`), sutunlar: hizlar.map((v) => `${sayi(v, v % 1 ? 1 : 0)} m/s`), hucreler: hucre, sec: (c) => uygula(c.nokta) }), not("Mavi kazandırır, turuncu kaybettirir. Çerçeveli kutu en iyisidir. Bir kutuya basınca o boyut modele yazılır.")),
-    not("Tasarım sırasında düşü ve göl seviyesi sabit kabul edilir. Türbin debisi değişince türbin tipi ve ünite sayısını yeniden kontrol edin.")];
+    not("Türbin debisi değişince türbin tipi ve ünite sayısını yeniden kontrol edin.")];
 }

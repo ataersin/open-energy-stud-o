@@ -1,7 +1,7 @@
 # 0010: Düşünün göl seviyesiyle değişmesi
 
 Tarih: 2026-12-23. Durum: geçerli. Şimdilik yalnız işletme takviminde ve tek santralde kullanılır. "Çalıştır"
-düğmesi, kaskat, fizibilite, tasarım ve rapor hâlâ sabit düşüyle hesaplar.
+düğmesi, kaskat ve rapor hâlâ sabit düşüyle hesaplar. Fizibilite ve tasarım: `0011-piyasa-fikirleri.md`.
 
 ## Hesap
 

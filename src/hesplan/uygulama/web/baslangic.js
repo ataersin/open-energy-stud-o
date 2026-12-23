@@ -6,10 +6,10 @@ import { aylikSeri } from "./harita.js";
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 export const YOLLAR = {
-  kur: { ad: "Yeni HES kur", adimlar: [["harita", "Yer seç"], ["hidroloji", "Su ne kadar?"], ["baraj", "Baraj ve göl"], ["suyolu", "Su yolu ve boru"], ["turbin", "Türbin"], ["sebeke", "Şebeke bağlantısı"], ["fizibilite", "HES açılsın mı?"], ["tasarim", "En kârlı boyut"], ["izin", "İzinler"]] },
+  kur: { ad: "Yeni HES kur", adimlar: [["harita", "Yer seç"], ["hidroloji", "Su ne kadar?"], ["baraj", "Baraj ve göl"], ["taskin", "Taşkına dayanır mı?"], ["suyolu", "Su yolu ve boru"], ["turbin", "Türbin"], ["sebeke", "Şebeke bağlantısı"], ["fizibilite", "HES açılsın mı?"], ["tasarim", "En kârlı boyut"], ["izin", "İzinler"]] },
   islet: { ad: "Santrali işlet", adimlar: [["genel", "Santral bilgileri"], ["hidroloji", "Gelen su"], ["ptf", "Fiyat (PTF)"], ["takvim", "Günlük, haftalık, aylık plan"], ["veri", "Saatlik model"]] },
 };
-export const EKRANLAR = { genel: "Genel bakış", harita: "Harita", hidroloji: "Hidroloji", baraj: "Baraj ve rezervuar", suyolu: "Su yolu ve cebri boru", turbin: "Türbin ve jeneratör", sebeke: "Şebeke bağlantısı", ptf: "Fiyat (PTF)", fizibilite: "Fizibilite", tasarim: "Tasarım", izin: "İzin ve çevre", takvim: "İşletme takvimi", veri: "Su ve fiyat verisi", ekonomi: "Ayrıntılı ekonomi" };
+export const EKRANLAR = { genel: "Genel bakış", harita: "Harita", hidroloji: "Hidroloji", baraj: "Baraj ve rezervuar", taskin: "Taşkın denemesi", suyolu: "Su yolu ve cebri boru", turbin: "Türbin ve jeneratör", sebeke: "Şebeke bağlantısı", ptf: "Fiyat (PTF)", fizibilite: "Fizibilite", tasarim: "Tasarım", izin: "İzin ve çevre", takvim: "İşletme takvimi", veri: "Su ve fiyat verisi", ekonomi: "Ayrıntılı ekonomi" };
 export const yol = () => YOLLAR[u.proje().yol] ? u.proje().yol : "kur";
 
 function resim(tur) {

@@ -37,8 +37,7 @@ Dolusavak, batardo, temel iyileştirme ve faiz ayrıca hesaplanmaz.
 
 ## Tasarım taraması
 
-Düşü sabitken en iyi su planı güç katsayısına bağlı değildir. Bu yüzden her türbin debisi için bir yıl
-planlanır, boru çapları aynı planla denenir. Yükseklik taramasında haritadaki kot-hacim eğrisi kullanılır,
+Su planı göl seviyesini de gözetir (`0011-piyasa-fikirleri.md`). Her türbin debisi için bir yıl planlanır, boru çapları aynı planla denenir. Yükseklik taramasında haritadaki kot-hacim eğrisi kullanılır,
 tepe uzunluğu yükseklikle orantılı kısalır.
 
 ## İzin listesi ve kaynaklar
