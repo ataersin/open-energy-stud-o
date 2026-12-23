@@ -22,8 +22,8 @@ from hesplan.senaryo import Santral
 TEK_SEFERDE_ADIM = 240  # daha uzun dönem pencerelere bölünür
 PENCERE_ADIM, BINDIRME_ADIM = 120, 48
 KABA_NOKTA, SIK_NOKTA = 17, 33
-GORELI_ARALIK = 1e-5
-SURE_SINIRI_S = 60
+GORELI_ARALIK = 1e-5  # en iyi çözümden kabul edilen göreli uzaklık; uzun dönemde 10 katı
+SURE_SINIRI_S = 20
 
 
 @dataclass(frozen=True)
@@ -156,8 +156,10 @@ def _unite_sec(kaskat: Kaskat, durum: list[_Durum], hedef: list[float] | None) -
         bounds=Bounds(alt, ust),
         constraints=sinirlar,
         options={
-            "mip_rel_gap": GORELI_ARALIK if hedef is None else 5e-4,
-            "time_limit": SURE_SINIRI_S if hedef is None else SURE_SINIRI_S / 4,
+            "mip_rel_gap": GORELI_ARALIK * (1 if len(model.fiyat) <= 48 else 10)
+            if hedef is None
+            else 5e-4,
+            "time_limit": SURE_SINIRI_S if hedef is None else SURE_SINIRI_S / 2,
         },
     )
     if sonuc.status == 2:
