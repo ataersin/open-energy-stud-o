@@ -9,8 +9,8 @@ const YONTEMLER = [["", "Kendisi seçsin (geçmişte en az yanılan)"], ["kapsam
 const ETKENLER = [["gaz", "Doğal gaz fiyatı"], ["talep", "Elektrik talebi"], ["su", "Barajlardaki su"], ["kur", "Dolar kuru"]];
 let ufuk = 1, saklanan = {};
 
-const tarihYaz = (t) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;
-const gunEkle = (iso, g) => new Date(Date.parse(iso.slice(0, 10) + "T00:00Z") + g * 864e5).toISOString().slice(0, 10);
+export const tarihYaz = (t) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;
+export const gunEkle = (iso, g) => new Date(Date.parse(iso.slice(0, 10) + "T00:00Z") + g * 864e5).toISOString().slice(0, 10);
 const yuzde = (x, b = 0) => `%${sayi(100 * x, b)}`;
 const ort = (d) => d.reduce((a, b) => a + b, 0) / d.length;
 
@@ -29,7 +29,7 @@ async function dosyaAl(liste) {
   });
   await u.ciz(); u.bildir([`${sayi(u.proje().ptf.fiyat_tl_mwh.length / 24)} günlük geçmiş hazır.`, ...v.notlar].join(" "));
 }
-function dosyaDugmesi(ad, ana) {
+export function dosyaDugmesi(ad, ana) {
   const dosya = h("input", { type: "file", multiple: true, accept: ".xlsx,.csv,.txt", hidden: true, onchange: u.dene(async () => { try { await dosyaAl(dosya.files); } finally { dosya.value = ""; } }) });
   return [h("button", { class: ana ? "ana" : null, onclick: () => dosya.click() }, ad), dosya];
 }
@@ -76,13 +76,13 @@ const tablo = (basliklar, satirlar) => h("div", { class: "tablo" }, h("table", {
 
 export async function ptfEkrani() {
   const p = u.proje().ptf;
-  if (!p) return [baslik("ptf", "Fiyat tahmini (PTF)"), h("p", {}, "Geçmiş fiyatlardan yarının, haftanın, ayın veya yılın saatlik fiyatını tahmin eder. Üretim planı bu fiyata göre yapılır."), kart("Geçmiş fiyatlar", gecmisGirisi())];
+  if (!p) return [baslik("ptf", "Fiyat tahmini"), h("p", {}, "Geçmiş fiyatlardan yarının, haftanın, ayın veya yılın saatlik fiyatını tahmin eder. Üretim planı bu fiyata göre yapılır."), kart("Geçmiş fiyatlar", gecmisGirisi())];
   const gun = p.fiyat_tl_mwh.length / 24, son = gunEkle(p.ilk_gun, gun), kopya = (g) => u.dene(() => u.fiyatiKullan(gunEkle(p.ilk_gun, gun - g), p.fiyat_tl_mwh.slice(-24 * g), g === 1 ? "Son günün fiyatı" : "Son haftanın fiyatı"));
   let r = null, a = null, hata = null;
   try { [r, a] = await Promise.all([sor("ptf_tahmin", { ptf: p, gun: ufuk }), sor("ptf_analiz", { ptf: { ...p, ayar: {} } })]); } catch (e) { hata = e.message; }
   const sec = h("select", { id: "ptf-ufuk", onchange: () => { ufuk = +sec.value; u.ciz(); } }, UFUKLAR.map(([v, ad]) => h("option", { value: v, selected: v === ufuk }, ad))), oran = h("div", {});
   const ozel = r ? r.gunler.map((t, i) => [t, i]).filter(([t]) => t !== "Normal gün").slice(0, 8) : [];
-  const ust = baslik("ptf", "Fiyat tahmini (PTF)", h("label", { for: "ptf-ufuk" }, "Tahmin süresi"), sec, r && h("button", { class: "ana", onclick: u.dene(() => u.fiyatiKullan(r.baslangic, r.tahmin, "Tahmin")) }, "Tahmini modelde kullan"));
+  const ust = baslik("ptf", "Fiyat tahmini", h("label", { for: "ptf-ufuk" }, "Tahmin süresi"), sec, r && h("button", { class: "ana", onclick: u.dene(() => u.fiyatiKullan(r.baslangic, r.tahmin, "Tahmin")) }, "Tahmini modelde kullan"));
   if (!r) return [ust, h("p", { class: "bilgi hata" }, hata), kart("Tahmin ayarları", ...ptfAyarlari(p)), kart("Geçmiş fiyatlar", gecmisGirisi())];
   const iyi = r.basit_mae && r.mae < r.basit_mae ? 1 - r.mae / r.basit_mae : 0, d = r.deneme, haftalik = a.hafta_saat, tum = ort(haftalik.filter(Boolean).flat());
   const yontemler = r.yontemler.length > 0 && paylar({ baslik: "Yöntemlerin denemedeki ortalama hatası", birim: "TL/MWh", satirlar: r.yontemler.map(([ad, x]) => [ad.replace(/ \(.*/, ""), x]), pay: false });
