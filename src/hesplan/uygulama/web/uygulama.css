@@ -214,3 +214,4 @@ body.acilis #govde > nav, body.acilis header > :not(.marka) { display: none; }
 .uyari-metin { color: var(--hata); margin: 6px 0; } .uyari-metin:empty { display: none; }
 .secilen { background: #f3eef9; border: 1px solid #d6c6ea; border-radius: 5px; padding: 10px 12px; margin: 8px 0; }
 td button.sade { text-align: left; padding-left: 0; }
+.neden { background: var(--secili); border-radius: 5px; padding: 10px 14px; margin-top: 12px; } .neden:empty { display: none; } .neden p { margin: 4px 0 0; }

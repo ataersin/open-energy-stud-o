@@ -76,6 +76,13 @@ export function kesitVerisi(i = sira(), ek = {}) {
   const s = p().santraller[i], t = tesis(i), b = t.baraj, m = s.santral.makine, d = depo(i);
   return { tip: b.tip, yukseklik_m: b.yukseklik_m, ek_dusu_m: b.ek_dusu_m, en_az_m: d.seviye(s.rezervuar.min_hm3), seviye_m: d.seviye(s.rezervuar.baslangic_hm3), dusu_m: s.santral.net_dusu_m, boru_boyu_m: m?.boru_boyu_m, boru_capi_m: m?.boru_capi_m, mw: guc(s), kv: t.hat.kv, km: t.hat.km, debi: 0.6, ...ek };
 }
+// Hacme göre düşü (boru kaybından önce): [[hm3, m], ...]. Gölde oynama payı yoksa null.
+export function dusuEgrisi(i = sira()) {
+  const b = tesis(i).baraj, r = p().santraller[i].rezervuar, d = depo(i), n = 30;
+  if (r.maks_hm3 - r.min_hm3 < 1e-6) return null;
+  const e = Array.from({ length: n + 1 }, (_, k) => { const v = r.min_hm3 + (r.maks_hm3 - r.min_hm3) * k / n; return [v, d.seviye(v) + b.ek_dusu_m]; });
+  return e[0][1] > 0 ? e : null;
+}
 export const seviye = (i, hacim) => { tesis(i); return depo(i).seviye(hacim); };
 
 // ---- Ortak giriş parçaları ----

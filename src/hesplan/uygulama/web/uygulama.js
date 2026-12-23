@@ -4,6 +4,7 @@ import * as ekranlar from "./ekranlar.js";
 import { haritaEkrani } from "./harita.js";
 import { ikon } from "./ikon.js";
 import { kesit } from "./kesit.js";
+import { neden } from "./neden.js";
 import * as takvim from "./takvim.js";
 
 const $ = (secici) => document.querySelector(secici);
@@ -454,7 +455,7 @@ function sonucEkrani() {
     return { doluluk: (s.hacim[saat]) / (s.maks_hacim || 1), debi: s.turbin[saat] / qmaks, savak: s.savak[saat],
       yazilar: [`${sayi(s.guc[saat], 1)} MW`, `${sayi(s.hacim[saat], 2)} hm³`] };
   }
-  const zaman = h("b", {}), kontrol = h("div", {});
+  const zaman = h("b", {}), kontrol = h("div", {}), nedenKutu = h("div", { class: "neden" });
   const surgu = h("input", { type: "range", min: 0, max: r.zaman.length - 1, "aria-label": "Zaman", oninput: () => { sec(+surgu.value); grafik.imlec(saat); } });
   const cift = (i, alan) => {
     const seriler = [{ ad: c.ad, renk: MAVI, veri: r.santraller[i][alan], ...(alan === "hacim" ? { ilk: r.santraller[i].ilk_hacim } : {}) }];
@@ -475,6 +476,7 @@ function sonucEkrani() {
     saat = i; anlik.guncelle(durum);
     zaman.textContent = `${r.zaman[i]}, fiyat ${sayi(r.fiyat[i])} TL/MWh`;
     kontrol.replaceChildren(...r.santraller.map((s, j) => elleKontrol(c, s, j, i)));
+    nedenKutu.replaceChildren(...r.santraller.flatMap((s, j) => { const m = c.model.santraller[j].santral; return [cok && h("b", {}, s.ad), ...neden({ saat: i, fiyat: r.fiyat, santral: s, qmaks: m.turbin_maks_m3s, enAzCalisma: m.makine ? (m.makine.en_az_calisma_saat ?? 3) / c.model.adim_saat : 0, ad: (k) => r.zaman[k] })].filter(Boolean); }));
   }
   saat = Math.min(saat, r.zaman.length - 1); surgu.value = saat; sec(saat);
   return [
@@ -486,7 +488,7 @@ function sonucEkrani() {
       uniteli && olcu("Ünite açma", sayi(o.start_sayisi), "kez"), o.start_gideri_tl > 0 && olcu("Start gideri", sayi(o.start_gideri_tl), "TL")),
     h("p", {}, cumleler.join(" ")),
     h("div", { class: "kart" }, h("div", { class: "ust" }, zaman), anlik.el, surgu),
-    h("div", { class: "kart" }, grafik.el),
+    h("div", { class: "kart" }, grafik.el, nedenKutu),
     k && k.sonuc.zaman.length !== r.zaman.length && h("p", { class: "bilgi" }, `${k.ad} farklı uzunlukta olduğu için üst üste çizilemedi.`),
     h("section", { class: "kart" }, h("h2", {}, "Seçili saati elle kontrol edin"), kontrol),
     cok && santralTablosu(r),
