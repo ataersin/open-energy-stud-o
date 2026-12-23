@@ -117,7 +117,10 @@ def _oku(g: dict) -> dict:
     return {
         "brut": brut,
         "debi": tam,
-        "verim": s["verim"] * (KISMI_YUK if makine else 1),
+        "verim": s["verim"]
+        * (KISMI_YUK if makine else 1)
+        * (1 - (makine.get("asinma_kaybi_orani") or 0.0))
+        * (makine.get("su_agirligi_orani") or 1.0),
         "cap": makine.get("boru_capi_m"),
         "boy": makine.get("boru_boyu_m"),
         "kayip": makine.get("boru_kaybi_m") or 0.0,

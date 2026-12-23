@@ -30,6 +30,10 @@ class Kaskat:
     # Yalnız planlayıcının iç turları için, santral başına: suyun değeri düşülmüş fiyat ve türbin tavanı
     plan_fiyati: tuple[tuple[float, ...], ...] | None = None
     turbin_tavani_m3s: tuple[tuple[float, ...], ...] | None = None
+    # Gün içi plan: ilk adımlarda satılmış güç (MW) ve ondan sapmanın fiyata oranla cezası
+    satilan_mw: tuple[float, ...] | None = None
+    sapma_orani: float = 0.0
+    egri_hatasi: float = 1e-3  # planın güç eğrisini en çok ne kadar yüksek sanabileceği, orana göre
 
     def __post_init__(self):
         if not self.santraller or len(self.baglantilar) != len(self.santraller) - 1:

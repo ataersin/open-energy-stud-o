@@ -11,7 +11,17 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
-from hesplan import finansman, fiyat, fizibilite, havza, isletme, risk, taskin
+from hesplan import (
+    finansman,
+    fiyat,
+    fizibilite,
+    gun_ici,
+    havza,
+    isletme,
+    risk,
+    su_ozellikleri,
+    taskin,
+)
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
@@ -36,6 +46,8 @@ DOSYALAR = {
     "/neden.js": "text/javascript",
     "/suyolu.js": "text/javascript",
     "/finans.js": "text/javascript",
+    "/suozellik.js": "text/javascript",
+    "/gunici.js": "text/javascript",
     "/ptf.js": "text/javascript",
     "/ayarlar.js": "text/javascript",
     "/taskin.js": "text/javascript",
@@ -62,6 +74,8 @@ ALAN_ADLARI = {
     "boru_capi_m": "Boru çapı",
     "boru_boyu_m": "Boru boyu",
     "boru_puruzlulugu_mm": "Boru pürüzlülüğü",
+    "asinma_kaybi_orani": "Aşınma kaybı",
+    "su_agirligi_orani": "Suyun ağırlık oranı",
     "iletim_kaybi_orani": "İletim kaybı",
     "min_hm3": "En az hacim",
     "maks_hm3": "En çok hacim",
@@ -158,6 +172,9 @@ ISLEMLER = {
     "fizibilite": fizibilite.fizibilite,
     "finansman": finansman.santral_finansmani,
     "boru_egrisi": fizibilite.boru_egrisi,
+    "su_ozellikleri": su_ozellikleri.incele,
+    "gun_ici": gun_ici.simdiki_plan,
+    "gun_ici_deneme": gun_ici.deneme,
     "su_yolu": fizibilite.su_yolu_incele,
     "tasarim": fizibilite.tasarim,
     "gecmis": lambda i: cevrim_ici.gecmis(i["enlem"], i["boylam"]),

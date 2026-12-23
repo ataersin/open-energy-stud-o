@@ -45,12 +45,17 @@ class _Durum:
     duran: tuple[int, ...]
 
 
-def en_iyi_plan(kaskat: Kaskat) -> UnitePlani | None:
-    """En yüksek geliri veren planı bulur. Sınırlar sağlanamıyorsa None verir."""
+def en_iyi_plan(
+    kaskat: Kaskat, durum: list[_Durum] | None = None, ayar: dict | None = None
+) -> UnitePlani | None:
+    """En yüksek geliri veren planı bulur. Sınırlar sağlanamıyorsa None verir.
+
+    `durum`: ünitelerin son saatleri; yoksa baştaki ünitelerin uzun süredir çalıştığı kabul edilir.
+    `ayar`: çözücünün süre ve hassasiyet ayarı."""
     n = kaskat.santraller[0].adim_sayisi
     if n <= TEK_SEFERDE_ADIM:
-        durum = [_ilk_durum(s.santral) for s in kaskat.santraller]
-        cozum = _unite_sec(kaskat, durum, None)
+        durum = durum or [_ilk_durum(s.santral) for s in kaskat.santraller]
+        cozum = _unite_sec(kaskat, durum, None, ayar)
         if cozum is None:
             return None
         secim, ust_sinir = cozum.secim, cozum.ust_sinir_tl
@@ -69,7 +74,7 @@ def en_iyi_plan(kaskat: Kaskat) -> UnitePlani | None:
         turbin_m3s=[x[_kaydir(b.turbin, bas)] for b, bas in son.yerler],
         savak_m3s=[x[_kaydir(b.savak, bas)] for b, bas in son.yerler],
         unite=[
-            None if k is None else _sayilar(s.santral)[k]
+            None if k is None else _sayilar(s.santral, kaskat.egri_hatasi)[k]
             for s, k in zip(kaskat.santraller, secim, strict=True)
         ],
         ust_sinir_tl=ust_sinir,
@@ -145,7 +150,9 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
         for i, s in enumerate(kaskat.santraller):
             if unite[i] is not None:
                 secim[i][bas:cekirdek] = cozum.secim[i][:adet]
-                unite[i][bas:cekirdek] = _sayilar(s.santral)[secim[i][bas:cekirdek]]
+                unite[i][bas:cekirdek] = _sayilar(s.santral, kaskat.egri_hatasi)[
+                    secim[i][bas:cekirdek]
+                ]
             baypas = s.santral.can_suyu_yolu == "baypas"
             can_suyu = np.array(s.can_suyu_m3s[bas:cekirdek]) if baypas else 0.0
             q = cozum.turbin_m3s[i][:adet] + cozum.savak_m3s[i][:adet]
@@ -163,7 +170,9 @@ class _Secim:
     hacim_farki: list[np.ndarray]
 
 
-def _unite_sec(kaskat: Kaskat, durum: list[_Durum], hedef: list[float] | None) -> _Secim | None:
+def _unite_sec(
+    kaskat: Kaskat, durum: list[_Durum], hedef: list[float] | None, ek_ayar=None
+) -> _Secim | None:
     model = _Model(kaskat, "secim", KABA_NOKTA, durum, hedef)
     alt, ust = np.array([(a, np.inf if u is None else u) for a, u in model.sinirlar]).T
     sinirlar = [LinearConstraint(model.A_eq, model.b_eq, model.b_eq)]
@@ -173,6 +182,7 @@ def _unite_sec(kaskat: Kaskat, durum: list[_Durum], hedef: list[float] | None) -
         "mip_rel_gap": 5e-4 if hedef else GORELI_ARALIK * (1 if len(model.fiyat) <= 48 else 10),
         "time_limit": SURE_SINIRI_S / 2 if hedef else SURE_SINIRI_S,
     }
+    ayar |= ek_ayar or {}
     for on_cozum in (True, False):  # HiGHS ön çözümü bazı modellerde hata veriyor
         sonuc = milp(
             model.gelir_maliyeti(),
@@ -232,7 +242,9 @@ class _Model(_KaskatModeli):
                 )
                 self._z.append(None)
                 continue
-            sayilar, tablolar, pay = _egriler(santral, nokta_sayisi, kip == "zarf")
+            sayilar, tablolar, pay = _egriler(
+                santral, nokta_sayisi, kip == "zarf", kaskat.egri_hatasi
+            )
             self._egri_payi_mw += pay
             # Gruplar: bir adımda, bir ünite sayısı için eğri noktalarının ağırlıkları
             if kip == "zarf":
@@ -260,6 +272,8 @@ class _Model(_KaskatModeli):
                 )
             )
             esit_sag.append(np.zeros(n))
+            if kaskat.satilan_mw is not None and i == 0:
+                self._sapma_ekle(kaskat, adim[grup], agirlik, p, esit, esit_sag)
             if kip != "secim":
                 esit.append((grup, agirlik, np.ones(len(grup)), len(adim)))
                 esit_sag.append(np.ones(len(adim)))
@@ -287,6 +301,23 @@ class _Model(_KaskatModeli):
         self.b_ub = np.concatenate([self.b_ub, *kucuk_sag])
         self.tam_sayi = np.concatenate(self._tam_sayi)
         self._gelir = np.concatenate(self._maliyet)
+
+    def _sapma_ekle(self, kaskat, adim, agirlik, p, esit, esit_sag) -> None:
+        """Üretim - satılan = fazla - eksik. İkisi de fiyatın `sapma_orani` kadarına mal olur."""
+        satilan = np.array(kaskat.satilan_mw, float)
+        k = len(satilan)
+        bedel = kaskat.sapma_orani * np.abs(self.fiyat[:k]) * self.adim_saat / self.olcek
+        fazla, eksik = self._ekle(k, bedel, (0, np.inf)), self._ekle(k, bedel, (0, np.inf))
+        t, sec = np.arange(k), adim < k
+        esit.append(
+            (
+                np.concatenate([adim[sec], t, t]),
+                np.concatenate([agirlik[sec], fazla, eksik]),
+                np.concatenate([p[sec], -np.ones(k), np.ones(k)]),
+                k,
+            )
+        )
+        esit_sag.append(satilan)
 
     def _ekle(self, adet, maliyet, sinir, tam_sayi=0) -> np.ndarray:
         sutunlar = np.arange(self._sutun, self._sutun + adet)
@@ -398,7 +429,9 @@ class _Model(_KaskatModeli):
 
 
 @lru_cache(maxsize=64)
-def _parcalar(santral: Santral) -> list[tuple[int, np.ndarray, np.ndarray]]:
+def _parcalar(
+    santral: Santral, hata: float = PARCA_PAYI
+) -> list[tuple[int, np.ndarray, np.ndarray]]:
     """(ünite sayısı, debi, güç): güç eğrileri, iç bükey sayılabilecek parçalara bölünmüş."""
     makine = santral.makine
     birim = santral.turbin_maks_m3s / makine.unite_sayisi
@@ -412,22 +445,22 @@ def _parcalar(santral: Santral) -> list[tuple[int, np.ndarray, np.ndarray]]:
             kabuk = _dis_kabuk(q[a:b], p[a:b])
             fazla = np.interp(q[a:b], q[a:b][kabuk], p[a:b][kabuk]) - p[a:b]
             k = a + int(np.argmax(fazla))
-            if fazla[k - a] <= PARCA_PAYI * p.max():
+            if fazla[k - a] <= hata * p.max():
                 parcalar.append((m, q[a:b], p[a:b]))
             else:
                 bekleyen += [(k, b), (a, k + 1)]
     return parcalar
 
 
-def _sayilar(santral: Santral) -> np.ndarray:
+def _sayilar(santral: Santral, hata: float = PARCA_PAYI) -> np.ndarray:
     """Eğri parçası numarasının (0: kapalı) ünite sayısı."""
-    return np.array([0, *(m for m, _, _ in _parcalar(santral))])
+    return np.array([0, *(m for m, _, _ in _parcalar(santral, hata))])
 
 
 @lru_cache(maxsize=64)
-def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool):
+def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool, hata: float = PARCA_PAYI):
     """Parçaların ünite sayısı, seçilmiş (debi, güç) noktaları ve en büyük eksik (MW)."""
-    parcalar = _parcalar(santral)
+    parcalar = _parcalar(santral, hata)
     if zarf:
         q = np.concatenate([[0.0], *(q for _, q, _ in parcalar)])
         p = np.concatenate([[0.0], *(p for _, _, p in parcalar)])
@@ -442,7 +475,7 @@ def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool):
         secilen, pay = _nokta_sec(q, p, nokta_sayisi)
         tablolar.append((q[secilen], p[secilen]))
         en_buyuk = max(en_buyuk, pay)
-    return _sayilar(santral)[1:], tablolar, en_buyuk
+    return _sayilar(santral, hata)[1:], tablolar, en_buyuk
 
 
 def _dis_kabuk(q, p) -> np.ndarray:

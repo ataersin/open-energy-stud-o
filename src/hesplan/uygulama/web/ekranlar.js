@@ -11,9 +11,9 @@ const MN = 1e6, DEPO_USSU = 2.5;  // V vadide hacim, derinliğin yaklaşık 2,5 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 const p = () => u.proje(), sira = () => u.secili(), santral = () => p().santraller[sira()];
-const ort = (d) => d.reduce((a, b) => a + b, 0) / d.length, r4 = (x) => +x.toPrecision(4);
+export const ort = (d) => d.reduce((a, b) => a + b, 0) / d.length, r4 = (x) => +x.toPrecision(4);
 export const olcu = (ad, deger, birim = "") => h("div", {}, h("span", {}, ad), h("b", {}, deger), " " + birim);
-export const debiYaz = (q) => sayi(q, q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
+export const debiYaz = (q) => q === 0 ? "0" : sayi(q, q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
 export const kart = (baslik, ...ic) => h("section", { class: "kart" }, baslik && h("h2", {}, baslik), ...ic);
 export const not = (metin) => h("p", { class: "not" }, metin);
 export const bilgi = (metin) => h("p", { class: "bilgi" }, metin);
@@ -96,10 +96,10 @@ export function secim(ad, deger, secenekler, yaz) {
   const id = "s-" + ad.replace(/[^\p{L}\p{N}]+/gu, "-"), el = h("select", { id, onchange: () => { u.degistir(() => yaz(secenekler[el.selectedIndex][0])); u.ciz(); } }, secenekler.map(([k, a]) => h("option", { selected: k === deger }, a)));
   return h("div", { class: "alan genis" }, h("label", { for: id }, ad), el);
 }
-function aylikAlan(ad, dizi, sonra) {
+export function aylikAlan(ad, dizi, sonra, eksi = false) {
   return h("div", { class: "aylik" }, dizi.map((x, k) => {
     const e = h("input", { id: `ay-${ad}-${k}`, value: String(r4(x)).replace(".", ","), inputmode: "decimal", "aria-label": `${aylar[k]} ${ad}` });
-    e.addEventListener("change", () => { const v = u.sayiOku(e.value); if (!(v >= 0)) { e.value = String(r4(dizi[k])).replace(".", ","); return u.bildir("Değer değişmedi: sıfır veya daha büyük bir sayı yazın.", true); } u.degistir(() => { dizi[k] = v; sonra(); }); u.ciz(); });
+    e.addEventListener("change", () => { const v = u.sayiOku(e.value); if (!(v >= (eksi ? -60 : 0))) { e.value = String(r4(dizi[k])).replace(".", ","); return u.bildir(`Değer değişmedi: ${eksi ? "geçerli" : "sıfır veya daha büyük"} bir sayı yazın.`, true); } u.degistir(() => { dizi[k] = v; sonra(); }); u.ciz(); });
     return h("label", {}, aylar[k], e);
   }));
 }
