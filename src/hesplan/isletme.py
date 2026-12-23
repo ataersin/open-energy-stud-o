@@ -132,7 +132,7 @@ def takvim(g: dict, calistir) -> dict:
             }
         ],
     }
-    r = calistir(proje)
+    r = calistir(proje, g.get("dusu_egrisi"))
     s = r["santraller"][0]
     guc = np.reshape(s["guc"], (gun, 24))
     hava = dict(zip((g.get("hava") or {}).get("tarih", []), range(10**6), strict=False))

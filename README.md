@@ -14,11 +14,13 @@ gerekmez. İnternet yalnız harita ve hava tahmini için gerekir.
 [Deneme sürümünün kurulum dosyasını indirin](https://github.com/ataersin/open-energy-stud-o/releases/download/deneme/HES-Planlayici-Kurulum.exe)
 ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
 
+- **Başlangıç ekranı:** "Yeni HES kur" veya "Santrali işlet" yolunu seçin; menü o yolun adımlarını gösterir.
 - **Harita:** yer arayın, akarsuya baraj kurun. Yağış alanı, göl hacmi, düşü ve yaklaşık akış bulunur, model
   tek düğmeyle kurulur, baraj 3B görülür. [Yöntem, kaynaklar ve sınırlar](docs/kararlar/0007-harita.md)
 - **Adım adım yeni HES:** yer, su, baraj, türbin ve boru, bağlantı. Sonunda "HES açılsın mı?" cevabı, gelir,
   maliyet ve grafikler; Tasarım ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0008-fizibilite.md)
-- **İşletme takvimi:** hava ve PTF tahminiyle günlük, haftalık, aylık plan. [Kurallar](docs/kararlar/0009-isletme-takvimi.md)
+- **İşletme takvimi:** hava ve PTF tahminiyle günlük, haftalık, aylık plan. Düşü göl seviyesiyle
+  değişir, her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)
 - **PTF tahmini:** geçmiş fiyatı yapıştırın veya tahmin ettirin. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md)
 - **Türbin ve üniteler:** tip, verim eğrisi, boru kaybı, en az çalışma ve duruş süresi. [Kurallar](docs/kararlar/0005-makine.md)
 

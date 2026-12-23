@@ -30,6 +30,7 @@ DOSYALAR = {
     "/ekranlar.js": "text/javascript",
     "/takvim.js": "text/javascript",
     "/baslangic.js": "text/javascript",
+    "/neden.js": "text/javascript",
     "/turkiye.json": "application/json",
 }
 EN_BUYUK_ISTEK = 200_000_000
