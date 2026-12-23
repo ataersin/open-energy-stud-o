@@ -4,6 +4,7 @@ Doğrusal planlayıcı düşüyü sabit alır. Burada aynı planlayıcı birkaç
 fiyatla çalıştırılır. Kurallar ve sınama: docs/kararlar/0010-degisken-dusu.md
 """
 
+import time
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -13,6 +14,7 @@ from hesplan.kaskat import Kaskat, KaskatSonucu, simule_kaskat
 
 EN_AZ_FIYAT_ORANI = 0.05  # düzeltilmiş fiyat bunun altına inmez; yoksa plan boşa su bırakabilir
 UZUN_DONEM_ADIM = 240
+TUR_BUTCESI_S = 12  # ünite planı zor çözülen santralde bu süreden sonra yeni tur açılmaz
 
 
 def planla_degisken(
@@ -43,9 +45,12 @@ def planla_degisken(
             ],
         )
 
+    basla = time.monotonic()
     ilk = en_iyi = son = gercek(planla(sabit))
     fiyat = np.tile(p, (m, 1))
     for _ in range(tur):
+        if time.monotonic() - basla > TUR_BUTCESI_S:
+            break
         yeni, su_degeri, tavanlar = [None] * m, np.zeros((m + 1, n)), []
         oranlar = np.ones((m, n))
         for i, (x, r) in enumerate(zip(s, son.santraller, strict=True)):

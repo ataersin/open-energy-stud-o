@@ -70,7 +70,7 @@ export function suyoluEkrani() {
         ...darbeKarti(r, t.net_dusu_m));
     } catch (x) { yer.replaceChildren(h("p", { class: "bilgi hata" }, x.message)); }
   })();
-  return [baslik("suyolu", "Su yolu ve cebri boru", h("button", { onclick: () => u.git("tasarim") }, "En kârlı çapı bul")), h("div", { class: "sol-form" },
+  return [baslik("suyolu", "Su yolu ve boru", h("button", { onclick: () => u.git("tasarim") }, "En kârlı çapı bul")), h("div", { class: "sol-form" },
     m ? boruKarti() : kart("Cebri boru", bilgi("Önce Türbin ve jeneratör ekranında bir türbin tipi seçin."), h("button", { onclick: () => u.git("turbin") }, "Türbin seç")),
     h("div", {}, kart(null, kesit(kesitVerisi()).el, not(`Kurulu güç ${sayi(guc(s), 1)} MW, düşü ${sayi(t.net_dusu_m, 1)} m, türbin debisi ${sayi(t.turbin_maks_m3s, 1)} m³/s.`), ozet))), yer];
 }

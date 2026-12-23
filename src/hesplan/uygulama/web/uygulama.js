@@ -9,6 +9,7 @@ import * as ayarlar from "./ayarlar.js";
 import * as ptf from "./ptf.js";
 import * as takvim from "./takvim.js";
 import * as suyolu from "./suyolu.js";
+import * as finans from "./finans.js";
 import * as taskin from "./taskin.js";
 
 const $ = (secici) => document.querySelector(secici);
@@ -265,7 +266,7 @@ async function veriEkrani() {
   const sayfa = (d) => () => { veriSayfasi += d; ciz(); };
   const dosya = h("input", { type: "file", accept: ".csv,text/csv", hidden: true, onchange: dene(async () => { if (dosya.files[0]) await csvAl(await dosya.files[0].text()); }) });
   return [
-    h("div", { class: "ust" }, h("h1", {}, "Su ve fiyat verisi"),
+    h("div", { class: "ust" }, h("h1", {}, "Saatlik su ve fiyat"),
       h("button", { class: "sag", onclick: dene(donemSor) }, "Dönemi değiştir"), h("button", { onclick: dene(() => doldur(k)) }, "Sütunu doldur"),
       h("button", { onclick: () => dosya.click() }, "CSV dosyasından al"), dosya),
     h("p", { class: "not" }, "Excel'den yapıştırmak için sayıları kopyalayın, aşağıda ilk hücreye tıklayıp Ctrl+V'ye basın. Birden çok sütun birlikte yapıştırılabilir."),
@@ -482,7 +483,7 @@ function kiyasEkrani() {
 // ---- Ekonomi ekranı ----
 function ekonomiEkrani() {
   const c = guncelMi(seciliCalisma()) ? seciliCalisma() : proje.calismalar.find(guncelMi) ?? seciliCalisma() ?? proje.calismalar.at(-1);
-  if (!proje.ekonomi) return [h("h1", {}, "Ekonomik analiz"), h("p", {}, "Yatırım, gider ve vergi girdilerinden NPV, IRR, LCOE ve geri ödeme süresini hesaplar."),
+  if (!proje.ekonomi) return [h("h1", {}, "Ayrıntılı ekonomi"), h("p", {}, "Yatırım, gider ve vergi girdilerinden NPV, IRR, LCOE ve geri ödeme süresini hesaplar."),
     h("button", { class: "ana", onclick: () => {
       const mw = proje.santraller.reduce((a, s) => a + ekranlar.guc(s), 0), yil = proje.fiyat_tl_mwh.length * proje.adim_saat >= 8760;
       degistir(() => { proje.ekonomi = { yatirim_tl: [Math.round(mw * 40) * MN + (proje.harita?.baglanti_tl ?? 0)], omur_yil: 40, iskonto_orani: 0.08, sabit_gider_tl_yil: Math.round(mw) * MN, vergi_orani: 0.25, gelir_gerceklesme_orani: 0.85, ...(yil ? {} : { yila_olcekle: false }) }; });
@@ -503,7 +504,7 @@ function ekonomiEkrani() {
   const kisaDonem = (c?.model.fiyat_tl_mwh.length ?? proje.fiyat_tl_mwh.length) * (c?.model.adim_saat ?? proje.adim_saat) < 8760;
   const olcekle = h("input", { type: "checkbox", checked: e.yila_olcekle === true, onchange: () => { degistir(() => { e.yila_olcekle = olcekle.checked; }); hesapla(); } });
   hesapla();
-  return [h("h1", {}, "Ekonomik analiz"),
+  return [h("h1", {}, "Ayrıntılı ekonomi"),
     h("p", { class: "not" }, "Tutarlar bugünün parasıyla ve enflasyonsuz yazılır; iskonto oranı da reeldir."),
     c && !guncelMi(c) && h("p", { class: "bilgi" }, `Model ${c.ad} sonucundan sonra değişti. Aşağıdaki gelir hâlâ ${c.ad} sonucundan geliyor; yenilemek için Simülasyon düğmesine basın.`),
     h("div", { style: "display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start" },
@@ -591,7 +592,7 @@ async function yeniYol(yol, ekran) {
 function baslangicaDon() { devamEdilecek = anlamli(proje) ? proje : null; gorunum = "baslangic"; ciz(); }
 const anlamli = (p) => p && (p.calismalar.length > 0 || p.harita || p.ptf || p.ad !== acilis.yeni.ad || modelMetni(p) !== modelMetni(acilis.yeni));
 const ortak = { fiyatiKullan, modelVerisi: () => Object.fromEntries(MODEL.map((k) => [k, proje[k]])), projeNo: () => projeNo, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, sonProje: () => devamEdilecek, devam: () => { gorunum = calisma ? "sonuc" : proje.yol === "islet" ? "takvim" : "genel"; ciz(); }, makineKarti, ustSantral, TURBINLER, turbinAdi };
-ekranlar.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(ortak); ayarlar.bagla(ortak); ptf.bagla(ortak); baslangic.bagla(ortak);
+ekranlar.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(ortak); finans.bagla(ortak); ayarlar.bagla(ortak); ptf.bagla(ortak); baslangic.bagla(ortak);
 
 let cizSirasi = 0;
 async function ciz() {
@@ -599,7 +600,7 @@ async function ciz() {
   hataliAlanlar.clear();  // ekran geçerli değerlerle yeniden çizilir
   agac();
   document.body.classList.toggle("acilis", gorunum === "baslangic");
-  const ekran = { baslangic: baslangic.baslangicEkrani, genel: ekranlar.genelEkrani, sihirbaz: ekranlar.sihirbazEkrani, hidroloji: ekranlar.hidrolojiEkrani, baraj: ekranlar.barajEkrani, suyolu: suyolu.suyoluEkrani, ayarlar: ayarlar.ayarlarEkrani, turbin: ekranlar.turbinEkrani, sebeke: ekranlar.sebekeEkrani, izin: ekranlar.izinEkrani, fizibilite: ekranlar.fizibiliteEkrani, tasarim: ekranlar.tasarimEkrani, takvim: takvim.takvimEkrani, taskin: taskin.taskinEkrani, veri: veriEkrani, ptf: ptf.ptfEkrani, harita: haritaCiz, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, kiyas: kiyasEkrani }[gorunum];
+  const ekran = { baslangic: baslangic.baslangicEkrani, genel: ekranlar.genelEkrani, sihirbaz: ekranlar.sihirbazEkrani, hidroloji: ekranlar.hidrolojiEkrani, baraj: ekranlar.barajEkrani, suyolu: suyolu.suyoluEkrani, finans: finans.finansEkrani, ayarlar: ayarlar.ayarlarEkrani, turbin: ekranlar.turbinEkrani, sebeke: ekranlar.sebekeEkrani, izin: ekranlar.izinEkrani, fizibilite: ekranlar.fizibiliteEkrani, tasarim: ekranlar.tasarimEkrani, takvim: takvim.takvimEkrani, taskin: taskin.taskinEkrani, veri: veriEkrani, ptf: ptf.ptfEkrani, harita: haritaCiz, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, kiyas: kiyasEkrani }[gorunum];
   const icerik = await ekran();
   if (no !== cizSirasi) return;
   const odak = document.activeElement?.closest("main") && document.activeElement.id;  // sekme tuşuyla ilerlerken yer kaybolmasın

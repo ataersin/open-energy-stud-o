@@ -14,7 +14,8 @@ function kur(el, ozellik, cocuklar) {
 }
 
 const bicimler = {};
-export function sayi(x, basamak = 0) {
+export function sayi(x, basamak = 0) {  // basamak -1: yıl, binlik ayracı yok
+  if (basamak < 0) return String(Math.round(x));
   const b = (bicimler[basamak] ??= new Intl.NumberFormat("tr-TR", { minimumFractionDigits: basamak, maximumFractionDigits: basamak }));
   return b.format(Math.abs(x) < 0.5 * 10 ** -basamak ? 0 : x);
 }
@@ -245,7 +246,7 @@ export function egri({ baslik, birim, xBirim, seriler, basamak = 1, xBasamak = 1
   const pay = (ust - alt || 1) * 0.06; ust += pay; if (alt < 0 || !sifirdan) alt -= pay;
   const { y, parca } = eksenler(EN, boy, alt, ust), x = (v) => SOL + (T(v) - a0) / (a1 - a0) * (EN - SOL - SAG);
   const uslu = logX && a1 - a0 > 4;
-  const xi = (uslu ? Array.from({ length: 12 }, (_, k) => 10 ** k) : logX ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000] : guzelAralik(a0, a1, 6)).filter((v) => !logX || (T(v) >= a0 && T(v) <= a1)), xb = logX ? 0 : basamakSec(xi);
+  const xi = (uslu ? Array.from({ length: 12 }, (_, k) => 10 ** k) : logX ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000] : guzelAralik(a0, a1, 6)).filter((v) => (!logX || (T(v) >= a0 && T(v) <= a1)) && (xBasamak >= 0 || Number.isInteger(v))), xb = xBasamak < 0 ? -1 : logX ? 0 : basamakSec(xi);
   const imlec = s("line", { class: "imlec", y1: 16, y2: boy - 30, style: "display:none" }), benek = seriler.map((d) => s("circle", { r: 4, fill: d.renk, stroke: "#fff", "stroke-width": 2, style: "display:none" }));
   const yol = (d) => d.noktalar.map((n) => `${x(n[0]).toFixed(1)},${y(n[1]).toFixed(1)}`).join(" ");
   const svg = s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": baslik }, parca,

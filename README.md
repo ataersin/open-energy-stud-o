@@ -22,7 +22,8 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
   maliyet ve grafikler; Tasarım ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0008-fizibilite.md)
 - **Su yolu:** boruda türbülanslı akış, yerel kayıplar, Moody eğrisi ve ani kapanmada su darbesi. [Kurallar](docs/kararlar/0012-su-yolu.md)
 - **Simülasyon:** saatlik plan; düşü göl seviyesiyle değişir. İnce ayarlar Hesap ayarları ekranındadır.
-- **Üretim planı:** hava ve PTF tahminiyle günlük, haftalık, aylık plan. Her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)
+- **Kredi ve YEKDEM:** enflasyon, kur, kredi, YEKDEM, DSİ ve iletim bedelleriyle yıl yıl para akışı, borç karşılama ve kötü durum denemeleri. [Kurallar](docs/kararlar/0013-turkiye-ekonomisi.md)
+- **Üretim planı:** üç hava modeli, 30 günlük akarsu tahmini ve PTF tahminiyle günlük, haftalık, aylık plan. Her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)
 - **Taşkın denemesi:** büyük yağmurda gölün ne kadar yükseldiğini ve yeterli savak genişliğini bulur. Gölün
   kaç yılda çamurla dolacağını gösterir. [Kurallar](docs/kararlar/0011-piyasa-fikirleri.md)
 - **Kurak yıl riski:** 1991'den bu yana yağışla her yılın üretimi, P90 ve 5.000 denemede zarar olasılığı.
@@ -119,3 +120,5 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 uv run pytest
 uv run ruff check .
 ```
+
+Benzer programlarla karşılaştırma: [0014](docs/kararlar/0014-rakipler.md)

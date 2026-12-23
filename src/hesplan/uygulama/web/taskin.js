@@ -23,7 +23,7 @@ function ayar() {
 }
 async function gecmisAl() {
   const yer = konum(), t = tesis();
-  if (!yer) throw new Error("Geçmiş yağış için yer gerekli. Haritadan bir yer seçin veya İşletme takviminde enlem ve boylamı yazın.");
+  if (!yer) throw new Error("Geçmiş yağış için yer gerekli. Haritadan bir yer seçin veya Üretim planı ekranında enlem ve boylamı yazın.");
   u.bildir("1991'den bugüne günlük yağış alınıyor");
   const g = await u.istek("gecmis", yer);
   u.degistir(() => { t.gecmis = g; });
