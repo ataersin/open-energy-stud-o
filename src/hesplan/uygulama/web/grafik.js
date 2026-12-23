@@ -272,6 +272,14 @@ export function egri({ baslik, birim, xBirim, seriler, basamak = 1, xBasamak = 1
   return k.el;
 }
 
+// Saçılım: gerçek ve tahmin çiftleri, eşitlik çizgisiyle. noktalar: [[x, y]]
+export function sacilim({ baslik, birim, xAd, yAd, noktalar, not = null }) {
+  const EN = 480, boy = 300, hepsi = noktalar.flat(), a0 = Math.min(0, ...hepsi), a1 = Math.max(a0 + 1, ...hepsi) * 1.04, { y, parca } = eksenler(EN, boy, a0, a1), x = (v) => SOL + (v - a0) / (a1 - a0) * (EN - SOL - SAG), xi = guzelAralik(a0, a1, 5);
+  return kutula(baslik, birim, s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": baslik }, parca, xi.map((v) => s("text", { x: x(v), y: boy - 14, "text-anchor": x(v) > EN - 24 ? "end" : "middle" }, sayi(v, basamakSec(xi)))),
+    s("line", { x1: x(a0), y1: y(a0), x2: x(a1), y2: y(a1), stroke: RENK.koyu, "stroke-dasharray": "5 4" }), noktalar.map(([a, b]) => s("circle", { cx: x(a).toFixed(1), cy: y(b).toFixed(1), r: 3, fill: RENK.mavi, opacity: 0.4 }, s("title", {}, `${xAd} ${sayi(a)}, ${yAd.toLocaleLowerCase("tr")} ${sayi(b)} ${birim}`))),
+    s("text", { x: EN - SAG, y: boy - 1, "text-anchor": "end" }, `${xAd} fiyat`), s("text", { x: SOL + 4, y: 14 }, yAd)), [], not).el;
+}
+
 // Yatay paylar: [[ad, değer]]
 export function paylar({ baslik, birim, satirlar, basamak = 0, pay = true }) {
   const EN = 540, enCok = Math.max(1e-9, ...satirlar.map((r) => r[1])), toplam = satirlar.reduce((a, r) => a + r[1], 0) || 1, sol = 212, x = (v) => v / enCok * (EN - sol - 130);

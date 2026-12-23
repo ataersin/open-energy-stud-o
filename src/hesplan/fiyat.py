@@ -3,9 +3,13 @@
 Kurallar: docs/kararlar/0006-fiyat-tahmini.md
 """
 
+import csv
+import io
 import re
+import zipfile
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from xml.etree import ElementTree
 
 import numpy as np
 
@@ -19,6 +23,8 @@ EN_AZ_GUN = 14
 RIDGE_EN_AZ_GUN = 42
 RIDGE_UFUK_GUN = 31
 AZAMI_FIYAT_TL_MWH = 4500  # EPDK kararı 14459, 4 Nisan 2026'dan beri; kullanıcı değiştirir
+GENIS_PENCERELER = ((84, 0.3), (364, 0.05))  # bütün saatler modelinin (gün, ceza) çiftleri
+SAATLIK_ADI = {"yuk": "Yük tahmini", "ruzgar": "Rüzgâr tahmini", "gunes": "Güneş tahmini"}
 PENCERELER = (56, 119, 371)  # kapsamlı modelin öğrendiği son gün sayıları; tahminleri ortalanır
 # Etken %1 artınca fiyatın yüzde kaç değiştiği. Varsayım; veri yapıştırılırsa ondan ölçülür
 ESNEKLIK = {"gaz": 0.35, "talep": 1.0, "su": -0.2, "kur": 0.3}
@@ -41,6 +47,16 @@ class Gecmis:
         default_factory=dict
     )  # günlük değerler, geçmişle aynı boyda
     ayar: dict = field(default_factory=dict)
+    # Saatlik yük, rüzgâr ve güneş tahminleri: gün x 24. Geçmişten uzundur; fazlası gelecek günlerdir.
+    # Bilinmeyen gün nan'dır.
+    saatlik: dict[str, np.ndarray] = field(default_factory=dict)
+
+    @property
+    def bilinen_gun(self) -> int:
+        """Saatlik tahminleri elde olan gelecek gün sayısı."""
+        return min((len(x) for x in self.saatlik.values()), default=len(self.fiyat)) - len(
+            self.fiyat
+        )
 
     @property
     def son(self) -> datetime:
@@ -59,6 +75,9 @@ def metinden(metin: str, baslangic: str | None = None) -> dict:
 
     Yalnız fiyat varsa `baslangic` ilk saatin zamanıdır.
     """
+    tablo = saatlik_tablo(metin)
+    if tablo.get("ptf"):
+        return _seri_kur(tablo["ptf"], [])
     kayitlar, notlar = {}, []
     satirlar = [x for x in metin.lstrip("\ufeff").splitlines() if x.strip()]
     tarihsiz = []
@@ -100,6 +119,11 @@ def metinden(metin: str, baslangic: str | None = None) -> dict:
     if not kayitlar:
         raise SenaryoHatasi("Yapıştırılan metinde fiyat yok")
 
+    return _seri_kur(kayitlar, notlar)
+
+
+def _seri_kur(kayitlar: dict, notlar: list) -> dict:
+    """Saat saat kayıtlardan tam günlerden oluşan geçmiş; kısa boşluklar doldurulur."""
     ilk, son = min(kayitlar), max(kayitlar)
     adet = int((son - ilk) / timedelta(hours=1)) + 1
     seri = np.full(adet, np.nan)
@@ -133,6 +157,231 @@ def metinden(metin: str, baslangic: str | None = None) -> dict:
     }
 
 
+# Başlıktan sütun tanıma; para birimi TL olmayan fiyat sütunu alınmaz
+_SUTUN = {
+    "ptf": r"ptf|piyasa takas|mcp|fiyat",
+    "yuk": r"yük|load|\blep\b|talep tahmin",
+    "ruzgar": r"rüzg|ruzg|wind",
+    "gunes": r"güneş|gunes|solar",
+}
+
+
+def saatlik_tablo(metin: str) -> dict[str, dict[datetime, float]]:
+    """Başlığı olan saatlik tablodaki PTF, yük, rüzgâr ve güneş sütunları; tanınmıyorsa boş sözlük."""
+    satirlar = [x for x in metin.lstrip("\ufeff").splitlines() if x.strip()]
+    if len(satirlar) < 2:
+        return {}
+    bas = next(
+        (i for i, x in enumerate(satirlar[:15]) if re.search(r"tarih|date", x, re.IGNORECASE)), None
+    )
+    if bas is None:
+        return {}
+    ayrac = next((a for a in "\t;," if a in satirlar[bas]), None)
+    if ayrac is None:
+        return {}
+    tablo = list(csv.reader(satirlar[bas:], delimiter=ayrac))
+    basliklar = [b.strip().replace("İ", "i").lower() for b in tablo[0]]
+    sutun = {}
+    for i, b in enumerate(basliklar):
+        if re.search(r"usd|eur|dolar|avro|tarih|date|saat", b):
+            continue
+        ad = next((k for k, x in _SUTUN.items() if re.search(x, b)), None)
+        if ad:
+            sutun.setdefault(ad, i)
+    sonuc = {ad: {} for ad in sutun}
+    zaman_sutunu = [i for i, b in enumerate(basliklar) if re.search(r"tarih|date|saat|hour", b)]
+    for no, satir in enumerate(tablo[1:], bas + 2):
+        yazi = " ".join(satir[i] for i in zaman_sutunu if i < len(satir))
+        tarih = _TARIH.search(yazi)
+        if not tarih:  # toplam veya açıklama satırı
+            continue
+        kalan = _TARIH.sub(" ", yazi, count=1).replace("T", " ")
+        saat = _SAAT.search(kalan) or re.search(r"\b(\d{1,2})()\b", kalan)
+        g, a, y, y2, a2, g2 = tarih.groups()
+        if saat is None and not kalan.strip():  # Excel gece yarısını yalnız tarih gösterir
+            saat = _SAAT.search("00:00")
+        if not saat or saat[2] not in ("00", ""):
+            raise SenaryoHatasi(f"{no}. satırda saat okunamadı; tablo saatlik olmalı")
+        try:
+            zaman = datetime(int(y or y2), int(a or a2), int(g or g2), int(saat[1]), tzinfo=TR)
+        except ValueError:
+            raise SenaryoHatasi(f"{no}. satırdaki tarih veya saat geçersiz") from None
+        for ad, i in sutun.items():
+            hucre = satir[i].strip() if i < len(satir) else ""
+            if hucre in ("", "-", "null"):
+                continue
+            if zaman in sonuc[ad]:
+                raise SenaryoHatasi(f"{zaman:%d.%m.%Y %H:%M} iki kez geçiyor")
+            sonuc[ad][zaman] = _sayi_oku(hucre, no)
+    return {ad: x for ad, x in sonuc.items() if x}
+
+
+def dosya_metni(ad: str, veri: bytes) -> str:
+    """CSV veya Excel (.xlsx) dosyasının ilk sayfası, sekmeyle ayrılmış metin olarak."""
+    if veri[:2] == b"PK":
+        return _xlsx_metni(ad, veri)
+    if veri[:4] == b"\xd0\xcf\x11\xe0":
+        raise SenaryoHatasi(f"{ad}: eski .xls biçimi okunamıyor. Excel'de .xlsx olarak kaydedin")
+    if veri[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return veri.decode("utf-16", "replace")
+    try:
+        return veri.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return veri.decode("cp1254", "replace")
+
+
+EN_BUYUK_SAYFA = 200_000_000
+
+
+def _xlsx_metni(ad: str, veri: bytes) -> str:
+    try:
+        with zipfile.ZipFile(io.BytesIO(veri)) as z:
+            adlar = z.namelist()
+            sayfa = min(
+                (x for x in adlar if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", x)),
+                key=lambda x: int(re.sub(r"\D", "", x)),
+            )
+            gerekli = [x for x in ("xl/sharedStrings.xml", sayfa) if x in adlar]
+            if sum(z.getinfo(x).file_size for x in gerekli) > EN_BUYUK_SAYFA:
+                raise SenaryoHatasi(f"{ad}: dosya çok büyük")
+            ham = {x: z.read(x) for x in gerekli}
+        if any(b"<!DOCTYPE" in x[:2000] for x in ham.values()):
+            raise ValueError
+        ortak = []
+        if "xl/sharedStrings.xml" in ham:
+            for si in ElementTree.fromstring(ham["xl/sharedStrings.xml"]):
+                ortak.append("".join(t.text or "" for t in si.iter() if t.tag.endswith("}t")))
+        satirlar = []
+        for satir in ElementTree.fromstring(ham[sayfa]).iter():
+            if not satir.tag.endswith("}row"):
+                continue
+            hucreler = {}
+            for sira, h in enumerate(satir):
+                harf = re.match(r"[A-Z]+", h.get("r") or "")
+                yer = sira
+                if harf:
+                    yer = 0
+                    for c in harf[0]:
+                        yer = 26 * yer + ord(c) - 64
+                    yer -= 1
+                tur, deger = h.get("t"), next((x.text for x in h if x.tag.endswith("}v")), None)
+                if tur == "s" and deger is not None:
+                    deger = ortak[int(deger)]
+                elif tur == "inlineStr":
+                    deger = "".join(t.text or "" for t in h.iter() if t.tag.endswith("}t"))
+                elif deger is not None and tur in (None, "n"):
+                    deger = _Sayi(deger)
+                hucreler[yer] = "" if deger is None else deger
+            if hucreler:
+                satirlar.append([hucreler.get(i, "") for i in range(max(hucreler) + 1)])
+    except (zipfile.BadZipFile, ElementTree.ParseError, ValueError, IndexError, KeyError):
+        raise SenaryoHatasi(f"{ad}: Excel dosyası okunamadı") from None
+    basliklar = next(
+        (
+            x
+            for x in satirlar[:15]
+            if any(re.search("tarih|date", str(h), re.IGNORECASE) for h in x)
+        ),
+        [],
+    )
+    zaman = {
+        i
+        for i, b in enumerate(basliklar)
+        if re.search("tarih|date|saat|hour", str(b), re.IGNORECASE)
+    }
+    return "\n".join(
+        "\t".join(
+            (_excel_zamani(h) if i in zaman else repr(float(h)).replace(".", ","))
+            if isinstance(h, _Sayi)
+            else re.sub(r"[\t\r\n]+", " ", h)
+            for i, h in enumerate(satir)
+        )
+        for satir in satirlar
+    )
+
+
+class _Sayi(str):
+    """Excel'de sayı olarak duran hücre."""
+
+
+def _excel_zamani(h: str) -> str:
+    """Excel gün sayısı: 46357,5 = 01.12.2026 12:00; 1'den küçükse yalnız saat."""
+    x = float(h)
+    if 1 <= x < 25 and x == int(x):  # saat sütununda düz sayı
+        return f"{int(x)}:00"
+    zaman = datetime(1899, 12, 30) + timedelta(minutes=round(x * 1440))
+    if x < 1:
+        return f"{zaman:%H:%M}"
+    return f"{zaman:%d.%m.%Y}" if x == int(x) else f"{zaman:%d.%m.%Y %H:%M}"
+
+
+def dosyalardan(dosyalar: list[tuple[str, bytes]], eski: dict | None = None) -> dict:
+    """Bir veya daha çok EPİAŞ dosyasını okur, varsa eldeki geçmişe ekler. Yeni değer eskisinin yerine geçer.
+
+    Dönen sözlükte `ptf` (fiyat gelmediyse eskisi) ve bulunduysa `saatlik` yük, rüzgâr, güneş vardır."""
+    gelen: dict[str, dict] = {}
+    for ad, veri in dosyalar:
+        metin = dosya_metni(ad, veri)
+        tablo = saatlik_tablo(metin)
+        if not tablo:
+            tek = metinden(metin)
+            ilk = datetime.fromisoformat(tek["ilk_gun"])
+            tablo = {
+                "ptf": {ilk + timedelta(hours=i): x for i, x in enumerate(tek["fiyat_tl_mwh"])}
+            }
+        for k, x in tablo.items():
+            gelen.setdefault(k, {}).update(x)
+    eski = eski if eski and not eski.get("sentetik") else {}
+    sonuc, notlar = {}, []
+    if "ptf" in gelen:
+        kayit = _acik(eski.get("ilk_gun"), eski.get("fiyat_tl_mwh")) | gelen["ptf"]
+        fiyat = _seri_kur(kayit, notlar)
+        yeni = len(fiyat["fiyat_tl_mwh"]) - len(eski.get("fiyat_tl_mwh") or [])
+        if eski:
+            notlar.insert(0, f"Eldeki geçmişe {max(0, yeni) // 24} gün eklendi.")
+        sonuc |= {k: fiyat[k] for k in ("ilk_gun", "fiyat_tl_mwh")}
+    elif not eski:
+        raise SenaryoHatasi("Önce PTF dosyasını alın; yük, rüzgâr ve güneş onun üstüne eklenir")
+    saatlik = dict(eski.get("saatlik") or {})
+    for k, ad in SAATLIK_ADI.items():
+        if k in gelen:
+            onceki = saatlik.get(k) or {}
+            saatlik[k] = _tam_gunler(
+                _acik(onceki.get("ilk_gun"), onceki.get("degerler")) | gelen[k]
+            )
+            notlar.append(f"{ad} alındı.")
+    if saatlik:
+        sonuc["saatlik"] = saatlik
+    return sonuc | {"notlar": notlar}
+
+
+def _acik(ilk: str | None, dizi: list | None) -> dict:
+    if not ilk or not dizi:
+        return {}
+    t = _gece_yarisi(ilk)
+    return {t + timedelta(hours=i): x for i, x in enumerate(dizi) if x is not None}
+
+
+def _tam_gunler(kayitlar: dict) -> dict:
+    """Saatlik veriyi gün gün dizer. 3 saate kadar boşluk doldurulur, daha eksik gün boş kalır."""
+    ilk = min(kayitlar).replace(hour=0)
+    gun = (max(kayitlar) - ilk).days + 1
+    x = np.full(24 * gun, np.nan)
+    for t, v in kayitlar.items():
+        x[int((t - ilk) / timedelta(hours=1))] = v
+    x = x.reshape(gun, 24)
+    for satir in x:
+        bos = np.isnan(satir)
+        if 0 < bos.sum() <= EN_UZUN_BOSLUK:
+            satir[bos] = np.interp(np.flatnonzero(bos), np.flatnonzero(~bos), satir[~bos])
+        elif bos.any():
+            satir[:] = np.nan
+    return {
+        "ilk_gun": ilk.isoformat(timespec="minutes"),
+        "degerler": [None if np.isnan(v) else float(v) for v in x.ravel()],
+    }
+
+
 def _gece_yarisi(metin: str) -> datetime:
     try:
         zaman = datetime.fromisoformat(metin)
@@ -159,7 +408,42 @@ def gecmis_kur(veri: dict) -> Gecmis:
     if seri.ndim != 1 or not len(seri) or len(seri) % 24 or not np.isfinite(seri).all():
         raise SenaryoHatasi("Fiyat geçmişi tam günlerden ve sayılardan oluşmalı")
     ilk, gun = _gece_yarisi(veri["ilk_gun"]), len(seri) // 24
-    return Gecmis(ilk, seri.reshape(-1, 24), _etken_hizala(veri, ilk, gun), veri.get("ayar") or {})
+    return Gecmis(
+        ilk,
+        seri.reshape(-1, 24),
+        _etken_hizala(veri, ilk, gun),
+        veri.get("ayar") or {},
+        _saatlik_hizala(veri, ilk, gun),
+    )
+
+
+def _saatlik_hizala(veri: dict, ilk: datetime, gun: int) -> dict[str, np.ndarray]:
+    """Bütün saatlik verilerin birlikte bulunduğu günler geçmişle hizalanır."""
+    e = veri.get("saatlik") or {}
+    if not e:
+        return {}
+    diziler, son = {}, gun + RIDGE_UFUK_GUN
+    for ad, d in e.items():
+        if ad not in SAATLIK_ADI:
+            raise SenaryoHatasi(f"Bilinmeyen saatlik veri: {ad}")
+        x = np.array([np.nan if v is None else v for v in d["degerler"]], float)
+        if not len(x) or len(x) % 24:
+            raise SenaryoHatasi(f"{SAATLIK_ADI[ad]} tam günlerden oluşmalı")
+        x, kayma = x.reshape(-1, 24), (_gece_yarisi(d["ilk_gun"]) - ilk).days
+        tum = np.full((son, 24), np.nan)
+        bas, bit = max(0, kayma), min(son, kayma + len(x))
+        if bit > bas:
+            tum[bas:bit] = x[bas - kayma : bit - kayma]
+        diziler[ad] = tum
+    tam = np.all([np.isfinite(x).all(axis=1) for x in diziler.values()], axis=0)
+    bilinen = 0
+    while bilinen < RIDGE_UFUK_GUN and tam[gun + bilinen]:
+        bilinen += 1
+    for x in diziler.values():
+        x[~tam] = np.nan
+    if tam[:gun].sum() < RIDGE_EN_AZ_GUN:
+        return {}
+    return {ad: x[: gun + bilinen] for ad, x in diziler.items()}
 
 
 def _etken_hizala(veri: dict, ilk: datetime, gun: int) -> dict[str, np.ndarray]:
@@ -333,14 +617,31 @@ OZELLIK_GRUBU = (
     "Tatil ve bayram",
     "Mevsim",
     "Gaz, talep, su, kur",
+    "Yük, rüzgâr, güneş",
 )
+
+
+def _saatlik_dizi(g: Gecmis, n: int, gun: int) -> tuple[np.ndarray | None, np.ndarray]:
+    """Son n gün ve gelecek günlerin saatlik verileri (tür x gün x 24) ile hangi günlerin bilindiği."""
+    bos = np.zeros(n + gun, bool)
+    if not g.saatlik or g.bilinen_gun < 1:
+        return None, bos
+    x = np.full((len(g.saatlik), n + gun, 24), np.nan)
+    for k, dizi in enumerate(g.saatlik.values()):
+        son = dizi[len(g.fiyat) - n :][: n + gun]
+        x[k, : len(son)] = son
+    var = np.isfinite(x).all(axis=(0, 2))
+    if var[7:n].sum() < RIDGE_EN_AZ_GUN - 7:
+        return None, bos
+    return x, var
 
 
 def kapsamli(g: Gecmis, gun: int, aciklama: list | None = None) -> np.ndarray:
     """Son fiyatlar, hafta günü, tatiller, mevsim ve etkenlerle saat başına ridge regresyonu.
 
-    Üç ayrı geçmiş uzunluğuyla öğrenilen tahminlerin ortalamasıdır. `aciklama` verilirse ilk günün
-    tahminini ortalamadan ayıran TL/MWh katkıları gruplarıyla eklenir."""
+    Üç ayrı geçmiş uzunluğuyla öğrenilen tahminlerin ortalamasıdır. Saatlik yük, rüzgâr ve güneş
+    tahmini olan günler, bunları da gören ikinci bir modelle tahmin edilir. `aciklama` verilirse ilk
+    günün tahminini ortalamadan ayıran TL/MWh katkıları gruplarıyla eklenir."""
     sinir = (g.fiyat.min(), max(g.fiyat.max(), 1e-9))
     sonuclar, katkilar, onceki = [], [], 0
     for pencere in PENCERELER:
@@ -362,34 +663,101 @@ def kapsamli(g: Gecmis, gun: int, aciklama: list | None = None) -> np.ndarray:
         sabit = np.column_stack(
             [*takvim, *tatiller, *mevsim, *[np.r_[x[0], x[:-1]] for x in etken]]
         )
+        saatlik, bilinen = _saatlik_dizi(g, n, gun)
         grup = np.repeat([1, 2, 3, 4], [7, 3, len(mevsim), len(etken)])
         grup = np.concatenate([np.zeros(8, int), grup])
 
-        def ozellik(gunler, seri=seri, sabit=sabit):
+        def ozellik(gunler, ek, seri=seri, sabit=sabit, saatlik=saatlik):
             dun = seri[gunler - 1]
             ortak = np.column_stack(
                 [dun.mean(1), dun.min(1), dun.max(1), dun[:, 23], sabit[gunler]]
             )
             gecikme = np.stack([seri[gunler - k].T for k in (1, 2, 3, 7)], axis=2)
-            return np.concatenate([gecikme, np.broadcast_to(ortak, (24, *ortak.shape))], axis=2)
+            parcalar = [gecikme, np.broadcast_to(ortak, (24, *ortak.shape))]
+            if ek:  # o saatin değeri ve günün ortalaması
+                x = saatlik[:, gunler]
+                ortalama = np.broadcast_to(x.mean(axis=2, keepdims=True), x.shape)
+                parcalar += [x.transpose(2, 1, 0), ortalama.transpose(2, 1, 0)]
+            return np.concatenate(parcalar, axis=2)
 
-        x, y = ozellik(np.arange(7, n)), fiyat[7:].T  # saat x gün x özellik
-        ort, sapma = x.mean(axis=1, keepdims=True), x.std(axis=1, keepdims=True)
-        sapma[sapma < 1e-9] = np.inf
-        z, y_ort = (x - ort) / sapma, y.mean(axis=1)
-        zt = z.transpose(0, 2, 1)
-        ceza = 0.05 * z.shape[1] * np.eye(z.shape[2])
-        katsayi = np.linalg.solve(zt @ z + ceza, zt @ (y - y_ort[:, None])[:, :, None])[:, :, 0]
+        def ogren(ek, ozellik=ozellik, fiyat=fiyat, n=n, bilinen=bilinen):
+            gunler = np.arange(7, n)
+            if ek:
+                gunler = gunler[bilinen[7:n]]
+            x, y = ozellik(gunler, ek), fiyat[gunler].T  # saat x gün x özellik
+            ort, sapma = x.mean(axis=1, keepdims=True), x.std(axis=1, keepdims=True)
+            sapma[sapma < 1e-9] = np.inf
+            z, y_ort = (x - ort) / sapma, y.mean(axis=1)
+            zt = z.transpose(0, 2, 1)
+            ceza = 0.05 * z.shape[1] * np.eye(z.shape[2])
+            katsayi = np.linalg.solve(zt @ z + ceza, zt @ (y - y_ort[:, None])[:, :, None])
+            return ort[:, 0], sapma[:, 0], katsayi[:, :, 0], y_ort
+
+        modeller = {}
         for i in range(n, n + gun):
-            pay = (ozellik(np.array([i]))[:, 0] - ort[:, 0]) / sapma[:, 0] * katsayi
+            ek = bool(bilinen[i])
+            if ek not in modeller:
+                modeller[ek] = ogren(ek)
+            ort, sapma, katsayi, y_ort = modeller[ek]
+            pay = (ozellik(np.array([i]), ek)[:, 0] - ort) / sapma * katsayi
             seri[i] = np.clip(y_ort + pay.sum(axis=1), *sinir)
             if i == n:
+                gruplar = np.concatenate([grup, np.full(pay.shape[1] - len(grup), 5)])
                 katkilar.append(
-                    [y_ort.mean(), *(pay[:, grup == k].sum(1).mean() for k in range(5))]
+                    [y_ort.mean(), *(pay[:, gruplar == k].sum(1).mean() for k in range(6))]
                 )
         sonuclar.append(seri[n:])
     if aciklama is not None:
         aciklama.extend(np.mean(katkilar, axis=0).tolist())
+    return np.mean(sonuclar, axis=0)
+
+
+def butun_saatler(g: Gecmis, gun: int) -> np.ndarray:
+    """Her saat, son 1, 2, 3 ve 7 günün bütün saatlerinden birlikte öğrenilir (LEAR'a benzer ridge).
+
+    Fiyat, ortancası ve yayılımıyla ölçeklenip arcsinh'ten geçirilir: tavandaki ve sıfıra yakın
+    saatler öğrenmeyi bozmaz. İki ayrı geçmiş uzunluğunun ortalamasıdır."""
+    sinir = (g.fiyat.min(), g.fiyat.max())
+    sonuclar = []
+    for pencere, ceza in GENIS_PENCERELER:
+        fiyat = g.fiyat[-(pencere + 7) :]
+        n, ilk = len(fiyat), g.son - timedelta(days=len(fiyat))
+        orta = np.median(fiyat)
+        yayilim = np.median(np.abs(fiyat - orta)) / 0.6745
+        if yayilim < 1e-6 * max(1, abs(orta)):
+            yayilim = max(fiyat.std(), 1.0)
+        z = np.vstack([np.arcsinh((fiyat - orta) / yayilim), np.empty((gun, 24))])
+        gun_no = _etkin_gunler(ilk, n + gun)
+        takvim = (gun_no[:, None] == np.arange(7)).astype(float)
+        saatlik, bilinen = _saatlik_dizi(g, n, gun)
+
+        def ozellik(gunler, ek, z=z, takvim=takvim, saatlik=saatlik):
+            parcalar = [*(z[gunler - k] for k in (1, 2, 3, 7)), takvim[gunler]]
+            return np.hstack(parcalar + ([*saatlik[:, gunler]] if ek else []))
+
+        def ogren(ek, ozellik=ozellik, z=z, n=n, bilinen=bilinen, ceza=ceza):
+            gunler = np.arange(7, n)
+            if ek:
+                gunler = gunler[bilinen[7:n]]
+            x, y = ozellik(gunler, ek), z[gunler]
+            ort, sapma, y_ort = x.mean(axis=0), x.std(axis=0), y.mean(axis=0)
+            sapma[sapma < 1e-9] = np.inf
+            a = (x - ort) / sapma
+            katsayi = np.linalg.solve(
+                a.T @ a + ceza * len(a) * np.eye(a.shape[1]), a.T @ (y - y_ort)
+            )
+            return ort, sapma, katsayi, y_ort
+
+        modeller, tahmin = {}, np.empty((gun, 24))
+        for i in range(n, n + gun):
+            ek = bool(bilinen[i])
+            if ek not in modeller:
+                modeller[ek] = ogren(ek)
+            ort, sapma, katsayi, y_ort = modeller[ek]
+            y = y_ort + ((ozellik(np.array([i]), ek)[0] - ort) / sapma) @ katsayi
+            tahmin[i - n] = np.clip(np.sinh(np.clip(y, -20, 20)) * yayilim + orta, *sinir)
+            z[i] = np.arcsinh((tahmin[i - n] - orta) / yayilim)
+        sonuclar.append(tahmin)
     return np.mean(sonuclar, axis=0)
 
 
@@ -402,13 +770,22 @@ def _etken_uzat(ad: str, x: np.ndarray, gun: int, ilk: datetime) -> np.ndarray:
 
 
 def birlesim(g: Gecmis, gun: int) -> np.ndarray:
-    """Kapsamlı model, regresyon ve dört hafta ortalamasının ortalaması; tek yöntemin hatasını yumuşatır."""
-    return (kapsamli(g, gun) + regresyon(g, gun) + haftalarin_ortalamasi(g, gun)) / 3
+    """Birbirine az benzeyen modellerin ortalaması; tek yöntemin hatasını yumuşatır.
+
+    Ağırlıklar: bütün saatler 1/2, kapsamlı ve regresyon 1/4. Regresyon saatlik yük, rüzgâr ve güneşi
+    göremez; bunların bilindiği günlerde yerini kapsamlı alır."""
+    genis, kapsam = butun_saatler(g, gun), kapsamli(g, gun)
+    ucuncu = kapsam.copy()
+    bilinen = min(gun, g.bilinen_gun) if g.saatlik else 0
+    if bilinen < gun:
+        ucuncu[bilinen:] = regresyon(g, gun)[bilinen:]
+    return genis / 2 + (kapsam + ucuncu) / 4
 
 
 YONTEMLER = {
     "kapsamli": ("Kapsamlı (fiyat, tatil, mevsim, etkenler)", kapsamli),
-    "birlesim": ("Birleşim (üç yöntemin ortalaması)", birlesim),
+    "birlesim": ("Birleşim (üç modelin ortalaması)", birlesim),
+    "butun_saatler": ("Bütün saatler (dünün 24 saati birlikte)", butun_saatler),
     "benzer_gun": ("Benzer gün (dün veya geçen hafta)", benzer_gun),
     "haftalar": ("Son dört haftanın ortalaması", haftalarin_ortalamasi),
     "profil": ("Mevsim ve gün tipi ortalaması", mevsim_profili),
@@ -419,7 +796,7 @@ YONTEMLER = {
 def _uygun_yontemler(gun_sayisi: int, ufuk: int) -> list[str]:
     adlar = ["benzer_gun", "haftalar", "profil"]
     if gun_sayisi >= RIDGE_EN_AZ_GUN and ufuk <= RIDGE_UFUK_GUN:
-        adlar += ["regresyon", "kapsamli", "birlesim"]
+        adlar += ["regresyon", "kapsamli", "butun_saatler", "birlesim"]
     return adlar
 
 
@@ -434,7 +811,14 @@ def _kesimler(n: int, ufuk: int, en_az: int, adet: int) -> list[int]:
 
 
 def _kes(g: Gecmis, n: int) -> Gecmis:
-    return replace(g, fiyat=g.fiyat[:n], etken={ad: x[:n] for ad, x in g.etken.items()})
+    """Geçmişi n. günde keser. Saatlik tahminlerden de bugün kaç gün ilerisi biliniyorsa o kadarı kalır."""
+    ek = max(0, g.bilinen_gun) if g.saatlik else 0
+    return replace(
+        g,
+        fiyat=g.fiyat[:n],
+        etken={ad: x[:n] for ad, x in g.etken.items()},
+        saatlik={ad: x[: n + ek] for ad, x in g.saatlik.items()},
+    )
 
 
 def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
@@ -471,11 +855,9 @@ def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
     else:
         secilen = min(mae, key=mae.get) if mae else "haftalar"
     katki = []
-    ham = (
-        kapsamli(g, ufuk_gun, katki)
-        if secilen == "kapsamli"
-        else YONTEMLER[secilen][1](g, ufuk_gun)
-    )
+    ham = YONTEMLER[secilen][1](g, ufuk_gun)
+    if secilen in ("kapsamli", "birlesim"):  # açıklama, kapsamlı modelin katkılarıdır
+        kapsamli(g, 1, katki)
     carpan, etkiler = _senaryo(g)
     # Tavan yazılmadıysa fiyat geçmişte görülen aralığın dışına taşırılmaz
     tavan = g.ayar.get("tavan_tl_mwh") or max(g.fiyat.max(), g.fiyat.max() * carpan)
@@ -528,15 +910,49 @@ def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
             "gercek": gercek.mean(axis=(1, 2)).tolist(),
             "tahmin": (gercek - h).mean(axis=(1, 2)).tolist(),
             "saat_mae": np.abs(h).mean(axis=(0, 1)).tolist(),
+            "gun_mae": np.abs(h).mean(axis=(0, 2)).tolist(),
+            "gun_mae_basit": np.abs(hatalar["benzer_gun"]).mean(axis=(0, 2)).tolist(),
+            "olculer": _olculer(gercek, h, hatalar["benzer_gun"]),
+            "sacilim": _sacilim(gercek, h),
         }
     return sonuc
 
 
+def _olculer(gercek: np.ndarray, hata: np.ndarray, basit: np.ndarray) -> dict:
+    """Tahminin doğruluk ölçüleri; hata = gerçek - tahmin, denemeler x gün x saat."""
+    mutlak = np.abs(hata)
+    buyuk = gercek > 0.1 * np.abs(gercek).mean()  # sıfıra yakın saatte yüzde hata anlamsız büyür
+    basit_mae = np.abs(basit).mean()
+    # Yön: günün pahalı 8 saatinden kaçı doğru bilindi? Planı belirleyen budur
+    tahmin = gercek - hata
+    pahali = [np.argsort(x.reshape(-1, 24), axis=1)[:, -8:] for x in (gercek, tahmin)]
+    ortak = [len(set(a) & set(b)) / 8 for a, b in zip(*pahali, strict=True)]
+    return {
+        "mae": float(mutlak.mean()),
+        "rmse": float(np.sqrt((hata**2).mean())),
+        "mape": float((mutlak[buyuk] / gercek[buyuk]).mean()) if buyuk.any() else None,
+        "sapma": float(-hata.mean()),  # artı: tahmin yüksek kalıyor
+        "goreli": float(mutlak.mean() / basit_mae) if basit_mae > 0 else None,
+        "pahali_saat": float(np.mean(ortak)),
+    }
+
+
+def _sacilim(gercek: np.ndarray, hata: np.ndarray, en_cok: int = 400) -> list:
+    """Grafik için eşit aralıklı seçilmiş (gerçek, tahmin) çiftleri."""
+    g, t = gercek.ravel(), (gercek - hata).ravel()
+    sec = np.unique(np.linspace(0, len(g) - 1, min(en_cok, len(g))).round().astype(int))
+    return np.round(np.column_stack([g[sec], t[sec]]), 1).tolist()
+
+
 def _hata_bandi(hata: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Saat başına %10 ve %90 hata; örnek az olduğu için komşu iki saatin hataları da sayılır."""
+    """Saat başına %10 ve %90 hata; örnek az olduğu için komşu iki saatin hataları da sayılır.
+
+    Uzak günün hatası büyüktür: hatalar önce o günün ortalama hatasına bölünür, sonra geri çarpılır."""
+    gun = np.maximum(np.abs(hata).mean(axis=(0, 2)), 1e-9)[:, None]
+    hata = hata / gun
     saatlik = hata.reshape(-1, 24)
     komsu = np.concatenate([np.roll(saatlik, k, axis=1) for k in (-1, 0, 1)])
-    return tuple(np.percentile(komsu, [10, 90], axis=0))
+    return tuple(gun * x for x in np.percentile(komsu, [10, 90], axis=0))
 
 
 def _senaryo(g: Gecmis) -> tuple[float, list]:
@@ -676,17 +1092,21 @@ def gerceklesme_orani(g: Gecmis, kaskat: Kaskat, deneme: int = 14) -> dict:
     # Yöntem, denenen günlerden önceki verilerle seçilir
     on_secim = tahmin_et(_kes(g, kesimler[0]), 1)["yontem"]
     yontem = next(f for ad, f in YONTEMLER.values() if ad == on_secim)
-    bilen, tahminli = 0.0, 0.0
+    bilen, tahminli, basit = 0.0, 0.0, 0.0
     try:
         for k in kesimler:
             gercek = bir_gun(g.fiyat[k])
             bilen += planla_kaskat(gercek).gelir_tl
-            plan = planla_kaskat(bir_gun(yontem(_kes(g, k), 1)[0]))
-            seriler = [
-                (s.turbin_m3s, s.savak_m3s) + ((s.unite,) if s.unite else ())
-                for s in plan.santraller
-            ]
-            tahminli += simule_kaskat(gercek, seriler).gelir_tl
+            onceki, gelirler = _kes(g, k), []
+            for f in (yontem, benzer_gun):
+                plan = planla_kaskat(bir_gun(f(onceki, 1)[0]))
+                seriler = [
+                    (s.turbin_m3s, s.savak_m3s) + ((s.unite,) if s.unite else ())
+                    for s in plan.santraller
+                ]
+                gelirler.append(simule_kaskat(gercek, seriler).gelir_tl)
+            tahminli += gelirler[0]
+            basit += gelirler[1]
     except CozumYok as hata:
         raise SenaryoHatasi(f"Modelin ilk günü tek başına planlanamıyor. {hata}") from None
     if bilen <= 0:
@@ -697,6 +1117,7 @@ def gerceklesme_orani(g: Gecmis, kaskat: Kaskat, deneme: int = 14) -> dict:
         "yontem": on_secim,
         "bilen_tl": bilen,
         "tahminli_tl": tahminli,
+        "basit_tl": basit,
     }
 
 
