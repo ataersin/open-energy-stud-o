@@ -16,10 +16,12 @@ from itertools import pairwise
 
 from hesplan.denetim import SenaryoHatasi
 from hesplan.havza import AY_GUN, hat_kaybi
+from hesplan.risk import yil_katlari
 from hesplan.uygulama import depo
 
 KARO = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{}/{}/{}.png"
 IKLIM = "https://power.larc.nasa.gov/api/temporal/climatology/point"
+GECMIS = "https://power.larc.nasa.gov/api/temporal/daily/point"
 DEBI = "https://flood-api.open-meteo.com/v1/flood"
 HAVA = "https://api.open-meteo.com/v1/forecast"
 HAT = "https://overpass-api.de/api/interpreter"
@@ -84,6 +86,49 @@ def iklim_coz(veri: dict) -> dict:
     if min(yagis) < 0 or min(sicaklik) < -100:  # -999: veri yok
         raise SenaryoHatasi("NASA POWER'da bu yer için veri yok")
     return {"yagis_mm": yagis, "sicaklik": sicaklik, "kot_m": kot}
+
+
+def gecmis(enlem: float, boylam: float) -> dict:
+    """1991'den bu yana her yılın akış katı ve en yağışlı günü: NASA POWER günlük verisinden."""
+    sorgu = urllib.parse.urlencode(
+        {
+            "parameters": "PRECTOTCORR,T2M",
+            "community": "RE",
+            "latitude": round(enlem, 3),
+            "longitude": round(boylam, 3),
+            "start": "19910101",
+            "end": f"{datetime.now(UTC).year - 1}1231",
+            "format": "JSON",
+        }
+    )
+    return gecmis_coz(json.loads(_getir(f"{GECMIS}?{sorgu}", "NASA POWER geçmiş")), enlem)
+
+
+def gecmis_coz(veri: dict, enlem: float) -> dict:
+    yillar: dict[int, list] = {}
+    try:
+        seriler = veri["properties"]["parameter"]
+        for gun, y in seriler["PRECTOTCORR"].items():
+            s = seriler["T2M"][gun]
+            if y >= 0 and s > -100:  # -999: veri yok
+                aylar = yillar.setdefault(int(gun[:4]), [[] for _ in range(12)])
+                aylar[int(gun[4:6]) - 1].append((float(y), float(s)))
+    except (KeyError, TypeError, ValueError):
+        raise SenaryoHatasi("NASA POWER beklenen biçimde yanıt vermedi") from None
+    tam = {y: a for y, a in sorted(yillar.items()) if all(len(ay) >= 25 for ay in a)}
+    if len(tam) < 10:
+        raise SenaryoHatasi("NASA POWER'da bu yer için on yıllık kayıt yok")
+    yagis = [
+        [sum(x for x, _ in ay) / len(ay) * g for ay, g in zip(a, AY_GUN, strict=True)]
+        for a in tam.values()
+    ]
+    sicaklik = [[sum(s for _, s in ay) / len(ay) for ay in a] for a in tam.values()]
+    return {
+        "yillar": list(tam),
+        "katlar": yil_katlari(yagis, sicaklik, enlem),
+        "yagis_mm": [sum(y) for y in yagis],
+        "en_yagisli_gun_mm": [max(x for ay in a for x, _ in ay) for a in tam.values()],
+    }
 
 
 def model_debisi(enlem: float, boylam: float) -> dict:

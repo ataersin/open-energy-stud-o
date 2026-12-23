@@ -14,6 +14,7 @@ from hesplan.fizibilite import AY, ay_serisi, yil_fiyati
 from hesplan.havza import AY_GUN, YERALTI_PAYI
 
 HIZLI_GUN = 3.0  # yağıştan gelen suyun akarsuda boşalma süresi, gün
+ERIME_MM_DERECE = 3.0  # kar erimesi, mm / derece / gün
 EN_COK_KAT = 10.0  # aşırı yağışta hızlı akış payının üst sınırı
 UFUKLAR = (1, 7, 30)
 
@@ -29,7 +30,8 @@ def gelen_su(
 
     Mevsim normali Q'nun %40'ı yeraltından gelir ve yağıştan etkilenmez. %60'ı, son günlerin
     yağışının mevsim normaline oranıyla çarpılır; oran üç günlük doğrusal depodan geçer. Sıcaklık 0
-    derecenin altındaysa yağış kar sayılır ve akışa geçmez. Hava tahmini olmayan gün normaldir."""
+    derecenin altındaysa yağış kar sayılır ve birikir; hava ısınınca derece başına günde
+    ERIME_MM_DERECE erir ve o günün yağmuruna eklenir. Hava tahmini olmayan gün normaldir."""
     yil = ay_serisi(akis_m3s)
     normal = [float(yil[min(364, g.timetuple().tm_yday - 1)]) for g in gunler]
     oranlar = [1.0] * len(gunler)
@@ -41,7 +43,7 @@ def gelen_su(
         }
         # Kurak ayın normali sıfıra yakınsa tek yağış akışı uçurmasın diye yıl ortalamasının beşte biri
         taban = sum(yagis_normal_mm) / 365.25 / 5
-        depo, ilk = 1.0, min([*kayit, gunler[0]])
+        depo, kar, ilk = 1.0, 0.0, min([*kayit, gunler[0]])
         a = 1 - math.exp(-1 / HIZLI_GUN)
         for i in range((gunler[-1] - ilk).days + 1):
             g = ilk + timedelta(days=i)
@@ -49,7 +51,12 @@ def gelen_su(
             if g in kayit:
                 y, s = kayit[g]
                 gunluk = max(taban, yagis_normal_mm[g.month - 1] / AY_GUN[g.month - 1])
-                kat = 0.0 if s is not None and s < 0 else y / gunluk
+                if s is not None and s < 0:
+                    kar, y = kar + y, 0.0
+                elif s is not None:
+                    erime = min(kar, ERIME_MM_DERECE * s)
+                    kar, y = kar - erime, y + erime
+                kat = y / gunluk
             depo += a * (min(EN_COK_KAT, kat) - depo)
             if g >= gunler[0]:
                 oranlar[(g - gunler[0]).days] = depo

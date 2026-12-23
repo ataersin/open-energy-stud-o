@@ -9,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
-from hesplan import fiyat, fizibilite, havza, isletme
+from hesplan import fiyat, fizibilite, havza, isletme, risk, taskin
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
@@ -31,6 +31,7 @@ DOSYALAR = {
     "/takvim.js": "text/javascript",
     "/baslangic.js": "text/javascript",
     "/neden.js": "text/javascript",
+    "/taskin.js": "text/javascript",
     "/turkiye.json": "application/json",
 }
 EN_BUYUK_ISTEK = 200_000_000
@@ -133,6 +134,10 @@ ISLEMLER = {
     "fizibilite": fizibilite.fizibilite,
     "boru_egrisi": fizibilite.boru_egrisi,
     "tasarim": fizibilite.tasarim,
+    "gecmis": lambda i: cevrim_ici.gecmis(i["enlem"], i["boylam"]),
+    "risk": risk.risk,
+    "dolma": risk.dolma,
+    "taskin": taskin.deneme,
     "takvim": lambda i: isletme.takvim(i, model.calistir),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),

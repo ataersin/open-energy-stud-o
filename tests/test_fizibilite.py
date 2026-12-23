@@ -1,7 +1,7 @@
 """Beklenen değerler elle, 0008 ve 0009 kurallarından hesaplanmıştır."""
 
 import math
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -11,6 +11,8 @@ from scipy.optimize import linprog
 from hesplan import fizibilite as f
 from hesplan import isletme
 from hesplan.denetim import SenaryoHatasi
+from hesplan.planlayici import planla
+from hesplan.senaryo import Rezervuar, Santral, Senaryo
 from hesplan.uygulama import cevrim_ici, model
 
 
@@ -217,4 +219,80 @@ def test_yil_plani_bagimsiz_cevrimsel_cozumle_ayni():
         b_eq=k * np.repeat(akis - can, 8),
         bounds=[(0, 40)] * n + [(0, None)] * n + [(22, 80)] * n,
     )
-    assert plan["su_tl"].sum() == pytest.approx(-r.fun, rel=1e-6)
+    gelir = 3 * (plan["debi"] * plan["fiyat"]).sum()
+    assert gelir == pytest.approx(-r.fun, rel=1e-6)
+    # Uygulamanın saatlik planlayıcısı da, yıl deponun boşaldığı gün başlatılınca aynı geliri bulur
+    kay = (int(np.argmin(np.cumsum(akis - akis.mean()))) + 1) % 365 * 8
+    s = Senaryo(
+        "yıl",
+        datetime.fromisoformat("2027-01-01T00:00+03:00"),
+        3,
+        Santral(1000 / 9.81, 1.0, 40),
+        Rezervuar(22, 80, 22),
+        np.roll(np.repeat(akis, 8), -kay).tolist(),
+        np.roll(np.repeat(can, 8), -kay).tolist(),
+        np.roll(plan["fiyat"], -kay).tolist(),
+    )
+    assert gelir == pytest.approx(planla(s).gelir_tl, rel=1e-6)
+
+
+def cevrimsel_dp(debi, rez, akis, can, fiyat, dusu, kayip, nokta=161, tur=3):
+    """Değişken düşülü yılın en iyi geliri: hacim ızgarasında, yıl kendini tekrarlayana dek geriye."""
+    v = np.linspace(rez["min_hm3"], rez["maks_hm3"], nokta)
+    brut = np.interp((v[:, None] + v[None, :]) / 2, *np.transpose(dusu)) - kayip
+    anma = np.interp(v.mean(), *np.transpose(dusu)) - kayip
+    f3, k = fiyat.reshape(-1, 3).mean(axis=1), 3 * 0.0036
+    gelen = np.repeat(akis - can, 8)
+    deger = np.zeros(nokta)
+    for _ in range(tur):
+        onceki = deger.copy()
+        for i in range(len(f3) - 1, -1, -1):
+            su = gelen[i] - (v[None, :] - v[:, None]) / k  # satır: başta, sütun: sonda
+            guc = np.minimum(np.minimum(su, debi) * brut, debi * anma)
+            deger = np.where(su >= -1e-9, 3 * f3[i] * guc + deger[None, :], -np.inf).max(axis=1)
+    return (deger - onceki).max()
+
+
+@pytest.mark.parametrize("maks, ust_dusu", [(5, 60), (9, 105)])
+def test_degisken_dusulu_yil_dp_ile_ayni(maks, ust_dusu):
+    akis = f.ay_serisi([9, 10, 22, 50, 58, 32, 14, 8, 7, 9, 10, 11])
+    can, (fiyat, _) = np.full(365, 2.0), f.yil_fiyati(None, 2800)
+    rez = {"min_hm3": 1, "maks_hm3": maks}
+    dusu = [[v, 40 + (ust_dusu - 40) * (v - 1) / (maks - 1)] for v in np.linspace(1, maks, 9)]
+    plan = f._yil_plani(40, rez, akis, can, fiyat, dusu, 2.0)
+    # Su dengesi ve sınırlar
+    hacim = plan["hacim_gun"]
+    assert hacim.min() >= 1 - 1e-6 and hacim.max() <= maks + 1e-6
+    giren = (akis - can).sum() * 0.0864
+    assert plan["debi"].sum() * 0.0108 + plan["savak_hm3"].sum() == pytest.approx(giren)
+    anma = (40 + ust_dusu) / 2 - 2
+    gelir = 3 * (f._uret(plan, anma, anma, 2.0, 40) * plan["fiyat"]).sum()
+    dp = cevrimsel_dp(40, rez, akis, can, fiyat, dusu, 2.0, nokta=321, tur=2)
+    assert 0.995 * dp <= gelir <= 1.01 * dp  # ızgara, DP'yi biraz düşük gösterir
+    assert plan["sabit_oran"] < 0.97
+
+
+def test_suyun_esik_fiyati_ek_suyun_gelirine_esit():
+    akis = f.ay_serisi([9, 10, 22, 50, 58, 32, 14, 8, 7, 9, 10, 11])
+    can, (fiyat, _) = np.zeros(365), f.yil_fiyati(None, 2800)
+    rez = {"min_hm3": 22, "maks_hm3": 80}
+
+    def gelir(x):
+        p = f._yil_plani(40, rez, x, can, fiyat)
+        return 3 * (p["debi"] * p["fiyat"]).sum(), p["esik_tl_mwh"]
+
+    for gun in (20, 240):
+        ek = akis.copy()
+        ek[gun] += 0.01
+        fark = (gelir(ek)[0] - gelir(akis)[0]) / (0.01 * 24)  # TL / MWh (1 m3/s = 1 MW)
+        assert fark == pytest.approx(gelir(akis)[1][gun], rel=0.02)
+
+
+def test_goz_onune_alinan_seviye_tasarimda_da_ayni():
+    egri = [[1, 80], [1.5, 100], [2, 112]]
+    g = girdi(akis_m3s=[4, 6, 12, 18, 14, 8, 4, 3, 3, 4, 5, 5], dusu_egrisi=egri)
+    g["santral"] |= {"makine": {"turbin_tipi": "francis", "boru_capi_m": 2, "boru_boyu_m": 600}}
+    r = f.fizibilite(g)
+    assert f.tasarim(g)["simdiki"]["npv_tl"] == pytest.approx(r["ekonomi"]["npv_tl"], rel=1e-9)
+    assert r["enerji_mwh"] <= r["guc_mw"] * 8760
+    assert r["seviye_kazanci"] > 0
