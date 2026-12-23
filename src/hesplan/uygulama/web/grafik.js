@@ -31,10 +31,10 @@ const basamakSec = (isaretler) => {
   return Math.min(4, Math.max(0, Math.ceil(-Math.log10(adim) - 1e-9) + (Math.abs(adim * 10 ** Math.ceil(-Math.log10(adim)) - 2.5) < 1e-6 ? 1 : 0)));
 };
 
-const EN = 900, SOL = 62, SAG = 12, UST = 10, ALT = 24;
+const SOL = 62, SAG = 12, UST = 10, ALT = 24;
 
 // Aynı zaman eksenini paylaşan grafikler. secim(i) imleç oynayınca çağrılır.
-export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {} } = {}) {
+export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}, en: EN = 900 } = {}) {
   const kap = h("div");
   let bas = 0, son = zaman.length, surukle = null;
   const hepsi = h("button", { class: "sade", onclick: () => araligiSec(0, zaman.length) }, "Tüm dönemi göster");
@@ -45,7 +45,7 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
     const svg = s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": g.ad });
     const kutu = h("div", { class: "grafik" },
       h("div", { class: "baslik" }, h("b", {}, g.ad), h("span", { class: "not", style: "margin:0" }, g.birim),
-        g.seriler.length > 1 && g.seriler.map((d) => h("span", {}, h("i", { style: `background:${d.renk}` }), d.ad)), deger), svg);
+        g.seriler.length > 1 && g.seriler.map((d) => h("span", {}, h("i", { style: `background:${d.renk}` }), d.ad)), g.bant && h("span", {}, h("i", { style: "background:#1a78a033;height:10px" }), g.bant.ad), deger), svg);
     return { ...g, boy, svg, kutu, deger };
   });
   const adimEni = () => (EN - SOL - SAG) / (son - bas);
@@ -58,6 +58,7 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
     let alt = c.sinirlar ? Infinity : 0, ust = -Infinity;
     for (const d of c.seriler) for (let i = bas; i < Math.min(son, d.veri.length); i++) if (!Number.isNaN(d.veri[i])) { alt = Math.min(alt, d.veri[i]); ust = Math.max(ust, d.veri[i]); }
     for (const [, v] of c.sinirlar ?? []) { alt = Math.min(alt, v); ust = Math.max(ust, v); }
+    if (c.bant) for (let i = bas; i < son; i++) if (!Number.isNaN(c.bant.ust[i])) { alt = Math.min(alt, c.bant.alt[i]); ust = Math.max(ust, c.bant.ust[i]); }
     if (!(ust - alt > 1e-9)) ust = alt + 1;
     if (c.sinirlar) { const pay = (ust - alt) * 0.06; alt -= pay; ust += pay; }
     const adim = adimEni(), x = (i) => SOL + (i - bas) * adim, y = (v) => UST + (ust - v) / (ust - alt) * (c.boy - UST - ALT);
@@ -69,8 +70,12 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
     for (const [ad, v] of c.sinirlar ?? []) parca.push(
       s("line", { x1: SOL, x2: EN - SAG, y1: y(v), y2: y(v), stroke: "#8a9aa0", "stroke-dasharray": "5 4" }),
       s("text", { x: EN - SAG - 2, y: y(v) + (v > (alt + ust) / 2 ? 13 : -4), "text-anchor": "end" }, ad));
-    const n = son - bas, aralik = Math.max(1, Math.ceil(n / 8));
+    const n = son - bas, aralik = Math.max(1, Math.ceil(n / (EN < 600 ? 5 : 8)));
     for (let i = bas; i < son; i += aralik) parca.push(s("text", { x: x(i), y: c.boy - 6 }, n > 24 * 40 ? zaman[i].slice(0, 5) : zaman[i]));
+    if (c.bant) {
+      const sira = Array.from({ length: son - bas }, (_, k) => bas + k).filter((i) => !Number.isNaN(c.bant.ust[i])), kenar = (dizi, i) => [`${x(i).toFixed(1)},${y(dizi[i]).toFixed(1)}`, `${x(i + 1).toFixed(1)},${y(dizi[i]).toFixed(1)}`];
+      if (sira.length) parca.push(s("polygon", { fill: RENK.mavi, opacity: 0.16, points: [...sira.flatMap((i) => kenar(c.bant.ust, i)), ...sira.toReversed().flatMap((i) => kenar(c.bant.alt, i).reverse())].join(" ") }));
+    }
     c.seriler.toReversed().forEach((d) => {
       const nokta = [];
       if (d.ilk !== undefined) nokta.push(`${x(bas).toFixed(1)},${y(bas ? d.veri[bas - 1] : d.ilk).toFixed(1)}`);
@@ -93,7 +98,7 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
       c.imlec.setAttribute("x1", x); c.imlec.setAttribute("x2", x);
       c.imlec.style.display = gorunur ? "" : "none";
       c.deger.textContent = c.seriler.filter((d) => i < d.veri.length && !Number.isNaN(d.veri[i]))
-        .map((d) => (c.seriler.length > 1 ? d.ad + " " : "") + sayi(d.veri[i], c.basamak ?? 1)).join("  ·  ") + " " + c.birim;
+        .map((d) => (c.seriler.length > 1 ? d.ad + " " : "") + sayi(d.veri[i], c.basamak ?? 1)).join("  ·  ") + (c.bant && !Number.isNaN(c.bant.alt[i]) ? `  ·  ${sayi(c.bant.alt[i], c.basamak ?? 1)} - ${sayi(c.bant.ust[i], c.basamak ?? 1)}` : "") + " " + c.birim;
     }
   }
   function araligiSec(a, b) { bas = a; son = b; hepsi.style.visibility = son - bas < zaman.length ? "" : "hidden"; cizimler.forEach(ciz); imlec(secili); }
@@ -212,10 +217,10 @@ function kutula(baslik, birim, svg, seriler = [], not = null) {
 // Çubuklar: etiketler ve bir veya iki seri. seriler: [{ad, renk, veri}]
 export function cubuk({ baslik, birim, etiketler = AY_KISA, seriler, basamak = 0, boy = 210, cizgi = null, not = null }) {
   const EN = 480, hepsi = seriler.flatMap((d) => d.veri).concat(cizgi ? [cizgi[1]] : []), ust = Math.max(1e-9, ...hepsi) * 1.05, alt = Math.min(0, ...hepsi) * 1.05;
-  const { y, parca } = eksenler(EN, boy, alt, ust), n = etiketler.length, en = (EN - SOL - SAG) / n, ic = Math.min(46, en * 0.72), tek = (ic - 2 * (seriler.length - 1)) / seriler.length;
+  const { y, parca } = eksenler(EN, boy, alt, ust), n = etiketler.length, en = (EN - SOL - SAG) / n, ic = Math.min(46, en * 0.72), tek = (ic - 2 * (seriler.length - 1)) / seriler.length, atla = Math.ceil(n * Math.max(...etiketler.map((e) => String(e).length + 1)) / 62);
   const golge = s("rect", { y: 16, height: boy - 46, width: en, fill: "#1a78a014", style: "display:none" });
   const svg = s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": baslik }, parca, golge,
-    etiketler.map((e, i) => (n <= 16 || i % Math.ceil(n / 12) === 0) && s("text", { x: SOL + (i + 0.5) * en, y: boy - 8, "text-anchor": "middle" }, e)),
+    etiketler.map((e, i) => i % atla === 0 && s("text", { x: SOL + (i + 0.5) * en, y: boy - 8, "text-anchor": "middle" }, e)),
     seriler.flatMap((d, k) => d.veri.map((v, i) => {
       const x = SOL + i * en + (en - ic) / 2 + k * (tek + 2), a = y(Math.max(0, v)), c = y(Math.min(0, v)), r = Math.min(3, (c - a) / 2, tek / 2);
       return s("path", { fill: d.renklerim?.[i] ?? d.renk, d: v >= 0 ? `M${x} ${c}V${a + r}Q${x} ${a} ${x + r} ${a}H${x + tek - r}Q${x + tek} ${a} ${x + tek} ${a + r}V${c}Z` : `M${x} ${a}V${c}H${x + tek}V${a}Z` });
@@ -267,12 +272,20 @@ export function egri({ baslik, birim, xBirim, seriler, basamak = 1, xBasamak = 1
 }
 
 // Yatay paylar: [[ad, değer]]
-export function paylar({ baslik, birim, satirlar, basamak = 0 }) {
+export function paylar({ baslik, birim, satirlar, basamak = 0, pay = true }) {
   const EN = 540, enCok = Math.max(1e-9, ...satirlar.map((r) => r[1])), toplam = satirlar.reduce((a, r) => a + r[1], 0) || 1, sol = 212, x = (v) => v / enCok * (EN - sol - 130);
   return kutula(baslik, birim, s("svg", { viewBox: `0 0 ${EN} ${8 + 28 * satirlar.length}`, role: "img", "aria-label": baslik }, satirlar.flatMap(([ad, v], i) => [
     s("text", { x: sol - 10, y: 20 + 28 * i, "text-anchor": "end", style: "font-size:13px;fill:#10262e" }, ad),
     s("rect", { x: sol, y: 7 + 28 * i, width: Math.max(1, x(v)), height: 18, rx: 3, fill: RENK.mavi }),
-    s("text", { x: sol + x(v) + 7, y: 20 + 28 * i, style: "font-size:13px" }, `${sayi(v, basamak)}  (%${sayi(100 * v / toplam)})`)]))).el;
+    s("text", { x: sol + x(v) + 7, y: 20 + 28 * i, style: "font-size:13px" }, sayi(v, basamak) + (pay ? `  (%${sayi(100 * v / toplam)})` : ""))]))).el;
+}
+
+// Sıfırdan iki yana katkılar: [[ad, değer]]; artı mavi, eksi turuncu
+export function katkilar({ baslik, birim, satirlar, basamak = 0 }) {
+  const EN = 540, sol = 180, orta = sol + (EN - sol) / 2, enCok = Math.max(1e-9, ...satirlar.map((r) => Math.abs(r[1]))), x = (v) => v / enCok * ((EN - sol) / 2 - 62);
+  return kutula(baslik, birim, s("svg", { viewBox: `0 0 ${EN} ${14 + 34 * satirlar.length}`, role: "img", "aria-label": baslik }, satirlar.flatMap(([ad, v], i) => [
+    s("text", { x: sol - 10, y: 24 + 34 * i, "text-anchor": "end", style: "font-size:13px;fill:#10262e" }, ad), s("rect", { x: orta + Math.min(0, x(v)), y: 9 + 34 * i, width: Math.max(1, Math.abs(x(v))), height: 20, rx: 3, fill: v >= 0 ? RENK.mavi : RENK.turuncu }),
+    s("text", { x: orta + x(v) + (v >= 0 ? 7 : -7), y: 24 + 34 * i, "text-anchor": v >= 0 ? "start" : "end", style: "font-size:13px" }, (v >= 0 ? "+" : "-") + sayi(Math.abs(v), basamak))]), s("line", { class: "imlec", x1: orta, x2: orta, y1: 2, y2: 12 + 34 * satirlar.length }))).el;
 }
 
 // Isı haritası: hücreler [[satır][sütun]] = {deger, metin} | null; mavi iyi, turuncu kötü, sıfır gri
@@ -280,7 +293,7 @@ export function isi({ baslik, birim, satirlar, sutunlar, hucreler, sec = null, e
   const enCok = Math.max(1e-9, ...hucreler.flat().filter(Boolean).map((c) => Math.abs(c.deger)));
   const karis = (t) => { const [a, b] = [[238, 240, 240], t >= 0 ? [26, 120, 160] : [194, 81, 12]], k = Math.sqrt(Math.abs(t)); return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k))})`; };
   return h("div", { class: "grafik" }, h("div", { class: "baslik" }, h("b", {}, baslik), h("span", { class: "not", style: "margin:0" }, birim)),
-    h("div", { class: "tablo" }, h("table", { class: "isi" }, h("thead", {}, h("tr", {}, h("th", {}, etiket), sutunlar.map((x) => h("th", {}, x)))),
+    h("div", { class: "tablo" }, h("table", { class: sutunlar.length > 12 ? "isi sik" : "isi" }, h("thead", {}, h("tr", {}, h("th", {}, etiket), sutunlar.map((x) => h("th", {}, x)))),
       h("tbody", {}, satirlar.map((r, i) => h("tr", {}, h("th", {}, r), sutunlar.map((_, j) => {
         const c = hucreler[i][j];
         if (!c) return h("td", {}, "");

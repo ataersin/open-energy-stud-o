@@ -1,10 +1,10 @@
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pytest
 
-from hesplan import fiyat
+from hesplan import fiyat, tatil
 from hesplan.fiyat import TR, Gecmis, gecmis_kur, metinden, tahmin_et
 from hesplan.kaskat import Kaskat
 from hesplan.senaryo import SenaryoHatasi
@@ -124,3 +124,96 @@ def test_gerceklesme_orani(ornek):
     assert fiyat.gerceklesme_orani(tekrar, kaskat)["oran"] == pytest.approx(1, abs=1e-6)
     oran = fiyat.gerceklesme_orani(gecmis_kur(fiyat.sentetik_gecmis(90)), kaskat)["oran"]
     assert 0.5 < oran < 1
+
+
+def test_bayram_gunleri():
+    turler = {
+        date(2026, 3, 20): 2,
+        date(2026, 3, 19): 3,
+        date(2027, 5, 19): 2,
+        date(2027, 5, 15): 3,
+    }
+    turler |= {date(2026, 10, 29): 1, date(2026, 10, 30): 4, date(2026, 5, 27): 2}
+    # 1 Ocak ve 29 Ekim 2026 perşembe: ertesi cuma tatille hafta sonu arasında kalır
+    turler |= {date(2026, 1, 2): 4, date(2026, 12, 23): 0}
+    assert {g: tatil.gun_turu(g) for g in turler} == turler
+    assert tatil.etkin_gun(date(2026, 3, 20)) == 6 and tatil.etkin_gun(date(2026, 12, 23)) == 2
+
+
+def test_kapsamli_tatili_ve_etkeni_ogrenir():
+    """Bilinen kural: 1000 + 10 x (dünkü gaz - 100) - 400 tatilde. Tahmin bu kurala yaklaşmalı."""
+    ilk = datetime(2024, 9, 1, tzinfo=fiyat.TR)
+    gun = (datetime(2026, 4, 23, tzinfo=fiyat.TR) - ilk).days  # ertesi gün resmî tatil perşembe
+    rng = np.random.default_rng(3)
+    gaz = 100 + 20 * np.sin(np.arange(gun) / 9) + rng.normal(0, 3, gun)
+    bos = np.array([tatil.etkin_gun((ilk + timedelta(days=i)).date()) == 6 for i in range(gun)])
+    seviye = 1000 + 10 * (np.r_[gaz[0], gaz[:-1]] - 100) - 400 * bos
+    veri = {
+        "ilk_gun": ilk.isoformat(),
+        "fiyat_tl_mwh": np.repeat(seviye, 24).tolist(),
+        "etken": {"ilk_gun": ilk.isoformat(), "degerler": {"gaz": gaz.tolist()}},
+    }
+    g = gecmis_kur(veri)
+    beklenen = 1000 + 10 * (gaz[-1] - 100) - 400
+    assert fiyat.kapsamli(g, 1).mean() == pytest.approx(beklenen, abs=90)
+    assert abs(fiyat.benzer_gun(g, 1).mean() - beklenen) > 250
+
+
+def test_bant_ve_kapsama():
+    r = tahmin_et(gecmis_kur(fiyat.sentetik_gecmis()), 1)
+    assert 0.65 < r["kapsama"] < 0.92  # hedef %80
+    assert r["mae"] < 0.85 * r["basit_mae"]
+    assert len(r["deneme"]["gunler"]) == r["deneme_sayisi"]
+    assert sum(x for _, x in r["neden"]) == pytest.approx(np.mean(r["tahmin"]), rel=0.05)
+
+
+def test_senaryo_ve_tavan():
+    v = fiyat.sentetik_gecmis(120)
+    temel = np.array(tahmin_et(gecmis_kur(v), 1)["tahmin"])
+    ayar = {"senaryo": {"gaz": 0.2}, "esneklik": {"gaz": 0.5}, "tavan_tl_mwh": 2600}
+    r = tahmin_et(gecmis_kur(v | {"ayar": ayar}), 1)
+    # %20 artış, 0,5 esneklik: 1,2^0,5 = 1,0954
+    assert r["tahmin"] == pytest.approx(np.minimum(temel * 1.0954, 2600), rel=1e-3)
+    assert max(r["p90"]) <= 2600
+    with pytest.raises(SenaryoHatasi):
+        tahmin_et(gecmis_kur(v | {"ayar": {"senaryo": {"gaz": -1}}}), 1)
+
+
+def test_esneklik_olculur():
+    """Fiyat = sabit x gaz^0,4 ile üretilen geçmişten 0,4'e yakın değer çıkmalı."""
+    gun = 700
+    gaz = 100 * np.exp(0.4 * np.sin(np.arange(gun) / 40))
+    veri = {
+        "ilk_gun": "2024-01-01",
+        "fiyat_tl_mwh": np.repeat(300 * gaz**0.4, 24).tolist(),
+        "etken": {"ilk_gun": "2024-01-01", "degerler": {"gaz": gaz.tolist()}},
+    }
+    assert fiyat.esneklik_olc(gecmis_kur(veri))["gaz"] == pytest.approx(0.4, abs=0.02)
+
+
+def test_etken_tablosu_okunur():
+    e = fiyat.etken_oku(
+        "Tarih\tDoğal gaz\tDolar\n01.12.2026\t14.000\t51,2\n03.12.2026\t15.000\t51,4"
+    )
+    assert e["degerler"]["gaz"] == [14000, 14500, 15000]
+    assert e["degerler"]["kur"] == pytest.approx([51.2, 51.3, 51.4])
+    for metin in (
+        "Tarih\tRüzgâr\n01.12.2026\t5",
+        "Tarih\tGaz\n01.12.2026\t-5",
+        "Tarih\tGaz\nbos\t5",
+    ):
+        with pytest.raises(SenaryoHatasi):
+            fiyat.etken_oku(metin)
+
+
+@pytest.mark.parametrize("duzey", [0, 1, 4500, 1e6])
+def test_uc_fiyatlarda_tahmin_sinirda_kalir(duzey):
+    f = np.full((60, 24), float(duzey))
+    f[::3, 12:15] = 0
+    g = gecmis_kur({"ilk_gun": "2026-01-01", "fiyat_tl_mwh": f.ravel().tolist()})
+    for ufuk in (1, 7, 30, 365):
+        r = tahmin_et(g, ufuk)
+        for ad in ("tahmin", "p10", "p90"):
+            x = np.array(r[ad] or [0])
+            assert np.isfinite(x).all() and x.min() >= 0 and x.max() <= duzey
+    fiyat.cozumle(g)
