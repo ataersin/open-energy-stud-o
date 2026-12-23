@@ -9,16 +9,21 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
-from hesplan import fiyat
+from hesplan import fiyat, havza
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
-from hesplan.uygulama import depo, model
+from hesplan.uygulama import cevrim_ici, depo, model
 
 gunluk = logging.getLogger(__name__)
 DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/grafik.js": "text/javascript",
     "/uygulama.css": "text/css",
+    "/arazi.js": "text/javascript",
+    "/arazi-isci.js": "text/javascript",
+    "/harita.js": "text/javascript",
+    "/uc_boyut.js": "text/javascript",
+    "/turkiye.json": "application/json",
 }
 EN_BUYUK_ISTEK = 200_000_000
 # Hata mesajlarındaki dosya alanı adlarının ekrandaki karşılıkları
@@ -41,6 +46,7 @@ ALAN_ADLARI = {
     "boru_capi_m": "Boru çapı",
     "boru_boyu_m": "Boru boyu",
     "boru_puruzlulugu_mm": "Boru pürüzlülüğü",
+    "iletim_kaybi_orani": "İletim kaybı",
     "min_hm3": "En az hacim",
     "maks_hm3": "En çok hacim",
     "baslangic_hm3": "Başlangıç hacmi",
@@ -80,6 +86,11 @@ def _disa_aktar(istek):
     return {"klasor": str(klasor)}
 
 
+def _akis(i):
+    sicaklik = havza.sicaklik_tasi(i["sicaklik"], i["olcum_kotu"], i["hedef_kot"])
+    return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"])
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -102,6 +113,10 @@ ISLEMLER = {
     "ptf_oran": lambda i: fiyat.gerceklesme_orani(
         fiyat.gecmis_kur(i["ptf"]), model.kaskata_cevir(i["proje"])
     ),
+    "iklim": lambda i: cevrim_ici.iklim(i["enlem"], i["boylam"]),
+    "akis": _akis,
+    "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),
+    "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
     "disa_aktar": _disa_aktar,
@@ -159,10 +174,24 @@ class _Istek(BaseHTTPRequestHandler):
             self._yanit(403, b"", "text/plain")
         elif yol == "/" and secrets.compare_digest(sorgu, f"a={self.server.anahtar}"):
             self._yanit(200, (web / "index.html").read_bytes(), "text/html")
+        elif yol.startswith("/karo/"):
+            self._karo(yol)
         elif yol in DOSYALAR:
             self._yanit(200, (web / yol[1:]).read_bytes(), DOSYALAR[yol])
         else:
             self._yanit(404, b"", "text/plain")
+
+    def _karo(self, yol: str) -> None:
+        """Yükseklik karosu: /karo/zoom/x/y. Yalnız uygulamanın kendi penceresi isteyebilir."""
+        eslesme = re.fullmatch(r"/karo/(\d{1,2})/(\d{1,5})/(\d{1,5})", yol)
+        if not eslesme or not secrets.compare_digest(
+            self.headers.get("X-Anahtar", ""), self.server.anahtar
+        ):
+            return self._yanit(404, b"", "text/plain")
+        try:
+            self._yanit(200, cevrim_ici.karo(*map(int, eslesme.groups())), "image/png")
+        except (SenaryoHatasi, OSError) as hata:
+            self._yanit(502, str(hata).encode(), "text/plain")
 
     def do_POST(self):
         self.server.son_istek = time.monotonic()

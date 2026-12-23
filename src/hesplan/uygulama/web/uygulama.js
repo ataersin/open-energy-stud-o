@@ -1,4 +1,5 @@
 import { birikim, h, s as s$, sayi, sema, tornado, zamanGrafikleri } from "./grafik.js";
+import { haritaEkrani } from "./harita.js";
 
 const $ = (secici) => document.querySelector(secici);
 const ANAHTAR = new URLSearchParams(location.search).get("a");
@@ -103,6 +104,7 @@ function agac() {
   const git = (g, once = () => {}) => () => { once(); gorunum = g; ciz(); $("main").scrollTop = 0; };
   $("nav").replaceChildren(
     h("h2", {}, "Model"),
+    satir("Harita", proje.harita?.barajlar.length ? `${proje.harita.barajlar.length} baraj` : "Yer seç, baraj kur", gorunum === "harita", git("harita")),
     ...proje.santraller.map((s, i) => satir(s.ad, i && proje.santraller.length > 1 ? `${sayiYaz(s.ulasim_saat)} saat aşağıda` : null, gorunum === "santral" && secili === i, git("santral", () => { secili = i; }))),
     h("button", { class: "sade", onclick: santralEkle }, "Aşağıya santral ekle"),
     satir("Su ve fiyat verisi", `${proje.fiyat_tl_mwh.length} adım, ${sayiYaz(proje.adim_saat)} saat`, gorunum === "veri", git("veri")),
@@ -125,7 +127,7 @@ function santralEkle() {
 }
 
 // ---- Model ekranı ----
-const guc = (s, q) => 9.81 * q * s.santral.net_dusu_m * s.santral.verim / 1000;
+const guc = (s, q) => 9.81 * q * s.santral.net_dusu_m * s.santral.verim * (1 - (s.santral.iletim_kaybi_orani ?? 0)) / 1000;
 function modelSemasi() {
   return sema(proje.santraller.map((s) => s.ad), (i) => {
     const s = proje.santraller[i], r = s.rezervuar;
@@ -222,7 +224,8 @@ function santralEkrani() {
         h("div", { class: "alan genis" }, h("label", { for: "santral-adi" }, "Ad"), ad),
         alan(t, "net_dusu_m", { ad: t.makine ? "Düşü (boru kaybından önce)" : "Net düşü", birim: "m", alt: 0.01 }),
         alan(t, "verim", { ad: t.makine ? "En yüksek toplam verim" : "Toplam verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }),
-        alan(t, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), ozet),
+        alan(t, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }),
+        alan(t, "iletim_kaybi_orani", { ad: "İletim kaybı", birim: "%", carpan: 0.01, alt: 0, ust: 99, bos: true, ipucu: "Santralden satış noktasına kadar kaybolan enerji. Güç ve gelir, kayıp düşülmüş değerdir." }), ozet),
       makineKarti(t, (mw) => { tamGuc = mw; yenile(); }), t.makine && boruKarti(t),
       h("section", { class: "kart" }, h("h2", {}, "Rezervuar"),
         alan(r, "min_hm3", { ad: "En az hacim", birim: "hm³", alt: 0 }),
@@ -522,11 +525,11 @@ function sonucEkrani() {
 }
 function elleKontrol(c, s, j, i) {
   const m = c.model.santraller[j], dt = c.model.adim_saat, q = s.turbin[i], onceki = i ? s.hacim[i - 1] : s.ilk_hacim;
-  const dusu = s.dusu?.[i] ?? m.santral.net_dusu_m, verim = s.verim?.[i] ?? m.santral.verim;
+  const dusu = s.dusu?.[i] ?? m.santral.net_dusu_m, verim = s.verim?.[i] ?? m.santral.verim * (1 - (m.santral.iletim_kaybi_orani ?? 0));
   const start = s.unite ? Math.max(0, s.unite[i] - (i ? s.unite[i - 1] : m.santral.makine.bastaki_unite ?? 0)) * (m.santral.makine.start_gideri_tl ?? 0) : 0;
   const giren = s.giris[i] + s.ustten[i], can = m.santral.can_suyu_yolu === "turbin" ? 0 : m.can_suyu_m3s[i];
   return h("div", { style: "margin-bottom:10px" }, h("b", {}, s.ad),
-    h("div", {}, `Güç: 9,81 × ${sayi(q, 2)} × ${s.unite ? sayi(dusu, 2) : sayiYaz(dusu)} × ${s.unite ? sayi(verim, 4) : sayiYaz(verim)} / 1000 = ${sayi(s.guc[i], 2)} MW${s.unite ? `, ${s.unite[i]} ünite` : ""}`),
+    h("div", {}, `Güç: 9,81 × ${sayi(q, 2)} × ${s.unite ? sayi(dusu, 2) : sayiYaz(dusu)} × ${s.unite ? sayi(verim, 4) : sayiYaz(+verim.toPrecision(6))} / 1000 = ${sayi(s.guc[i], 2)} MW${s.unite ? `, ${s.unite[i]} ünite` : ""}`),
     h("div", {}, `Gelir: ${sayi(s.guc[i], 2)} MW × ${sayiYaz(dt)} saat × ${sayi(c.sonuc.fiyat[i], 2)} TL/MWh${start ? ` − ${sayi(start)} TL start gideri` : ""} = ${sayi(s.gelir[i])} TL`),
     h("div", {}, `Hacim: ${sayi(onceki, 4)} + 0,0036 × ${sayiYaz(dt)} × (${sayi(giren, 2)} − ${sayi(q, 2)} − ${sayi(s.savak[i], 2)}${can ? ` − ${sayi(can, 2)}` : ""}) = ${sayi(s.hacim[i], 4)} hm³`));
 }
@@ -542,7 +545,7 @@ function kiyasEkrani() {
     girdi("Adım sayısı", (m) => sayi(m.fiyat_tl_mwh.length)), girdi("Adım süresi (saat)", (m) => sayiYaz(m.adim_saat)), girdi("Ortalama fiyat (TL/MWh)", (m) => sayi(m.fiyat_tl_mwh.reduce((a, b) => a + b, 0) / m.fiyat_tl_mwh.length, 1))];
   for (let i = 0; i < enCok; i++) {
     const al = (f) => (m) => { const s = m.santraller[i]; return s ? f(s) : "yok"; }, on = enCok > 1 ? `${i + 1}. santral: ` : "", ort = (d) => sayi(d.reduce((a, b) => a + b, 0) / d.length, 2);
-    girdiler.push(girdi(on + "net düşü (m)", al((s) => sayiYaz(s.santral.net_dusu_m))), girdi(on + "verim (%)", al((s) => sayiYaz(s.santral.verim * 100))), girdi(on + "türbin debisi (m³/s)", al((s) => sayiYaz(s.santral.turbin_maks_m3s))),
+    girdiler.push(girdi(on + "net düşü (m)", al((s) => sayiYaz(s.santral.net_dusu_m))), girdi(on + "verim (%)", al((s) => sayiYaz(s.santral.verim * 100))), girdi(on + "iletim kaybı (%)", al((s) => sayiYaz(100 * (s.santral.iletim_kaybi_orani ?? 0)))), girdi(on + "türbin debisi (m³/s)", al((s) => sayiYaz(s.santral.turbin_maks_m3s))),
       girdi(on + "türbin tipi", al((s) => turbinAdi(s.santral))), ...[["unite_sayisi", "ünite sayısı"], ["en_az_calisma_saat", "en az çalışma (saat)"], ["en_az_durus_saat", "en az duruş (saat)"], ["start_gideri_tl", "start gideri (TL)"], ["en_az_debi_orani", "en az yük"], ["boru_kaybi_m", "boru kaybı (m)"], ["boru_capi_m", "boru çapı (m)"], ["boru_boyu_m", "boru boyu (m)"]].map(([k, a]) => girdi(on + a, al((s) => sayiYaz(s.santral.makine?.[k]) || "-"))), girdi(on + "savak kapasitesi (m³/s)", al((s) => s.santral.savak_maks_m3s == null ? "sınırsız" : sayiYaz(s.santral.savak_maks_m3s))), girdi(on + "can suyu yolu", al((s) => s.santral.can_suyu_yolu === "turbin" ? "türbin" : "baypas")),
       girdi(on + "hacim, en az / en çok (hm³)", al((s) => `${sayiYaz(s.rezervuar.min_hm3)} / ${sayiYaz(s.rezervuar.maks_hm3)}`)), girdi(on + "hacim, başta / sonda en az (hm³)", al((s) => `${sayiYaz(s.rezervuar.baslangic_hm3)} / ${sayiYaz(s.rezervuar.son_min_hm3 ?? s.rezervuar.baslangic_hm3)}`)),
       girdi(on + "ortalama gelen su (m³/s)", al((s) => ort(s.giris_m3s))), girdi(on + "ortalama can suyu (m³/s)", al((s) => ort(s.can_suyu_m3s))), ...(i ? [girdi(on + "ulaşım süresi (saat)", al((s) => sayiYaz(s.ulasim_saat ?? 0)))] : []));
@@ -570,7 +573,7 @@ function ekonomiEkrani() {
   if (!proje.ekonomi) return [h("h1", {}, "Ekonomik analiz"), h("p", {}, "Yatırım, gider ve vergi girdilerinden NPV, IRR, LCOE ve geri ödeme süresini hesaplar."),
     h("button", { class: "ana", onclick: () => {
       const mw = proje.santraller.reduce((a, s) => a + guc(s, s.santral.turbin_maks_m3s), 0), yil = proje.fiyat_tl_mwh.length * proje.adim_saat >= 8760;
-      degistir(() => { proje.ekonomi = { yatirim_tl: [Math.round(mw * 40) * MN], omur_yil: 40, iskonto_orani: 0.08, sabit_gider_tl_yil: Math.round(mw) * MN, vergi_orani: 0.25, gelir_gerceklesme_orani: 0.85, ...(yil ? {} : { yila_olcekle: false }) }; });
+      degistir(() => { proje.ekonomi = { yatirim_tl: [Math.round(mw * 40) * MN + (proje.harita?.baglanti_tl ?? 0)], omur_yil: 40, iskonto_orani: 0.08, sabit_gider_tl_yil: Math.round(mw) * MN, vergi_orani: 0.25, gelir_gerceklesme_orani: 0.85, ...(yil ? {} : { yila_olcekle: false }) }; });
       ciz(); bildir("Başlangıç değerleri uydurmadır, kendi değerlerinizi yazın.");
     } }, "Ekonomik analiz ekle")];
   const e = proje.ekonomi, sonuc = h("div", {});
@@ -666,12 +669,14 @@ async function raporCikar() {
   bildir(`Rapor ve Excel dosyaları yazıldı: ${r.klasor}`);
 }
 
+const haritaCiz = () => haritaEkrani({ anahtar: ANAHTAR, projeNo, proje: () => proje, istek, degistir: (is) => { degistir(is); agac(); }, bildir, dene, sayiAlani, sayiOku, soru, git: (g) => { gorunum = g; secili = 0; ciz(); } });
+
 let cizSirasi = 0;
 async function ciz() {
   const no = ++cizSirasi;
   hataliAlanlar.clear();  // ekran geçerli değerlerle yeniden çizilir
   agac();
-  const ekran = { santral: santralEkrani, veri: veriEkrani, ptf: ptfEkrani, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, kiyas: kiyasEkrani }[gorunum];
+  const ekran = { santral: santralEkrani, veri: veriEkrani, ptf: ptfEkrani, harita: haritaCiz, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, kiyas: kiyasEkrani }[gorunum];
   const icerik = await ekran();
   if (no !== cizSirasi) return;
   const odak = document.activeElement?.closest("main") && document.activeElement.id;  // sekme tuşuyla ilerlerken yer kaybolmasın

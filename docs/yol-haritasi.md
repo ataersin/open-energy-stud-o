@@ -9,7 +9,8 @@ HES simülasyonu ile ekonomik analizi birlikte yapan bir uygulama.
 | 2. Ekonomik analiz | Yıllık gelir, yatırım ve işletme gideri; NPV, IRR, LCOE, geri ödeme; duyarlılık | Küçük bir nakit akışı elle hesapla, sonuçlar ayrıca SAM ile karşılaştırılır |
 | 3. Kaskat | İki santral, suyun ulaşım süresi, yoldaki su | RTC-Tools ile gelir farkı %0,1'in altında veya nedeni açıklanmış |
 | 4. Uygulama | Model kurma ekranı, çalıştırma, etkileşimli grafikler, senaryo karşılaştırma | Kod bilmeyen biri kendi senaryosunu kurup sonucu okur |
-| 5. Gerçek fiyat ve RES | EPİAŞ fiyatını kullanıcının kendi hesabıyla alma, PyWake ile rüzgâr | Üst sınır ile gerçekçi plan yan yana |
+| 5. Gerçekçi işletme ve harita | Türbin tipleri, ünite aç kapa, boru kaybı; PTF tahmini; haritada baraj kurma, akış tahmini, iletim kaybı, 3B | Haritadan kurulan model elle düzeltmeden planlanır; hata payları ekranda yazar |
+| 6. Gerçek fiyat ve RES | EPİAŞ fiyatını kullanıcının kendi hesabıyla alma, PyWake ile rüzgâr | Üst sınır ile gerçekçi plan yan yana |
 
 ## Kurallar
 

@@ -185,11 +185,11 @@ def santral_gucu_mw(santral, debi_m3s: float, unite: int) -> float:
 
 
 def dusu_ve_verim(santral, debi_m3s: float, unite: int) -> tuple[float, float]:
-    """Boru kaybı düşülmüş düşü (m) ve o yükteki toplam verim. `unite` en az 1 olmalı."""
+    """Boru kaybı düşülmüş düşü (m) ve o yükteki toplam verim (iletim kaybı dahil). `unite` en az 1 olmalı."""
     makine = santral.makine
     if makine is None:
-        return santral.net_dusu_m, santral.verim
+        return santral.net_dusu_m, santral.satis_verimi
     tam = santral.turbin_maks_m3s
     dusu = santral.net_dusu_m - makine.boru_kaybi(tam) * (debi_m3s / tam) ** 2
     oran = debi_m3s / unite / (tam / makine.unite_sayisi)
-    return dusu, santral.verim * makine.goreli_verim(oran, santral.net_dusu_m)
+    return dusu, santral.satis_verimi * makine.goreli_verim(oran, santral.net_dusu_m)

@@ -22,6 +22,7 @@ class Santral:
     savak_maks_m3s: float | None = None
     can_suyu_yolu: str = "baypas"
     makine: Makine | None = None  # yoksa türbin 0 ile en büyük debi arasında serbesttir
+    iletim_kaybi_orani: float = 0.0  # satış noktasına kadar kaybolan enerjinin üretime oranı
 
     def __post_init__(self):
         _sayi("net_dusu_m", self.net_dusu_m)
@@ -35,6 +36,11 @@ class Santral:
             )
         if self.turbin_maks_m3s <= 0:
             raise SenaryoHatasi(f"turbin_maks_m3s pozitif olmalı: {self.turbin_maks_m3s}")
+        _sayi("iletim_kaybi_orani", self.iletim_kaybi_orani)
+        if not 0 <= self.iletim_kaybi_orani < 1:
+            raise SenaryoHatasi(
+                f"iletim_kaybi_orani 0 ile 1 arasında olmalı: {self.iletim_kaybi_orani}"
+            )
         if self.savak_maks_m3s is not None:
             _sayi("savak_maks_m3s", self.savak_maks_m3s)
             if self.savak_maks_m3s < 0:
@@ -51,6 +57,11 @@ class Santral:
                 f"{self.makine.boru_kaybi(self.turbin_maks_m3s):.1f} m kayıp, "
                 f"{self.net_dusu_m:g} m düşü. Boru çapını büyütün veya kaybı düzeltin"
             )
+
+    @property
+    def satis_verimi(self) -> float:
+        """Sudan satış noktasına kadar en yüksek toplam verim."""
+        return self.verim * (1 - self.iletim_kaybi_orani)
 
 
 @dataclass(frozen=True)
@@ -142,7 +153,7 @@ def senaryo_oku(yol: str | Path) -> Senaryo:
         santral,
         "santral",
         {"net_dusu_m", "verim", "turbin_maks_m3s"},
-        {"savak_maks_m3s", "can_suyu_yolu", "makine"},
+        {"savak_maks_m3s", "can_suyu_yolu", "makine", "iletim_kaybi_orani"},
     )
     _alanlar(rezervuar, "rezervuar", {"min_hm3", "maks_hm3", "baslangic_hm3"}, {"son_min_hm3"})
     for ad in ("ad", "seri_dosyasi"):
