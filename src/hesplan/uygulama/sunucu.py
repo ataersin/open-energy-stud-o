@@ -19,8 +19,10 @@ from hesplan import (
     gun_ici,
     havza,
     isletme,
+    kot,
     masa,
     risk,
+    su_degeri,
     su_ozellikleri,
     taskin,
 )
@@ -50,6 +52,8 @@ DOSYALAR = {
     "/dinamik.js": "text/javascript",
     "/masa.js": "text/javascript",
     "/gip.js": "text/javascript",
+    "/kotlar.js": "text/javascript",
+    "/sudegeri.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
     "/gunici.js": "text/javascript",
@@ -202,6 +206,9 @@ ISLEMLER = {
     "teklif": masa.teklif,
     "ortak_teklif": lambda i: isletme.ortak(i, model.calistir),
     "gip": gun_ici.gip,
+    "kotlar": kot.kotlar,
+    "kot_seyir": kot.seyir,
+    "su_degeri": su_degeri.su_degeri,
     "gerceklesen": masa.gerceklesen,
     "bakim": masa.bakim,
     "belge_yaz": _belge_yaz,
@@ -218,6 +225,11 @@ ISLEMLER = {
     "disa_aktar": _disa_aktar,
     "nabiz": lambda i: {},
 }
+
+
+def _dizi(x):
+    """json.dumps için numpy dizisi ve sayısı."""
+    return x.tolist()
 
 
 class Sunucu(ThreadingHTTPServer):
@@ -257,7 +269,9 @@ class _Istek(BaseHTTPRequestHandler):
         self.wfile.write(govde)
 
     def _json(self, kod: int, veri) -> None:
-        self._yanit(kod, json.dumps(veri, ensure_ascii=False).encode(), "application/json")
+        self._yanit(
+            kod, json.dumps(veri, ensure_ascii=False, default=_dizi).encode(), "application/json"
+        )
 
     def _yerel(self) -> bool:
         """Başka bir sitenin bu sunucuya ad çözümleme oyunuyla ulaşmasını önler."""

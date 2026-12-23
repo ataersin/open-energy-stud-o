@@ -29,9 +29,13 @@ async function gecmisAl() {
   u.degistir(() => { t.gecmis = g; });
 }
 
+export function taskinGirdisi() {
+  const t = tesis(), hv = yagisAlani();
+  return { ...ayar(), alan_km2: hv.alan_km2, taban_m3s: Math.max(...t.akis_m3s), gol_egrisi: golEgrisi(), dolu_hm3: santral().rezervuar.maks_hm3, yillik_yagis_mm: t.gecmis?.en_yagisli_gun_mm ?? null };
+}
 export function taskinEkrani() {
-  const t = tesis(), hv = yagisAlani(), a = ayar(), s = santral(), yer = h("div", {}), yillar = t.gecmis?.yillar;
-  const girdi = { ...a, alan_km2: hv.alan_km2, taban_m3s: Math.max(...t.akis_m3s), gol_egrisi: golEgrisi(), dolu_hm3: s.rezervuar.maks_hm3, yillik_yagis_mm: t.gecmis?.en_yagisli_gun_mm ?? null };
+  const t = tesis(), hv = yagisAlani(), a = ayar(), yer = h("div", {}), yillar = t.gecmis?.yillar;
+  const girdi = taskinGirdisi();
   u.istek("taskin", girdi).then((r) => yer.replaceChildren(...sonuc(r, a)), (e) => yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message)));
   return [baslik("taskin", "Taşkın denemesi", h("button", { onclick: u.dene(async () => { await gecmisAl(); await u.ciz(); u.bildir("Geçmiş yağış alındı."); }) }, yillar ? "Yağışı yenile" : "Geçmiş yağışı getir")),
     h("p", {}, "Göl ağzına kadar doluyken çok büyük bir yağmur gelirse baraj dayanır mı? Türbinler durmuş sayılır, su yalnız savaktan çıkar."), yer,

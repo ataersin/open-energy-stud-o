@@ -308,6 +308,6 @@ export function isi({ baslik, birim, satirlar, sutunlar, hucreler, sec = null, e
         const c = hucreler[i][j];
         if (!c) return h("td", {}, "");
         const t = c.deger / enCok;
-        return h("td", { style: `background:${karis(t)};color:${Math.abs(t) > 0.3 ? "#fff" : "#10262e"}`, class: c.isaret ? "isaretli" : null, title: c.metin }, sec ? h("button", { onclick: () => sec(c), "aria-label": c.metin }, sayi(c.deger)) : sayi(c.deger));
+        return h("td", { style: `background:${karis(t)};color:${Math.abs(t) > 0.3 ? "#fff" : "#10262e"}`, class: c.isaret ? "isaretli" : null, title: c.metin }, sec ? h("button", { onclick: () => sec(c), "aria-label": c.metin }, c.yazi ?? sayi(c.deger)) : c.yazi ?? sayi(c.deger));
       })))))));
 }

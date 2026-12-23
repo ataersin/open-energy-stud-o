@@ -33,6 +33,9 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **Ortak teklif:** aynı akarsudaki santraller birlikte planlanır; saat saat, hangi fiyattan kaç MWh satılacağı.
 - **Gün içi piyasası (GİP):** satılmış üretimin üstüne hangi saatte alım, hangi saatte satım kârlı ve kazancı ne kadar. [Kurallar](docs/kararlar/0020-gip-ve-ortak-teklif.md)
 - **Plan ve gerçek:** sayaç değerleriyle planın farkı, fiyat ve üretim etkisi, dengesizlik bedeli.
+- **Göl kotları:** her ay gölün kalması gereken en düşük ve en yüksek kot, gelen ve giden debiyle kotun gidişi, kuyruksuyu, su alma ağzı ve kret kotu. [Kurallar](docs/kararlar/0021-kotlar-ve-kural-egrisi.md)
+- **Bugün mü, sonra mı?:** yağış belirsizken gölde saklanan suyun değeri ve bu haftanın kararı. [Kurallar](docs/kararlar/0022-suyun-degeri.md)
+- **Yere göre baraj:** haritada seçilen arazi için yükseklik, göl hacmi, güç ve gövde tipi önerisi.
 - **Bakım zamanı:** üniteyi durdurmanın en az kaybettirdiği hafta. [Kurallar](docs/kararlar/0019-isletme-masasi.md)
 - **Fizibilite raporu:** "Yeni santral" yolunda Rapor düğmesi, yazdırılabilir tek dosya yazar.
 - **Üretim planı:** üç hava modeli, 30 günlük akarsu tahmini ve PTF tahminiyle günlük, haftalık, aylık plan. Her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)

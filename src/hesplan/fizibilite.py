@@ -464,6 +464,9 @@ def tasarim(g: dict) -> dict:
         }
 
     ort = float(akis.mean())
+    if g.get("yer"):  # yalnız yere göre öneri: yükseklik ve güç birlikte
+        debiler = sorted({_yuvarla(ort * x) for x in (0.7, 1, 1.6, 2.5)})
+        return {"yer": _yer_tara(g, o, akis, can, yil_f, npv, debiler), "ortalama_m3s": ort}
     debiler = {_yuvarla(ort * x) for x in (0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4)}
     debiler = sorted({d for d in debiler if abs(d / o["debi"] - 1) > 0.05} | {o["debi"]})
     # Kayıp her debide şimdiki boruda olduğu kadar alınır; güç sonra gerçek çapla hesaplanır
@@ -536,13 +539,17 @@ def su_yolu_incele(g: dict) -> dict:
     return su_yolu.incele(girdi | ek) | {"kalinlik_mm": kalinlik}
 
 
-def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:
+def _yukseklik_tara(
+    g, o, akis, can, yil_f, npv, debi=None, cap=None, paylar=None, tipler=None
+) -> list[dict]:
     """Baraj alçaldıkça düşü, hacim ve gövde birlikte küçülür. Haritadaki eğrinin üstüne çıkılmaz."""
     baraj = g.get("baraj") or {}
     egri, h = baraj.get("egri"), baraj.get("yukseklik_m")
     if not egri or not h or not baraj.get("tepe_boyu_m"):
         return []
-    dere = egri[-1][0] - h
+    dere = baraj.get("dere_kotu_m", egri[-1][0] - h)
+    if debi is None:
+        debi, cap = o["debi"], o["cap"]
     kot, hacim = [dere] + [n[0] for n in egri], [0.0] + [n[1] for n in egri]
     oran = baraj.get("en_az_oran", 0.6)
 
@@ -551,7 +558,7 @@ def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:
         return float(np.interp((ust + alt) / 2, hacim, kot)), float(alt), float(ust)
 
     simdiki, sonuc = orta_kot(h)[0], []
-    kayip = _boru_kaybi(o, o["debi"], o["cap"])
+    kayip = _boru_kaybi(o, debi, cap)
 
     def dusu(alt, ust):
         if g.get("dusu_egrisi") is None:
@@ -559,7 +566,7 @@ def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:
         v = np.linspace(alt, ust, 31)
         return np.c_[v, o["brut"] - simdiki + np.interp(v, hacim, kot)].tolist()
 
-    for pay in (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0):
+    for pay in paylar or (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0):
         orta, alt, ust = orta_kot(h * pay)
         brut = o["brut"] - (simdiki - orta)
         if brut <= 1 or ust <= alt:
@@ -570,16 +577,43 @@ def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:
             # V vadi kabulü: tepe boyu yükseklikle orantılı kısalır
             "baraj": baraj | {"yukseklik_m": h * pay, "tepe_boyu_m": baraj["tepe_boyu_m"] * pay},
         }
-        n = npv(
-            o["debi"],
-            o["cap"],
-            _yil_plani(o["debi"], rez, akis, can, yil_f, dusu(alt, ust), kayip),
-            o | {"brut": brut},
-            g2,
-        )
-        if n:
-            sonuc.append(n | {"yukseklik_m": h * pay, "hacim_hm3": ust})
+        plan = _yil_plani(debi, rez, akis, can, yil_f, dusu(alt, ust), kayip)
+        denenen = []
+        for tip in tipler or (baraj.get("tip"),):
+            n = npv(debi, cap, plan, o | {"brut": brut}, g2 | {"baraj": g2["baraj"] | {"tip": tip}})
+            if n:
+                denenen.append(n | {"tip": tip})
+        if denenen:
+            n = max(denenen, key=lambda x: x["npv_tl"])
+            sonuc.append(n | {"yukseklik_m": h * pay, "hacim_hm3": ust, "aktif_hm3": ust - alt})
     return sonuc
+
+
+def _yer_tara(g, o, akis, can, yil_f, npv, debiler) -> list[dict]:
+    """Her baraj yüksekliği için en iyi güç ve gövde tipi. Arazi eğrisi yoksa V vadi kabulü."""
+    baraj = g.get("baraj") or {}
+    h = baraj.get("yukseklik_m")
+    if not h or not baraj.get("tepe_boyu_m"):
+        raise SenaryoHatasi("Yere göre öneri için baraj yüksekliği ve tepe boyu gerekli")
+    paylar = (0.4, 0.55, 0.7, 0.85, 1.0)
+    if not baraj.get("egri"):
+        paylar += (1.2, 1.4)
+        ust = g["rezervuar"]["maks_hm3"]
+        z = np.linspace(0, 1.4, 57)[1:]
+        baraj = baraj | {"egri": [[h * x, ust * x**2.5] for x in z.tolist()], "dere_kotu_m": 0.0}
+    en_iyi = {}
+    for debi in debiler:
+        # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
+        cap = o["cap"] and round(o["cap"] * math.sqrt(debi / o["debi"]), 2)
+        for x in _yukseklik_tara(
+            g | {"baraj": baraj}, o, akis, can, yil_f, npv, debi, cap, paylar, ("beton", "dolgu")
+        ):
+            onceki = en_iyi.get(x["yukseklik_m"])
+            if onceki is None or x["npv_tl"] > onceki["npv_tl"]:
+                en_iyi[x["yukseklik_m"]] = x
+    if not en_iyi:
+        raise SenaryoHatasi("Bu yerde denenen hiçbir yükseklikte üretim çıkmadı")
+    return [en_iyi[k] for k in sorted(en_iyi)]
 
 
 def _yuvarla(x: float) -> float:
