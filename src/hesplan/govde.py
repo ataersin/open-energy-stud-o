@@ -238,7 +238,9 @@ def hesapla(g: dict) -> dict:
             r = beton(toplam, tepe, max(tepe, o * h), "olagan", a)
             q = beton(toplam, tepe, max(tepe, o * h), "deprem", a)
             # Devrilen kesitin kayma güvenliği anlamsızdır
-            egri.append([float(o)] + [x["kayma"] if x["catlak_orani"] < 1 else None for x in (r, q)])
+            egri.append(
+                [float(o)] + [x["kayma"] if x["catlak_orani"] < 1 else None for x in (r, q)]
+            )
         return sonuc | {
             "taban_m": max(tepe, oran * h),
             "taban_orani": oran,
