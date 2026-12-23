@@ -8,11 +8,13 @@ import webbrowser
 from pathlib import Path
 
 from hesplan.uygulama.depo import ana_klasor, otomatik_ac
-from hesplan.uygulama.sunucu import Sunucu
+from hesplan.uygulama.sunucu import ISLEMLER, Sunucu
 
 gunluk = logging.getLogger(__name__)
 BASLIK = "HES Planlayıcı"
 SESSIZLIK_S = 300  # tarayıcı sekmesi kapandıktan sonra sunucunun beklediği süre
+
+BAS = "document.querySelector('#calistir').click()"
 
 
 def main(argumanlar: list[str] | None = None) -> int:
@@ -58,7 +60,7 @@ def _pencerede(sunucu: Sunucu, deneme: Path | None = None) -> bool:
 
 
 def _kendini_dene(pencere, dosya: Path) -> None:
-    """Paket denemesi: gerçek pencerede Çalıştır'a basar, sonucun kaydedildiğini görür."""
+    """Paket denemesi: gerçek pencerede önce günlük planı, sonra saatlik modeli çözdürür."""
 
     def bekle(kosul) -> bool:
         son = time.monotonic() + 60
@@ -69,10 +71,21 @@ def _kendini_dene(pencere, dosya: Path) -> None:
         return False
 
     calismalar = lambda: (otomatik_ac() or {"calismalar": None})["calismalar"]
+    planlar, takvim = [], ISLEMLER["takvim"]
+
+    def izlenen_takvim(istek):
+        planlar.append(takvim(istek))
+        return planlar[-1]
+
+    ISLEMLER["takvim"] = izlenen_takvim
     durum = "sayfa açılmadı"
     if bekle(lambda: calismalar() is not None):
-        pencere.run_js("document.querySelector('#calistir').click()")
-        durum = "tamam" if bekle(calismalar) else "plan hesaplanmadı"
+        pencere.run_js(BAS)
+        durum = "günlük plan hesaplanmadı"
+        if bekle(lambda: planlar):
+            pencere.run_js("document.querySelectorAll('.uzman .satir')[1].click()")  # Saatlik veri
+            pencere.run_js(BAS)
+            durum = "tamam" if bekle(calismalar) else "saatlik plan kaydedilmedi"
     dosya.write_text(durum, encoding="utf-8")
     time.sleep(8)  # bu sırada ekran görüntüsü alınır
     pencere.destroy()
