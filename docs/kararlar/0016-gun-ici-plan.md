@@ -10,8 +10,8 @@ Amaç, şu anki göl, akış ve ünite durumundan başlayıp yarının sonuna ka
 - Ölçülen akış, tahmine oranlanır. Fark ilk saatte tam uygulanır ve 24 saatlik sabitle azalır.
 - Açıklanan PTF yazılırsa o saatlerde tahminin yerine geçer.
 - Satılan üretim yazılırsa, ondan sapmanın bedeli fiyatın %3'üdür. Bu, dengesizlik fiyatındaki
-  [k ve l katsayılarıdır](https://www.dunyaenerji.org.tr/wp-content/uploads/2020/02/UzlastirmaSunum25Subat2020.pdf) (0,03; 2020 sunumu,
-  2026 değeri ayrıca doğrulanmadı). Sistem marjinal fiyatının PTF'den farkı ve KÜPST hesaplanmaz.
+  [k ve l katsayılarıdır](https://www.dunyaenerji.org.tr/wp-content/uploads/2020/02/UzlastirmaSunum25Subat2020.pdf) (0,03 en düşük
+  değerdir; 2026'da sistemin yönüne göre 0,06 da olabilir, bkz. [0019](0019-isletme-masasi.md)). Sistem marjinal fiyatının PTF'den farkı ve KÜPST hesaplanmaz.
 - Düşü seviyeyle değişiyorsa, gölde bekleyen suyun sonraki saatlerin düşüsünü artırma değeri fiyattan düşülür (0010'daki
   düşünce). Plan iki tur çözülür, gerçek düşüyle en çok kazandıran seçilir. Denemedeki ara yenilemeler tek turdur.
 - Yarının sonunda istenen hacim 0009'daki kuraldır. Ünite kuralları buna izin vermezse hedef adım adım gevşer.

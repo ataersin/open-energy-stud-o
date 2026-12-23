@@ -155,6 +155,18 @@ def disa_aktar(proje: dict) -> Path:
     return klasor
 
 
+def belge_yaz(proje_adi: str, ad: str, metin: str) -> Path:
+    """Tek dosyayı rapor klasörüne yazar. Uzantı yalnız html veya csv olabilir."""
+    if Path(ad).name != ad or Path(ad).suffix not in (".html", ".csv") or "\\" in ad:
+        raise SenaryoHatasi("Dosya adı geçersiz")
+    klasor = ana_klasor() / (_dosya(proje_adi).name.removesuffix(UZANTI) + " - rapor")
+    klasor.mkdir(parents=True, exist_ok=True)
+    # Excel Türkçe harfleri tanısın diye CSV'nin başına BOM konur
+    kod = "utf-8-sig" if ad.endswith(".csv") else "utf-8"
+    (klasor / ad).write_text(metin, encoding=kod, newline="")
+    return klasor / ad
+
+
 def klasoru_goster(klasor: Path) -> None:
     klasor.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":

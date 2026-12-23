@@ -19,6 +19,7 @@ from hesplan import (
     gun_ici,
     havza,
     isletme,
+    masa,
     risk,
     su_ozellikleri,
     taskin,
@@ -47,6 +48,7 @@ DOSYALAR = {
     "/neden.js": "text/javascript",
     "/suyolu.js": "text/javascript",
     "/dinamik.js": "text/javascript",
+    "/masa.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
     "/gunici.js": "text/javascript",
@@ -119,6 +121,17 @@ def _disa_aktar(istek):
     return {"klasor": str(klasor)}
 
 
+def _belge_yaz(istek):
+    """Ekranda hazırlanan raporu veya tabloyu projenin rapor klasörüne yazar."""
+    yol = depo.belge_yaz(istek["proje_adi"], istek["ad"], istek["metin"])
+    if istek.get("goster"):
+        try:
+            depo.klasoru_goster(yol.parent)
+        except OSError:
+            gunluk.exception("Klasör gösterilemedi")
+    return {"dosya": str(yol)}
+
+
 def _akis(i):
     sicaklik = havza.sicaklik_tasi(i["sicaklik"], i["olcum_kotu"], i["hedef_kot"])
     return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"])
@@ -185,6 +198,10 @@ ISLEMLER = {
     "gun_ici": gun_ici.simdiki_plan,
     "gun_ici_deneme": gun_ici.deneme,
     "su_yolu": fizibilite.su_yolu_incele,
+    "teklif": masa.teklif,
+    "gerceklesen": masa.gerceklesen,
+    "bakim": masa.bakim,
+    "belge_yaz": _belge_yaz,
     "dinamik": dinamik.dinamik,
     "turbin_ici": dinamik.turbin_ici,
     "tasarim": fizibilite.tasarim,

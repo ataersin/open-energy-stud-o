@@ -281,3 +281,9 @@ table.saatlik { font-size: 12.5px; } table.saatlik th, table.saatlik td { paddin
 .oynatici { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .oynatici input[type="range"] { flex: 1; min-width: 0; }
 .oynatici > span { min-width: 120px; }
+/* İşletme masası */
+.kutular { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 14px; }
+.teklif p { margin: 4px 0; }
+.alan.dik { display: block; }
+.alan.dik label { display: block; margin-bottom: 4px; }
+.alan.dik textarea { width: 100%; box-sizing: border-box; resize: vertical; }
