@@ -29,6 +29,10 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **Kredi ve YEKDEM:** enflasyon, kur, kredi, YEKDEM, DSİ ve iletim bedelleriyle yıl yıl para akışı, borç karşılama ve kötü durum denemeleri. [Kurallar](docs/kararlar/0013-turkiye-ekonomisi.md)
 - **Suyun özellikleri:** sıcaklık, kum, buz ve çözünmüş gazın yıllık üretime etkisi, çark aşınması ve en ucuz onarım aralığı. [Kurallar](docs/kararlar/0015-su-ozellikleri.md)
 - **Gün içi plan:** şu anki göl, akış ve ünite durumundan saat saat ünite ve yük kararı; planı gün içinde yenilemenin kazancı. [Kurallar](docs/kararlar/0016-gun-ici-plan.md)
+- **Satış teklifi:** planın ilk gününden lotlu saatlik ve blok teklif tablosu; satmayıp saklamanın daha kârlı olduğu en düşük fiyat; Excel dosyası.
+- **Plan ve gerçek:** sayaç değerleriyle planın farkı, fiyat ve üretim etkisi, dengesizlik bedeli.
+- **Bakım zamanı:** üniteyi durdurmanın en az kaybettirdiği hafta. [Kurallar](docs/kararlar/0019-isletme-masasi.md)
+- **Fizibilite raporu:** "Yeni santral" yolunda Rapor düğmesi, yazdırılabilir tek dosya yazar.
 - **Üretim planı:** üç hava modeli, 30 günlük akarsu tahmini ve PTF tahminiyle günlük, haftalık, aylık plan. Her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)
 - **Taşkın denemesi:** büyük yağmurda gölün ne kadar yükseldiğini ve yeterli savak genişliğini bulur. Gölün
   kaç yılda çamurla dolacağını gösterir. [Kurallar](docs/kararlar/0011-piyasa-fikirleri.md)

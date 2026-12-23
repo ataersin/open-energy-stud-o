@@ -136,13 +136,15 @@ def _boru_kaybi(o: dict, debi: float, cap: float | None) -> float:
     return o["kayip"] * (debi / o["debi"]) ** 2
 
 
-def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0) -> dict:
+def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0, acik=1.0) -> dict:
     """Kendini tekrarlayan yılın geliri en yüksek su planı: her üç saatin türbin suyu.
 
     dusu yoksa düşü sabittir ve plan güç katsayısına bağlı değildir. dusu = [[hm3, m], ...] ise güç,
     göl seviyesiyle değişir ve anma gücünü geçmez. Bu durumda gelir, su ile düşünün çarpımıdır:
     çarpım son planın çevresinde doğrusallaştırılır, çözülür ve iki planın en iyi karışımı alınır.
-    Su kısıtları doğrusal olduğu için karışım da uygulanabilir bir plandır; gelir hiç azalmaz."""
+    Su kısıtları doğrusal olduğu için karışım da uygulanabilir bir plandır; gelir hiç azalmaz.
+
+    acik: her adımda türbin debisinin kullanılabilen payı (bakım); yalnız sabit düşüde."""
     adim = 24 // ADIM_SAAT
     n, hm3 = 365 * adim, ADIM_SAAT * 0.0036
     f = yil_f.reshape(n, ADIM_SAAT).mean(axis=1)
@@ -171,7 +173,7 @@ def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0) -> dict:
     def orta(x):  # adım ortasındaki hacim
         return (x[2 * n :] + np.roll(x[2 * n :], 1)) / 2
 
-    tam = np.full(n, float(debi))
+    tam = np.full(n, float(debi)) * acik
     x, deger = coz(ADIM_SAAT * f, np.zeros(n), tam)
     brut, sabit_oran = None, 1.0
     if dusu is not None and rez["maks_hm3"] > rez["min_hm3"]:
