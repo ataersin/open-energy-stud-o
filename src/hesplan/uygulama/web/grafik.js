@@ -78,15 +78,16 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
       if (sira.length) parca.push(s("polygon", { fill: RENK.mavi, opacity: 0.16, points: [...sira.flatMap((i) => kenar(c.bant.ust, i)), ...sira.toReversed().flatMap((i) => kenar(c.bant.alt, i).reverse())].join(" ") }));
     }
     c.seriler.toReversed().forEach((d) => {
-      const nokta = [];
+      const parcalar = [[]];  // boşlukta çizgi kopar
+      let nokta = parcalar[0];
       if (d.ilk !== undefined) nokta.push(`${x(bas).toFixed(1)},${y(bas ? d.veri[bas - 1] : d.ilk).toFixed(1)}`);
       for (let i = bas; i < Math.min(son, d.veri.length); i++) {
-        if (Number.isNaN(d.veri[i])) continue;  // yalnız serinin başındaki boşluk
+        if (Number.isNaN(d.veri[i])) { if (nokta.length) parcalar.push(nokta = []); continue; }
         const v = y(d.veri[i]).toFixed(1);
         if (d.ilk === undefined) nokta.push(`${x(i).toFixed(1)},${v}`);
         nokta.push(`${x(i + 1).toFixed(1)},${v}`);
       }
-      parca.push(s("polyline", { points: nokta.join(" "), fill: "none", stroke: d.renk, "stroke-width": 2, "stroke-linejoin": "round" }));
+      for (const n of parcalar) if (n.length) parca.push(s("polyline", { points: n.join(" "), fill: "none", stroke: d.renk, "stroke-width": 2, "stroke-linejoin": "round" }));
     });
     c.secimKutusu = s("rect", { class: "secim", y: UST, height: c.boy - UST - ALT, width: 0 });
     c.imlec = s("line", { class: "imlec", y1: UST, y2: c.boy - ALT });

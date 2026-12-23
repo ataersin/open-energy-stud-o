@@ -42,5 +42,5 @@ sabittir; kurak veya sulu yılda ucuz dönem kayabilir.
 
 ## Bilerek yapılmayanlar
 
-GİP emirleri ve 15 dakikalık plan, birden çok santralin ortak teklifi, SCADA bağlantısı ve kullanıcı yetkileri yoktur.
+GİP'te işlem ve ortak teklif 0020'de eklendi. 15 dakikalık plan, SCADA bağlantısı ve kullanıcı yetkileri yoktur.
 Yağış belirsizliğiyle uzun dönem göl politikası da sıradaki adaylardandır.
