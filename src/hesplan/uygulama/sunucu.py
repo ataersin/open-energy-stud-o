@@ -29,6 +29,7 @@ DOSYALAR = {
     "/ikon.js": "text/javascript",
     "/ekranlar.js": "text/javascript",
     "/takvim.js": "text/javascript",
+    "/baslangic.js": "text/javascript",
     "/turkiye.json": "application/json",
 }
 EN_BUYUK_ISTEK = 200_000_000
@@ -127,7 +128,7 @@ ISLEMLER = {
     "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
-    "barajlar": lambda i: cevrim_ici.barajlar(i.get("yenile") is True, i.get("kayitli") is True),
+    "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
     "fizibilite": fizibilite.fizibilite,
     "boru_egrisi": fizibilite.boru_egrisi,
     "tasarim": fizibilite.tasarim,

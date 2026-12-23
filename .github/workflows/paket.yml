@@ -23,6 +23,8 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install uv
       - run: uv sync --locked
+      - name: Baraj listesini hazırla
+        run: uv run --no-project --with pyarrow==27.* --with shapely==2.* python -X utf8 paket/baraj_listesi.py
       - name: Uygulamayı paketle
         run: >
           uv run --with pyinstaller==6.* pyinstaller --noconfirm --windowed --name HES-Planlayici
@@ -41,6 +43,7 @@ jobs:
         run: |
           Start-Process dist\HES-Planlayici-Kurulum.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
           $exe = "$env:LOCALAPPDATA\Programs\HES Planlayici\HES-Planlayici.exe"
+          if (-not (Get-ChildItem (Split-Path $exe) -Recurse -Filter barajlar.json)) { Write-Error "Baraj listesi pakete girmedi"; exit 1 }
           $env:HESPLAN_KLASOR = "$PWD\deneme"
           $sonuc = "$PWD\sonuc.txt"
           $p = Start-Process $exe -ArgumentList "--kendini-dene","`"$sonuc`"" -PassThru

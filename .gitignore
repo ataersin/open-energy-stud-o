@@ -7,3 +7,4 @@ dist/
 sonuclar/
 build/
 *.spec
+src/hesplan/uygulama/web/barajlar.json
