@@ -1,7 +1,7 @@
 # 0010: Düşünün göl seviyesiyle değişmesi
 
-Tarih: 2026-12-23. Durum: geçerli. Şimdilik yalnız işletme takviminde ve tek santralde kullanılır. "Çalıştır"
-düğmesi, kaskat ve rapor hâlâ sabit düşüyle hesaplar. Fizibilite ve tasarım: `0011-piyasa-fikirleri.md`.
+Tarih: 2026-12-23. Durum: geçerli. Simülasyon, kaskat, rapor, ekonomi ve işletme takvimi aynı hesabı
+kullanır. Fizibilite ve tasarımın yıllık planı: `0011-piyasa-fikirleri.md`. Hesap ayarlarından kapatılabilir.
 
 ## Hesap
 
@@ -9,6 +9,7 @@ düğmesi, kaskat ve rapor hâlâ sabit düşüyle hesaplar. Fizibilite ve tasar
   Haritadan gelen kot-hacim eğrisinden, yoksa V vadi kabulünden (hacim, derinliğin 2,5 üssü) üretilir.
 - Bir adımın düşüsü, adım başındaki ve sonundaki hacmin ortalamasındaki değerdir.
 - Kuyruk suyu seviyesi sabittir. Türbinin geçirebildiği en büyük debi düşüyle değişmez. Gerçekte ikisi de değişir.
+- Güç, ünitelerin modeldeki düşüde ulaştığı en büyük gücü geçmez (jeneratör sınırı).
 
 ## Plan
 
@@ -18,6 +19,9 @@ Planlayıcı düşüyü sabit aldığı için aynı planlayıcı düzeltilmiş f
 düzeltilmiş fiyat(t) = fiyat(t) x düşü(t) / net_dusu - su_degeri(t) / (1 hm3'ün net_dusu'daki enerjisi, MWh)
 su_degeri(t) = o adımdan sonraki adımlarda, 1 hm3 fazla suyun düşüyü artırarak getireceği gelir, TL/hm3
 ```
+
+Kaskatta fiyat her santral için ayrı düzeltilir. Bırakılan su alttaki göle ulaştığı saatten sonra oradaki
+düşüyü de artırıyorsa, alttaki `su_degeri` geri eklenir.
 
 Fiyat her turda öncekiyle ortalanır; 240 adıma kadar dört, daha uzunda iki tur yapılır. Her turun planı
 değişken düşüyle yeniden hesaplanır ve gerçek geliri en yüksek olan seçilir. İlk aday sabit düşü planıdır, bu
@@ -31,6 +35,9 @@ olmadan, 24 adım, rastgele uydurma veri):
 - 4.001 hacim noktasıyla 8 örnekte plan, ızgaralı çözümün geliriyle aynı veya en çok %0,6 üstündeydi. Üstünde
   olması ızgaranın kabalığındandır.
 - Aynı örneklerde sabit düşü planının geliri ortalama %1,5, en kötü örnekte %7,9 düşüktü.
+
+İki göllü kaskat, iki boyutlu hacim ızgarasında ayrı yazılmış bir dinamik programlamayla karşılaştırıldı (8 adım,
+iki örnek): plan, ızgaralı çözümün %1,5'inden fazla altında kalmadı.
 
 ## Neden bu karar?
 

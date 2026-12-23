@@ -129,7 +129,15 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
             s.rezervuar.baslangic_hm3 + float(h[son - 1])
             for s, h in zip(kaskat.santraller, hedef_hacim, strict=True)
         ]
-        parca = Kaskat(kaskat.ad, tuple(parcalar), tuple(baglantilar))
+        parca = Kaskat(
+            kaskat.ad,
+            tuple(parcalar),
+            tuple(baglantilar),
+            *(
+                x and tuple(y[bas:son] for y in x)
+                for x in (kaskat.plan_fiyati, kaskat.turbin_tavani_m3s)
+            ),
+        )
         cozum = _unite_sec(parca, durum, hedef)
         if cozum is None:
             raise RuntimeError(f"{bas + 1}. adımdan başlayan pencerede plan bulunamadı")
@@ -202,6 +210,7 @@ class _Model(_KaskatModeli):
         self.kaskat = kaskat
         n = kaskat.santraller[0].adim_sayisi
         self.fiyat = np.array(kaskat.santraller[0].fiyat_tl_mwh)
+        fiyatlar = np.array(kaskat.plan_fiyati or [self.fiyat] * len(kaskat.santraller))
         self.adim_saat = kaskat.santraller[0].adim_saat
         self.mw = [
             guc_mw(1.0, s.santral.net_dusu_m, s.santral.satis_verimi) for s in kaskat.santraller
@@ -219,7 +228,7 @@ class _Model(_KaskatModeli):
             santral = s.santral
             if santral.makine is None:
                 self._maliyet[0][_kaydir(blok.turbin, bas)] = (
-                    -self.fiyat * self.mw[i] * self.adim_saat / self.olcek
+                    -fiyatlar[i] * self.mw[i] * self.adim_saat / self.olcek
                 )
                 self._z.append(None)
                 continue
@@ -239,7 +248,7 @@ class _Model(_KaskatModeli):
             q = np.concatenate([tablolar[k][0] for k in tablo_no]) if len(adim) else np.zeros(0)
             p = np.concatenate([tablolar[k][1] for k in tablo_no]) if len(adim) else np.zeros(0)
             agirlik = self._ekle(
-                len(q), -self.fiyat[adim[grup]] * p * self.adim_saat / self.olcek, (0, 1)
+                len(q), -fiyatlar[i][adim[grup]] * p * self.adim_saat / self.olcek, (0, 1)
             )
             t = np.arange(n)
             esit.append(

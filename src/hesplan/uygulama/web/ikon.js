@@ -18,6 +18,7 @@ const YOL = {
   takvim: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h2M14 14h2M8 17h2",
   veri: "M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v14",
   sonuc: "M4 4v16h16M7 15l4-5 3 3 5-7",
+  ayarlar: "M4 7h9M17 7h3M4 17h3M11 17h9M15 7m-2 0a2 2 0 104 0 2 2 0 10-4 0M9 17m-2 0a2 2 0 104 0 2 2 0 10-4 0",
   kiyas: "M8 4v16M16 4v16M4 8l4-4 4 4M12 16l4 4 4-4",
 };
 export const ikon = (ad) => s("svg", { class: "ikon", viewBox: "0 0 24 24", "aria-hidden": "true" }, s("path", { d: YOL[ad] }));

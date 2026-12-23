@@ -93,8 +93,9 @@ def test_goreli_verim(makine, oran, beklenen):
 
 
 def test_boru_kaybi():
-    # 20 m3/s, 3 m çap: hız 2,8294 m/s, Re 7,446e6, f 0,010437; 600 m boruda 0,8518 m
-    assert boru_kaybi_m(20, 3, 600, 0.1) == pytest.approx(0.8518, rel=1e-3)
+    # 20 m3/s, 3 m çap: hız 2,8294 m/s, Re 7,47e6. Colebrook-White kökü ayrı bir çözücüyle
+    # (brentq) f 0,0103707; 600 m boruda 0,8463 m. Eski Swamee-Jain yaklaşımı 0,8518 m veriyordu
+    assert boru_kaybi_m(20, 3, 600, 0.1) == pytest.approx(0.8463, rel=1e-3)
 
 
 def test_guc_boru_kaybini_dusurur():

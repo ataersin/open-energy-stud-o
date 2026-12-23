@@ -92,6 +92,8 @@ class _KaskatModeli:
 
     def __init__(self, kaskat: Kaskat, gevsek: bool = False):
         self.bloklar = [_SantralModeli(s, gevsek) for s in kaskat.santraller]
+        for blok, tavan in zip(self.bloklar, kaskat.turbin_tavani_m3s or (), strict=False):
+            blok.sinirlar[blok.turbin] = [(0, x) for x in tavan]
         self.baslar = [i * self.bloklar[0].boyut for i in range(len(self.bloklar))]
         self.boyut = sum(b.boyut for b in self.bloklar)
         n = kaskat.santraller[0].adim_sayisi

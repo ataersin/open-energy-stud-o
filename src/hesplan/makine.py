@@ -5,10 +5,12 @@ Kurallar ve kaynaklar: docs/kararlar/0005-makine.md
 
 import math
 from dataclasses import dataclass, fields
+from functools import lru_cache
 from itertools import pairwise
 
 from hesplan.denetim import SenaryoHatasi, _alanlar, _sayi
-from hesplan.fizik import YERCEKIMI, guc_mw
+from hesplan.fizik import guc_mw
+from hesplan.su_yolu import kayiplar
 
 # tip: (ekrandaki ad, en az debi oranı, önerilen düşü aralığı m)
 TIPLER = {
@@ -20,7 +22,6 @@ TIPLER = {
     "ozel": ("Kendi eğrim", 0.40, None),
     "sabit": ("Sabit verim", 0.0, None),
 }
-SU_VISKOZITESI = 1.14e-6  # m2/s, 15 derece
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,8 @@ class Makine:
     boru_capi_m: float | None = None  # çap ve boy yazılırsa kayıp bunlardan hesaplanır
     boru_boyu_m: float | None = None
     boru_puruzlulugu_mm: float = 0.1
+    yerel_kayip_k: float = 0  # ağız, dirsek ve vananın toplam kayıp katsayısı
+    su_sicakligi_c: float = 15
 
     @classmethod
     def sozlukten(cls, veri: dict) -> "Makine":
@@ -77,12 +80,16 @@ class Makine:
             "en_az_durus_saat",
             "start_gideri_tl",
             "boru_kaybi_m",
+            "yerel_kayip_k",
+            "su_sicakligi_c",
         ):
             _sayi(ad, getattr(self, ad))
             if getattr(self, ad) < 0:
                 raise SenaryoHatasi(f"{ad} negatif olamaz: {getattr(self, ad)}")
         if self.en_az_debi_orani > 1:
             raise SenaryoHatasi(f"en_az_debi_orani en çok 1 olabilir: {self.en_az_debi_orani}")
+        if self.su_sicakligi_c > 40:
+            raise SenaryoHatasi(f"su_sicakligi_c en çok 40 olabilir: {self.su_sicakligi_c}")
         if (self.boru_capi_m is None) != (self.boru_boyu_m is None):
             raise SenaryoHatasi("boru_capi_m ve boru_boyu_m birlikte yazılmalı")
         for ad in ("boru_capi_m", "boru_boyu_m", "boru_puruzlulugu_mm"):
@@ -93,12 +100,17 @@ class Makine:
         if self.turbin_tipi == "ozel":
             object.__setattr__(self, "verim_egrisi", _egri_denetle(self.verim_egrisi))
 
-    def boru_kaybi(self, tam_debi_m3s: float) -> float:
-        """Bütün üniteler tam debideyken boru kaybı (m)."""
+    def boru_kaybi(self, debi_m3s: float, tam_debi_m3s: float | None = None) -> float:
+        """Borudan geçen debide kayıp (m). Elle yazılan kayıp tam debidedir, debinin karesiyle azalır."""
         if self.boru_capi_m is None:
-            return self.boru_kaybi_m
+            return self.boru_kaybi_m * (debi_m3s / (tam_debi_m3s or debi_m3s)) ** 2
         return boru_kaybi_m(
-            tam_debi_m3s, self.boru_capi_m, self.boru_boyu_m, self.boru_puruzlulugu_mm
+            debi_m3s,
+            self.boru_capi_m,
+            self.boru_boyu_m,
+            self.boru_puruzlulugu_mm,
+            self.yerel_kayip_k,
+            self.su_sicakligi_c,
         )
 
     def goreli_verim(self, oran: float, dusu_m: float) -> float:
@@ -166,30 +178,51 @@ def _ara_deger(noktalar, x: float) -> float:
     return noktalar[-1][1]
 
 
-def boru_kaybi_m(debi_m3s: float, cap_m: float, boy_m: float, puruzluluk_mm: float) -> float:
-    """Sürekli sürtünme kaybı (m): Darcy-Weisbach, sürtünme katsayısı Swamee-Jain."""
-    if debi_m3s <= 0:
-        return 0.0
-    hiz = debi_m3s / (math.pi * cap_m**2 / 4)
-    reynolds = hiz * cap_m / SU_VISKOZITESI
-    f = 0.25 / math.log10(puruzluluk_mm / 1000 / cap_m / 3.7 + 5.74 / reynolds**0.9) ** 2
-    return f * boy_m / cap_m * hiz**2 / (2 * YERCEKIMI)
+def boru_kaybi_m(
+    debi_m3s: float,
+    cap_m: float,
+    boy_m: float,
+    puruzluluk_mm: float,
+    yerel_k: float = 0.0,
+    sicaklik_c: float = 15.0,
+) -> float:
+    """Sürtünme (Darcy-Weisbach, Colebrook-White) ve yerel kayıpların toplamı (m)."""
+    k = kayiplar(debi_m3s, cap_m, boy_m, puruzluluk_mm, yerel_k, sicaklik_c)
+    return k["surtunme_m"] + k["yerel_m"]
 
 
-def santral_gucu_mw(santral, debi_m3s: float, unite: int) -> float:
-    """Santralin gücü (MW). Çalışan üniteler debiyi eşit paylaşır, boru ortaktır."""
+def santral_gucu_mw(santral, debi_m3s: float, unite: int, dusu_m: float | None = None) -> float:
+    """Santralin gücü (MW). Çalışan üniteler debiyi eşit paylaşır, boru ortaktır.
+
+    `dusu_m`: göl seviyesinden gelen düşü, boru kaybından önce; yoksa net_dusu_m. Güç, çalışan
+    ünitelerin net_dusu_m düşüsünde ve tam debideki gücünü geçmez (jeneratör sınırı)."""
     if santral.makine and (unite <= 0 or debi_m3s <= 0):
         return 0.0
-    dusu, verim = dusu_ve_verim(santral, debi_m3s, unite)
-    return guc_mw(debi_m3s, dusu, verim) if dusu > 0 and verim > 0 else 0.0
+    dusu, verim = dusu_ve_verim(santral, debi_m3s, unite, dusu_m)
+    guc = guc_mw(debi_m3s, dusu, verim) if dusu > 0 and verim > 0 else 0.0
+    if dusu_m is None or dusu_m <= santral.net_dusu_m:
+        return guc
+    pay = unite / santral.makine.unite_sayisi if santral.makine else 1
+    # Verim tepesi tam yükün altında olabilir; sınır, anma düşüsünde ulaşılabilen en büyük güçtür
+    return min(guc, pay * _anma_gucu(santral))
 
 
-def dusu_ve_verim(santral, debi_m3s: float, unite: int) -> tuple[float, float]:
+@lru_cache(maxsize=64)
+def _anma_gucu(santral) -> float:
+    n = santral.makine.unite_sayisi if santral.makine else 1
+    q = santral.turbin_maks_m3s
+    return max(santral_gucu_mw(santral, q * k / 50, n) for k in range(25, 51))
+
+
+def dusu_ve_verim(
+    santral, debi_m3s: float, unite: int, dusu_m: float | None = None
+) -> tuple[float, float]:
     """Boru kaybı düşülmüş düşü (m) ve o yükteki toplam verim (iletim kaybı dahil). `unite` en az 1 olmalı."""
     makine = santral.makine
+    brut = santral.net_dusu_m if dusu_m is None else dusu_m
     if makine is None:
-        return santral.net_dusu_m, santral.satis_verimi
+        return brut, santral.satis_verimi
     tam = santral.turbin_maks_m3s
-    dusu = santral.net_dusu_m - makine.boru_kaybi(tam) * (debi_m3s / tam) ** 2
+    dusu = brut - (makine.boru_kaybi(debi_m3s, tam) if debi_m3s > 0 else 0.0)
     oran = debi_m3s / unite / (tam / makine.unite_sayisi)
     return dusu, santral.satis_verimi * makine.goreli_verim(oran, santral.net_dusu_m)

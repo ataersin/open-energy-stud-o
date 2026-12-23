@@ -13,6 +13,7 @@ from hesplan import fiyat, fizibilite, havza, isletme, risk, taskin
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
+from hesplan.su_yolu import MALZEMELER, YEREL
 from hesplan.uygulama import cevrim_ici, depo, model
 
 gunluk = logging.getLogger(__name__)
@@ -31,6 +32,8 @@ DOSYALAR = {
     "/takvim.js": "text/javascript",
     "/baslangic.js": "text/javascript",
     "/neden.js": "text/javascript",
+    "/suyolu.js": "text/javascript",
+    "/ayarlar.js": "text/javascript",
     "/taskin.js": "text/javascript",
     "/turkiye.json": "application/json",
 }
@@ -107,6 +110,8 @@ ISLEMLER = {
         "klasor": str(depo.ana_klasor()),
         "son": depo.otomatik_ac(),
         "bugun": isletme.bugun(),
+        "yerel_kayip": YEREL,
+        "boru_malzemeleri": list(MALZEMELER.values()),
         "birim": fizibilite.BIRIM,
         "turbinler": [[ad, *aralik] for ad, _, aralik in TIPLER.values() if aralik],
     },
@@ -133,6 +138,7 @@ ISLEMLER = {
     "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
     "fizibilite": fizibilite.fizibilite,
     "boru_egrisi": fizibilite.boru_egrisi,
+    "su_yolu": fizibilite.su_yolu_incele,
     "tasarim": fizibilite.tasarim,
     "gecmis": lambda i: cevrim_ici.gecmis(i["enlem"], i["boylam"]),
     "risk": risk.risk,

@@ -79,9 +79,11 @@ export function kesitVerisi(i = sira(), ek = {}) {
 }
 // Hacme göre düşü (boru kaybından önce): [[hm3, m], ...]. Gölde oynama payı yoksa null.
 export function dusuEgrisi(i = sira()) {
-  const b = tesis(i).baraj, r = p().santraller[i].rezervuar, d = depo(i), n = 30;
+  tesis(i);
+  const r = p().santraller[i].rezervuar, d = depo(i), n = 30;
   if (r.maks_hm3 - r.min_hm3 < 1e-6) return null;
-  const e = Array.from({ length: n + 1 }, (_, k) => { const v = r.min_hm3 + (r.maks_hm3 - r.min_hm3) * k / n; return [v, d.seviye(v) + b.ek_dusu_m]; });
+  const ek = p().santraller[i].santral.net_dusu_m - ortaSeviye(i);  // modeldeki düşü, göl orta seviyedeykendir
+  const e = Array.from({ length: n + 1 }, (_, k) => { const v = r.min_hm3 + (r.maks_hm3 - r.min_hm3) * k / n; return [v, d.seviye(v) + ek]; });
   return e[0][1] > 0 ? e : null;
 }
 // Dere yatağından göl seviyesi: [[hm3, m], ...], dolu göle kadar
@@ -211,18 +213,6 @@ export function barajEkrani() {
       kart("Savak ve can suyu", alan(st, "savak_maks_m3s", { ad: "Savak kapasitesi", birim: "m³/s", alt: 0, bos: true }), not("Boş bırakılırsa savak sınırsız sayılır. Gerçek projede savak, en büyük taşkına göre boyutlanır."), h("button", { onclick: () => u.git("taskin") }, "Taşkınla dene"),
         secim("Can suyu", st.can_suyu_yolu ?? "baypas", [["baypas", "Türbinden geçmez"], ["turbin", "Türbinden geçebilir"]], (v) => { st.can_suyu_yolu = v; })), u.ustSantral?.()),
     h("div", { class: "ikili" }, kart(null, kotHacim(i)), kart(null, egri({ baslik: "Yüksekliğe göre gövde maliyeti", birim: "milyon USD", xBirim: "m", seriler: [{ ad: "Beton ağırlık", renk: RENK.mavi, noktalar: para("beton") }, { ad: "Dolgu", renk: RENK.turuncu, noktalar: para("dolgu") }], dikey: [["şimdiki yükseklik", b.yukseklik_m]], not: "Yalnız gövde; dolusavak, batardo ve temel iyileştirme ayrıdır. Dolguda dolusavak ayrı bir yapı olduğu için fark göründüğünden azdır." })))];
-}
-
-// ---- Su yolu ----
-export function suyoluEkrani() {
-  const s = santral(), t = s.santral, m = t.makine, yer = h("div", { class: "ikili" });
-  if (m?.boru_capi_m && m.boru_boyu_m) u.istek("boru_egrisi", hesapGirdisi()).then((e) => {
-    const simdi = e.reduce((a, b) => Math.abs(b.cap_m - m.boru_capi_m) < Math.abs(a.cap_m - m.boru_capi_m) ? b : a);
-    yer.append(kart(null, egri({ baslik: "Boru çapına göre düşü kaybı", birim: "m", xBirim: "m", xBasamak: 2, basamak: 2, seriler: [{ ad: "Kayıp", renk: RENK.turuncu, noktalar: e.map((x) => [x.cap_m, x.kayip_m]) }], dikey: [["şimdiki çap", m.boru_capi_m]], not: `Şimdiki çapta kayıp düşünün yaklaşık %${sayi(100 * simdi.kayip_m / t.net_dusu_m, 1)} kadarı, su hızı ${sayi(4 * t.turbin_maks_m3s / Math.PI / m.boru_capi_m ** 2, 1)} m/s.` })),
-      kart(null, egri({ baslik: "Boru çapına göre çelik ağırlığı", birim: "ton", xBirim: "m", xBasamak: 2, basamak: 0, seriler: [{ ad: "Çelik", renk: RENK.mavi, noktalar: e.map((x) => [x.cap_m, x.agirlik_t]) }], dikey: [["şimdiki çap", m.boru_capi_m]], not: "Büyük çap az kaybettirir ama pahalıdır. En kârlı çapı Tasarım ekranı bulur." })));
-  }).catch((e) => yer.append(bilgi(e.message)));
-  return [baslik("suyolu", "Su yolu ve cebri boru", h("button", { onclick: () => u.git("tasarim") }, "En kârlı çapı bul")), h("div", { style: "margin-top:12px" }, kesit(kesitVerisi()).el),
-    h("div", { class: "izgara" }, m ? u.boruKarti(t) : kart("Cebri boru", bilgi("Önce Türbin ve jeneratör ekranında bir türbin tipi seçin.")), kart("Dikkat edilecekler", not("Su hızı çelik boruda genellikle 3 ile 6 m/s arasındadır. Hız arttıkça sürtünme ve su darbesi büyür. Et kalınlığı, statik basınca %30 su darbesi payı eklenerek hesaplanır; ayrıntılı su darbesi hesabı yapılmaz."))), yer];
 }
 
 // ---- Türbin ----

@@ -27,6 +27,9 @@ class Kaskat:
     ad: str
     santraller: tuple[Senaryo, ...]  # yukarıdan aşağıya
     baglantilar: tuple[Baglanti, ...] = ()
+    # Yalnız planlayıcının iç turları için, santral başına: suyun değeri düşülmüş fiyat ve türbin tavanı
+    plan_fiyati: tuple[tuple[float, ...], ...] | None = None
+    turbin_tavani_m3s: tuple[tuple[float, ...], ...] | None = None
 
     def __post_init__(self):
         if not self.santraller or len(self.baglantilar) != len(self.santraller) - 1:
@@ -60,6 +63,7 @@ class KaskatSonucu:
     yolda_ilk_hm3: tuple[float, ...]  # her bağlantı için
     yolda_son_hm3: tuple[float, ...]
     hacim_artigi_m3: float  # bütün sistem
+    sabit_dusu_plani_tl: float | None = None  # düşü sabit sanılarak yapılan planın gerçek geliri
     ust_sinir_tl: float | None = None  # ünite kararlı planda hiçbir planın aşamayacağı gelir
 
     @property
