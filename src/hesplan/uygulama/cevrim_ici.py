@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
+from importlib.resources import files
 from itertools import pairwise
 
 from hesplan.denetim import SenaryoHatasi
@@ -154,11 +155,17 @@ def hava_coz(veri: dict) -> dict:
     return sonuc
 
 
-def barajlar(yenile: bool = False, yalniz_kayitli: bool = False) -> dict | None:
-    """Türkiye'deki adı bilinen barajlar ve HES'ler: OpenStreetMap. Bir kez iner, saklanır."""
+def barajlar(yalniz_kayitli: bool = False) -> dict | None:
+    """Türkiye'deki barajlar ve HES'ler.
+
+    Kurulum dosyasında hazır gelir (paket/baraj_listesi.py). Kaynak koddan çalışırken hazır liste
+    yoksa OpenStreetMap'ten bir kez iner ve saklanır.
+    """
+    hazir = files("hesplan.uygulama") / "web" / "barajlar.json"
     dosya = depo.ana_klasor() / "harita-onbellek" / "barajlar.json"
-    if dosya.exists() and not yenile:
-        return json.loads(dosya.read_text(encoding="utf-8"))
+    for kayit in (hazir, dosya):
+        if kayit.is_file():
+            return json.loads(kayit.read_text(encoding="utf-8"))
     if yalniz_kayitli:
         return None
     sorgu = (
@@ -185,7 +192,7 @@ def barajlar_coz(veri: dict) -> dict:
         guc, yuk = t.get("plant:output:electricity", ""), t.get("height", "")
         liste.append(
             [
-                t.get("name") or "Adsız HES",
+                t.get("name"),
                 round(m["lat"], 5),
                 round(m["lon"], 5),
                 "hes" if hes else "baraj",
@@ -195,7 +202,10 @@ def barajlar_coz(veri: dict) -> dict:
         )
     if not liste:
         raise SenaryoHatasi("OpenStreetMap'ten baraj listesi boş geldi")
-    return {"barajlar": sorted(liste), "tarih": datetime.now(UTC).date().isoformat()}
+    return {
+        "barajlar": sorted(liste, key=lambda x: (x[0] or "", x[1])),
+        "tarih": datetime.now(UTC).date().isoformat(),
+    }
 
 
 def _olcu(metin: str, birimler: dict[str, float]) -> float | None:

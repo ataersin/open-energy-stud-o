@@ -18,13 +18,19 @@
 
 ## Haritada mevcut barajlar
 
-OpenStreetMap'ten (ODbL) adı yazılı `waterway=dam` ve hidroelektrik `power=plant` kayıtları kullanıcının
-bilgisayarına iner ve orada saklanır. Depoya konmaz. Kayıtlar eksik olabilir.
+Liste kurulum dosyasında hazır gelir; internet gerekmez. Paket hazırlanırken `paket/baraj_listesi.py`
+Overture Maps'in altyapı katmanından Türkiye sınırı içindeki baraj ve hidroelektrik santral kayıtlarını alır.
+Kayıtların aslı OpenStreetMap'tendir (ODbL). Liste depoya konmaz, işletmeci adı alınmaz. Aynı barajın
+5 km'den yakın aynı adlı parçaları birleştirilir; adsız bentler yalnız yakınlaşınca görünür.
+
+"İşletme modeline al" düğmesi kayıttaki ad, yer, güç ve yüksekliği kullanır. Açık kayıtta göl hacmi, akış ve
+net düşü yoktur, bunları kullanıcı yazar. Boş bırakılırsa: düşü baraj yüksekliğinin %80'i önerilir, akış
+santralin yılın %40'ında tam güçte çalışmasına yeten değer, göl 10 günlük su alınır. Bunlar varsayımdır.
 
 ## Harita hızı
 
 Karolar arka planda çözülür. Zemin ekrandan geniş bir tuvale bir kez çizilir, gezerken kaydırılır.
 Aynı deneme makinesinde kaydırırken karelerin %95'i 50 ms yerine 17 ms içinde çizildi.
 
-Sınanmayan: NASA POWER, Open-Meteo ve Overpass bağlantıları geliştirme ortamından açılamadığı için canlı
-denenmedi; yanıt çözümü örnek yanıtlarla sınanır.
+NASA POWER ve GloFAS 23.12.2026'da canlı denendi. Open-Meteo hava tahmini ve Overpass (yalnız iletim hattı
+araması kullanır) geliştirme ortamından veri vermedi; yanıt çözümü örnek yanıtlarla sınanır.

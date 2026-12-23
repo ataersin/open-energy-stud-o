@@ -115,22 +115,22 @@ const depoYorumu = (r, t) => { const oran = (r.maks_hm3 - r.min_hm3) / (ort(t.ak
 export function genelEkrani() {
   const i = sira(), s = santral(), t = tesis(), f = sonFizibilite(i), bas = (g) => () => u.git(g), izin = IZINLER.flatMap((g) => g.isler), tamam = izin.filter((x) => t.izin[x.id] === "tamam").length;
   const kutu = (simge, ad, metin, g) => h("button", { onclick: bas(g) }, ikon(simge), h("b", {}, ad), h("small", {}, metin));
-  const m = s.santral.makine;
-  return [h("div", { class: "ust" }, h("h1", {}, ikon("genel"), s.ad), h("div", { class: "sag ust" }, h("button", { onclick: () => sihirbazAc() }, "Adım adım gir"), h("button", { class: "ana", onclick: bas("fizibilite") }, "HES açılsın mı? Hesapla"))),
+  const m = s.santral.makine, islet = p().yol === "islet";
+  return [h("div", { class: "ust" }, h("h1", {}, ikon("genel"), s.ad), h("div", { class: "sag ust" }, islet ? h("button", { class: "ana", onclick: bas("takvim") }, "Üretim planını aç") : h("button", { onclick: () => sihirbazAc() }, "Adım adım gir"), !islet && h("button", { class: "ana", onclick: bas("fizibilite") }, "HES açılsın mı? Hesapla"))),
     h("div", { style: "margin-top:12px" }, kesit(kesitVerisi()).el),
     h("div", { class: "olculer" }, olcu("Kurulu güç", sayi(guc(s), guc(s) < 10 ? 2 : 1), "MW"), olcu("Ortalama akış", debiYaz(ort(t.akis_m3s)), "m³/s"), olcu("Düşü", sayi(s.santral.net_dusu_m, 1), "m"), olcu("Göl hacmi", sayi(s.rezervuar.maks_hm3, s.rezervuar.maks_hm3 < 10 ? 2 : 0), "hm³"), f && olcu("NPV", sayi(f.ekonomi.npv_tl / MN), "milyon TL")),
     t.varsayim && bilgi("Akış, baraj ve hat bilgileri başlangıç varsayımıdır. Adım adım girin veya haritada bir yer seçin."),
     h("div", { class: "durumlar" },
-      kutu("harita", "Harita", p().harita?.barajlar.length ? `${p().harita.barajlar.length} baraj işaretli` : "Yer seçin, baraj kurun", "harita"),
+      !islet && kutu("harita", "Harita", p().harita?.barajlar.length ? `${p().harita.barajlar.length} baraj işaretli` : "Yer seçin, baraj kurun", "harita"),
       kutu("hidroloji", "Hidroloji", `Ortalama ${debiYaz(ort(t.akis_m3s))} m³/s`, "hidroloji"),
       kutu("baraj", "Baraj ve rezervuar", `${sayi(t.baraj.yukseklik_m)} m, ${sayi(s.rezervuar.maks_hm3, 1)} hm³`, "baraj"),
       kutu("suyolu", "Su yolu ve cebri boru", m?.boru_capi_m ? `Çap ${sayi(m.boru_capi_m, 1)} m, boy ${sayi(m.boru_boyu_m)} m` : "Boru yazılmadı", "suyolu"),
       kutu("turbin", "Türbin ve jeneratör", `${m ? u.turbinAdi(s.santral) : "Sabit verim"}, ${debiYaz(s.santral.turbin_maks_m3s)} m³/s`, "turbin"),
       kutu("sebeke", "Şebeke bağlantısı", `${sayi(t.hat.kv, t.hat.kv % 1 ? 1 : 0)} kV, ${sayi(t.hat.km, 1)} km`, "sebeke"),
-      kutu("izin", "İzin ve çevre", `${izin.length} işten ${tamam} tamam`, "izin"),
+      !islet && kutu("izin", "İzin ve çevre", `${izin.length} işten ${tamam} tamam`, "izin"),
       kutu("ptf", "Fiyat (PTF)", p().ptf ? (p().ptf.sentetik ? "Uydurma geçmiş" : "Geçmiş yüklendi") : "Geçmiş yok, örnek biçim", "ptf"),
-      kutu("fizibilite", "Fizibilite", f ? KARARLAR[kararVer(f)][1] : "Henüz hesaplanmadı", "fizibilite"),
-      kutu("tasarim", "Tasarım", "Boru, güç ve yükseklik seçimi", "tasarim"),
+      !islet && kutu("fizibilite", "Fizibilite", f ? KARARLAR[kararVer(f)][1] : "Henüz hesaplanmadı", "fizibilite"),
+      !islet && kutu("tasarim", "Tasarım", "Boru, güç ve yükseklik seçimi", "tasarim"),
       kutu("takvim", "İşletme takvimi", "Günlük, haftalık, aylık plan", "takvim"))];
 }
 

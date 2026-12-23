@@ -182,7 +182,7 @@ def test_baraj_listesi():
         ]
     }
     assert cevrim_ici.barajlar_coz(veri)["barajlar"] == [
-        ["Adsız HES", 38, 36, "hes", 12.5, None],
+        [None, 38, 36, "hes", 12.5, None],
         ["Deneme", 39.1, 35.2, "baraj", None, 45.0],
     ]
 
