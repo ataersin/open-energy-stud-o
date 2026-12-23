@@ -77,7 +77,7 @@ def planla_kaskat(kaskat: Kaskat) -> KaskatSonucu:
     model = _KaskatModeli(kaskat)
     ilk = kaskat.santraller[0]
     fiyat = np.array(ilk.fiyat_tl_mwh)
-    mw = [guc_mw(1.0, s.santral.net_dusu_m, s.santral.verim) for s in kaskat.santraller]
+    mw = [guc_mw(1.0, s.santral.net_dusu_m, s.santral.satis_verimi) for s in kaskat.santraller]
     # Fiyat ve güç katsayısı en büyük değere bölünür; TL büyüklüğü toleransı etkilemesin.
     olcek = max(1.0, float(np.abs(fiyat).max())) * max(mw)
 

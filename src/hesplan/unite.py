@@ -203,7 +203,9 @@ class _Model(_KaskatModeli):
         n = kaskat.santraller[0].adim_sayisi
         self.fiyat = np.array(kaskat.santraller[0].fiyat_tl_mwh)
         self.adim_saat = kaskat.santraller[0].adim_saat
-        self.mw = [guc_mw(1.0, s.santral.net_dusu_m, s.santral.verim) for s in kaskat.santraller]
+        self.mw = [
+            guc_mw(1.0, s.santral.net_dusu_m, s.santral.satis_verimi) for s in kaskat.santraller
+        ]
         self.olcek = max(1.0, float(np.abs(self.fiyat).max())) * max(self.mw) * self.adim_saat
         temel = self.boyut
         self._maliyet = [np.zeros(temel)]

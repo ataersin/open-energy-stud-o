@@ -10,9 +10,14 @@ Depodaki bütün veriler sentetiktir.
 ## Windows uygulaması
 
 Model kurma, çalıştırma, grafikler, çalışmaları karşılaştırma ve ekonomik analiz tek pencerededir. Python
-gerekmez, internet istemez.
+gerekmez. İnternet yalnız Harita ekranı için gerekir.
 [Deneme sürümünün kurulum dosyasını indirin](https://github.com/ataersin/open-energy-stud-o/releases/download/deneme/HES-Planlayici-Kurulum.exe)
 ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
+
+- **Harita:** yer arayın, akarsuya baraj kurun. Yağış alanı, göl hacmi, düşü ve yaklaşık akış bulunur, model
+  tek düğmeyle kurulur, baraj 3B görülür. [Yöntem, kaynaklar ve sınırlar](docs/kararlar/0007-harita.md)
+- **PTF tahmini:** geçmiş fiyatı yapıştırın veya tahmin ettirin. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md)
+- **Türbin ve üniteler:** tip, verim eğrisi, boru kaybı, en az çalışma ve duruş süresi. [Kurallar](docs/kararlar/0005-makine.md)
 
 Kaynak koddan açmak için, aşağıdaki kurulumdan sonra: `uv run hesplan ac`
 
@@ -92,6 +97,9 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Ekonomik analiz kuralları](docs/kararlar/0002-ekonomik-analiz.md)
 - [Kaskat kuralları](docs/kararlar/0003-kaskat.md)
 - [Uygulama kararları](docs/kararlar/0004-uygulama.md)
+- [Türbin ve ünite kuralları](docs/kararlar/0005-makine.md)
+- [Fiyat tahmini](docs/kararlar/0006-fiyat-tahmini.md)
+- [Harita ve akış tahmini](docs/kararlar/0007-harita.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme
