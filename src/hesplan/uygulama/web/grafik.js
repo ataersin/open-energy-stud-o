@@ -56,7 +56,7 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
 
   function ciz(c) {
     let alt = c.sinirlar ? Infinity : 0, ust = -Infinity;
-    for (const d of c.seriler) for (let i = bas; i < Math.min(son, d.veri.length); i++) { alt = Math.min(alt, d.veri[i]); ust = Math.max(ust, d.veri[i]); }
+    for (const d of c.seriler) for (let i = bas; i < Math.min(son, d.veri.length); i++) if (!Number.isNaN(d.veri[i])) { alt = Math.min(alt, d.veri[i]); ust = Math.max(ust, d.veri[i]); }
     for (const [, v] of c.sinirlar ?? []) { alt = Math.min(alt, v); ust = Math.max(ust, v); }
     if (!(ust - alt > 1e-9)) ust = alt + 1;
     if (c.sinirlar) { const pay = (ust - alt) * 0.06; alt -= pay; ust += pay; }
@@ -75,6 +75,7 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
       const nokta = [];
       if (d.ilk !== undefined) nokta.push(`${x(bas).toFixed(1)},${y(bas ? d.veri[bas - 1] : d.ilk).toFixed(1)}`);
       for (let i = bas; i < Math.min(son, d.veri.length); i++) {
+        if (Number.isNaN(d.veri[i])) continue;  // yalnız serinin başındaki boşluk
         const v = y(d.veri[i]).toFixed(1);
         if (d.ilk === undefined) nokta.push(`${x(i).toFixed(1)},${v}`);
         nokta.push(`${x(i + 1).toFixed(1)},${v}`);
@@ -91,7 +92,7 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
     for (const c of cizimler) {
       c.imlec.setAttribute("x1", x); c.imlec.setAttribute("x2", x);
       c.imlec.style.display = gorunur ? "" : "none";
-      c.deger.textContent = c.seriler.filter((d) => i < d.veri.length)
+      c.deger.textContent = c.seriler.filter((d) => i < d.veri.length && !Number.isNaN(d.veri[i]))
         .map((d) => (c.seriler.length > 1 ? d.ad + " " : "") + sayi(d.veri[i], c.basamak ?? 1)).join("  ·  ") + " " + c.birim;
     }
   }
