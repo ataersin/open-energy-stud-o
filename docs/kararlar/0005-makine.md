@@ -32,11 +32,13 @@ Bağıntılar RETScreen küçük HES modelindendir; INL HydroGenerate belgesinde
 | Sabit kanatlı pervane | `1 − 1,25(1−x)^1,13` | %75 |
 | Pelton, `j` jet | `tepe = 0,662+0,001j`; `1 − (1,31+0,025j)·abs((tepe−x)/tepe)^(5,6+0,4j)` | %10, tek jette %30 |
 | Çapraz akışlı | `(0,79 − 0,15(1−x) − 1,37(1−x)¹⁴)/0,79` | %15 |
-| Kendi eğrim | Noktalar arasında doğrusal | %40 |
+| Kendi eğrim | Noktalar arasında doğrusal, uçların dışında sabit; en yüksek noktaya bölünür | %40 |
+| Sabit verim | `1` | %0 |
 
 En az yükte Pelton ve Kaplan değerleri ile Francis'in %40 altındaki kararsızlığı ESHA küçük HES
 kılavuzundandır. Pervane ve çapraz akışlı değerleri bizim kabulümüzdür. Hepsi değiştirilebilir. Üretici
-eğrisi varsa onu girmek her zaman daha doğrudur. Francis eğrisinde düşü 25-350 m aralığına kırpılır.
+eğrisi varsa onu girmek her zaman daha doğrudur. Bağıntı eksi verirse verim 0 alınır. Francis eğrisindeki
+`h`, boru kaybından önceki düşüdür ve 25-350 m aralığına kırpılır.
 
 Kaynaklar: https://idaholabresearch.github.io/HydroGenerate/Theory_3_Efficiency.html,
 https://canyonhydro.com/images/Part_2_ESHA_Guide_on_how_to_develop_a_small_hydropower_plant.pdf
@@ -48,12 +50,14 @@ https://canyonhydro.com/images/Part_2_ESHA_Guide_on_how_to_develop_a_small_hydro
   kapalı kalır (varsayılan 1). Adıma tam bölünmeyen süre yukarı yuvarlanır.
 - Dönem başındaki durum (`bastaki_unite`) yeterince uzun sürmüş sayılır. Dönem sonunda açılan ünitenin
   kalan zorunlu süresi dönem dışına taşabilir.
+- En az yük 0 yazılırsa ünite su geçirmeden de açık sayılabilir; böylece start giderinden kaçınılabilir.
 - Her açılış `start_gideri_tl` kadar gelirden düşülür. Raporlardaki gelir **start gideri düşülmüş** gelirdir.
 
 ## Çözüm
 
 Karma tam sayılı program (HiGHS): her adımda kaç ünitenin çalışacağı tam sayıdır, güç eğrisi seçilmiş
-noktalar arasında doğrusaldır. Karar bulununca debiler sık noktalarla yeniden hesaplanır; ardından
+noktalar arasında doğrusaldır. Eğrinin iç bükey olmadığı yerler parçalara bölünür; modelin gerçek gücü
+aşma payı en çok %0,1 olur. Karar bulununca debiler sık noktalarla yeniden hesaplanır; ardından
 0001'deki sırayla savak azaltılır ve son hacim artırılır (aç kapa kararı değişmeden). Gelir, gerçek
 eğriyi kullanan simülatörden alınır.
 
@@ -61,7 +65,8 @@ eğriyi kullanan simülatörden alınır.
 sınırları olmadan çözülen bütün dönem planından gelir. Bu bir yaklaşıktır.
 
 Her planla birlikte bir **üst sınır** verilir: bu kurallarla hiçbir plan bu gelirin üstüne çıkamaz.
-Aradaki fark planın en iyiden en fazla ne kadar uzak olabileceğini gösterir.
+Aradaki fark planın en iyiden en fazla ne kadar uzak olabileceğini gösterir. 240 adımdan uzun dönemde
+sınır ünite kurallarını saymaz; gevşek olduğu için ekranda gösterilmez.
 
 ## Karşılaştırmadaki düz işletme
 
@@ -72,3 +77,13 @@ birikene dek bekletir.
 
 - Düşü, rezervuar seviyesiyle değişmez.
 - Üniteler eştir; farklı boyda ünite, yasak titreşim bölgesi ve su darbesi yoktur.
+
+## Doğrulama (2026-12-23)
+
+- Kodu görmeden yazılan bir dinamik programlama çözücüsü, tek santralli 4-8 adımlık rastgele örneklerle
+  karşılaştırıldı. İlk sürümde örneklerin %2'sinde plan en iyinin altındaydı ve birkaç çözümsüz örnek hata
+  veriyordu. Nedeni, iç bükey olmayan verim eğrisiydi; eğri parçalara bölününce düzeldi.
+- Düzeltmeden sonra 1.800 örnekte hata çıkmadı. Bir örnekte (eksi fiyatlı) plan %0,12 geride kaldı.
+- 60 kaskat ve 1.500 adıma kadar dört uzun dönem, ayrı yazılmış bir plan denetleyicisinden geçti
+  (parça payı %0,03 iken).
+- Yıllık, iki üniteli örnek yaklaşık 40 saniyede çözüldü.

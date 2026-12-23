@@ -1,4 +1,4 @@
-import { birikim, h, sayi, sema, tornado, zamanGrafikleri } from "./grafik.js";
+import { birikim, h, s as s$, sayi, sema, tornado, zamanGrafikleri } from "./grafik.js";
 
 const $ = (secici) => document.querySelector(secici);
 const ANAHTAR = new URLSearchParams(location.search).get("a");
@@ -115,7 +115,7 @@ function agac() {
 function santralEkle() {
   const son = proje.santraller.at(-1), n = proje.fiyat_tl_mwh.length;
   degistir(() => proje.santraller.push({
-    ad: `Santral ${proje.santraller.length + 1}`, santral: { ...son.santral }, rezervuar: { ...son.rezervuar },
+    ad: `Santral ${proje.santraller.length + 1}`, santral: JSON.parse(JSON.stringify(son.santral)), rezervuar: { ...son.rezervuar },
     giris_m3s: Array(n).fill(0), can_suyu_m3s: Array(n).fill(0),
     ulasim_saat: proje.adim_saat, gecmis_birakilan_m3s: son.giris_m3s[0],
   }));
@@ -131,15 +131,82 @@ function modelSemasi() {
     return { doluluk: r.maks_hm3 ? r.baslangic_hm3 / r.maks_hm3 : 0, debi: 0.4, savak: 0, yazilar: [`${sayi(guc(s, s.santral.turbin_maks_m3s), 1)} MW`, `${sayi(r.maks_hm3, 1)} hm³`] };
   }, { secili, sec: (i) => { secili = i; ciz(); } }).el;
 }
+const TURBINLER = [["", "Basit: sabit verim, aç kapa kuralı yok"], ["francis", "Francis"], ["kaplan", "Kaplan"], ["uskur", "Sabit kanatlı pervane"], ["pelton", "Pelton"], ["capraz", "Çapraz akışlı (Banki)"], ["ozel", "Kendi verim eğrim"], ["sabit", "Sabit verim, aç kapa kuralı var"]];
+const turbinAdi = (t) => TURBINLER.find(([k]) => k === (t.makine?.turbin_tipi ?? ""))[1];
+function verimCizimi(b) {
+  const EN = 300, boy = 120, x = (v) => 34 + v * (EN - 44), alt = Math.max(0, Math.floor(Math.min(...b.verim) * 10 - 1e-9) / 10), y = (v) => 8 + (1 - v) / (1 - alt) * (boy - 30);
+  return s$("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": "Yüke göre verim" },
+    [alt, (1 + alt) / 2, 1].map((v) => [s$("line", { class: "cizgi", x1: 34, x2: EN - 10, y1: y(v), y2: y(v) }), s$("text", { x: 30, y: y(v) + 4, "text-anchor": "end" }, sayi(100 * v))]).flat(),
+    [0, 0.25, 0.5, 0.75, 1].map((v) => s$("text", { x: x(v), y: boy - 6, "text-anchor": v === 1 ? "end" : "middle" }, `%${100 * v}`)),
+    s$("polyline", { points: b.yuk.map((u, i) => `${x(u).toFixed(1)},${y(b.verim[i]).toFixed(1)}`).join(" "), fill: "none", stroke: MAVI, "stroke-width": 2 }));
+}
+function makineKarti(t, bildirGuc) {
+  const m = t.makine, sonuc = h("div", {}), tip = h("select", { id: "turbin-tipi" }, TURBINLER.map(([k, a]) => h("option", { value: k, selected: k === (m?.turbin_tipi ?? "") }, a)));
+  let sira = 0;
+  const yenile = async () => {
+    if (!m) return;
+    const no = ++sira;
+    try {
+      const b = await istek("makine", { santral: t });
+      if (no !== sira) return;
+      bildirGuc(b.guc_mw);
+      const [a, u] = b.dusu_araligi_m ?? [0, Infinity], uygun = t.net_dusu_m >= a && t.net_dusu_m <= u;
+      sonuc.replaceChildren(h("p", { class: "not", style: "margin-top:10px" }, `Ünite yüküne göre toplam verim (%). Bir ünite %${sayi(100 * b.en_az_debi_orani)} yükün altında çalışmaz.`), verimCizimi(b),
+        h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, güç ${sayi(b.guc_mw, 1)} MW.`),
+        ...(uygun ? [] : [h("p", { class: "bilgi" }, `Bu türbin tipi genellikle ${sayi(a)}-${sayi(u)} m düşüde kullanılır. Modeldeki düşü ${sayi(t.net_dusu_m, 1)} m.`)]));
+    } catch (e) { if (no === sira) sonuc.replaceChildren(h("p", { class: "bilgi hata" }, e.message)); }
+  };
+  tip.addEventListener("change", () => {
+    degistir(() => {
+      if (!tip.value) delete t.makine;
+      else {
+        const { en_az_debi_orani, verim_egrisi, jet_sayisi, ...kalan } = m ?? { unite_sayisi: 1, en_az_calisma_saat: 3, en_az_durus_saat: 1, start_gideri_tl: 0 };
+        t.makine = { ...kalan, turbin_tipi: tip.value, ...(tip.value === "ozel" ? { verim_egrisi: verim_egrisi ?? [[0.4, 0.75], [0.6, 0.86], [0.8, 0.9], [1, 0.88]] } : {}) };
+      }
+    });
+    ciz();
+  });
+  const alan = (k, ek) => sayiAlani({ alt: 0, ...ek, deger: m[k] ?? { en_az_calisma_saat: 3, en_az_durus_saat: 1, start_gideri_tl: 0, unite_sayisi: 1 }[k], yaz: (x) => { if (x === null) delete m[k]; else m[k] = x; yenile(); } });
+  const egri = m?.turbin_tipi === "ozel" && h("textarea", { id: "verim-egrisi", rows: 5, spellcheck: "false" }, m.verim_egrisi.map((n) => n.map((v) => sayiYaz(+(100 * v).toPrecision(8))).join("  ")).join("\n"));
+  if (egri) egri.addEventListener("change", () => {
+    const n = egri.value.trim().split("\n").map((r) => r.trim().split(/[\s;]+/).map((v) => sayiOku(v) / 100));
+    if (n.some((r) => r.length !== 2 || r.some(Number.isNaN))) return bildir("Verim eğrisi değişmedi: her satıra yük ve verim yüzdesi yazın, örneğin 80 90.", true);
+    degistir(() => { m.verim_egrisi = n; }); yenile();
+  });
+  yenile();
+  return h("section", { class: "kart" }, h("h2", {}, "Türbin ve ünite işletmesi"),
+    h("div", { class: "alan genis" }, h("label", { for: "turbin-tipi" }, "Türbin tipi"), tip),
+    ...(!m ? [h("p", { class: "not" }, "Tip seçince verim eğrisi, boru kaybı ve ünite açma kapama kuralları hesaba katılır.")] : [
+      alan("unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }),
+      m.turbin_tipi === "pelton" && alan("jet_sayisi", { ad: "Jet sayısı", birim: "adet", alt: 1, ust: 6, tam: true, bos: true }),
+      alan("en_az_calisma_saat", { ad: "Açılınca en az çalışma", birim: "saat" }), alan("en_az_durus_saat", { ad: "Durunca en az bekleme", birim: "saat" }),
+      alan("start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL" }),
+      alan("en_az_debi_orani", { ad: "En az yük", birim: "%", carpan: 0.01, ust: 100, bos: true, ipucu: "Boş bırakılırsa türbin tipinin değeri kullanılır." }),
+      alan("bastaki_unite", { ad: "Dönem başında çalışan", birim: "ünite", ust: 12, tam: true, bos: true }),
+      egri && h("div", { class: "alan genis" }, h("label", { for: "verim-egrisi" }, "Yük % ve verim %, her satıra bir nokta"), egri), sonuc]));
+}
+function boruKarti(t) {
+  const m = t.makine;
+  const alan = (k, ek) => sayiAlani({ alt: 0, bos: true, ...ek, deger: m[k], yaz: (x) => { if (x === null) delete m[k]; else m[k] = x; } });
+  const captan = m.boru_capi_m != null, sec = h("select", { id: "boru-yolu" }, h("option", { value: "", selected: !captan }, "Kaybı kendim yazarım"), h("option", { value: "1", selected: captan }, "Çap ve boydan hesapla"));
+  sec.addEventListener("change", () => { degistir(() => { if (sec.value) { delete m.boru_kaybi_m; Object.assign(m, { boru_capi_m: +Math.sqrt(4 * t.turbin_maks_m3s / Math.PI / 4).toFixed(1) || 0.5, boru_boyu_m: 200 }); } else { delete m.boru_capi_m; delete m.boru_boyu_m; delete m.boru_puruzlulugu_mm; } }); ciz(); });
+  const sonra = (el) => { el.querySelector("input").addEventListener("change", () => setTimeout(ciz, 0)); return el; };
+  return h("section", { class: "kart" }, h("h2", {}, "Cebri boru"),
+    h("div", { class: "alan genis" }, h("label", { for: "boru-yolu" }, "Boru kaybı"), sec),
+    ...(captan ? [sonra(alan("boru_capi_m", { ad: "Boru çapı", birim: "m", alt: 0.1, bos: false })), sonra(alan("boru_boyu_m", { ad: "Boru boyu", birim: "m", alt: 1, bos: false })), sonra(alan("boru_puruzlulugu_mm", { ad: "Pürüzlülük", birim: "mm", alt: 0.001 })), h("p", { class: "not" }, "Pürüzlülük boşsa 0,1 mm alınır (kaynaklı çelik). Dirsek ve vana kayıpları dahil değildir.")]
+      : [sonra(alan("boru_kaybi_m", { ad: "Tam debide kayıp", birim: "m" })), h("p", { class: "not" }, "Boş bırakılırsa kayıp yok sayılır.")]),
+    h("p", { class: "not" }, "Kayıp yazılınca Santral kutusundaki düşü, boru kaybından önceki düşü olmalıdır. Kayıp debinin karesiyle artar."));
+}
 function santralEkrani() {
   const s = proje.santraller[secili], t = s.santral, r = s.rezervuar;
   const ozet = h("p", { class: "not" }), kap = h("div", { class: "kart" }, modelSemasi());
+  let tamGuc = null;
   const yenile = () => {
     kap.replaceChildren(modelSemasi());
     const kullan = r.maks_hm3 - r.min_hm3;
-    ozet.textContent = `En büyük güç ${sayi(guc(s, t.turbin_maks_m3s), 1)} MW. Dolu rezervuar tam yükte ${sayi(kullan * 1e6 / 3600 / t.turbin_maks_m3s, 1)} saat yeter (gelen su hariç).`;
+    ozet.textContent = `En büyük güç ${sayi(tamGuc ?? guc(s, t.turbin_maks_m3s), 1)} MW. Dolu rezervuar tam yükte ${sayi(kullan * 1e6 / 3600 / t.turbin_maks_m3s, 1)} saat yeter (gelen su hariç).`;
   };
-  const alan = (o, k, ek) => sayiAlani({ ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; yenile(); } });
+  const alan = (o, k, ek) => sayiAlani({ ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; if (t.makine && o === t) setTimeout(ciz, 0); else yenile(); } });
   yenile();
   const ad = h("input", { id: "santral-adi", value: s.ad, maxlength: 60 });
   ad.addEventListener("change", () => { degistir(() => { s.ad = ad.value.trim() || s.ad; }); ciz(); });
@@ -152,9 +219,10 @@ function santralEkrani() {
     h("div", { class: "izgara" },
       h("section", { class: "kart" }, h("h2", {}, "Santral"),
         h("div", { class: "alan genis" }, h("label", { for: "santral-adi" }, "Ad"), ad),
-        alan(t, "net_dusu_m", { ad: "Net düşü", birim: "m", alt: 0.01 }),
-        alan(t, "verim", { ad: "Toplam verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }),
+        alan(t, "net_dusu_m", { ad: t.makine ? "Düşü (boru kaybından önce)" : "Net düşü", birim: "m", alt: 0.01 }),
+        alan(t, "verim", { ad: t.makine ? "En yüksek toplam verim" : "Toplam verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }),
         alan(t, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), ozet),
+      makineKarti(t, (mw) => { tamGuc = mw; yenile(); }), t.makine && boruKarti(t),
       h("section", { class: "kart" }, h("h2", {}, "Rezervuar"),
         alan(r, "min_hm3", { ad: "En az hacim", birim: "hm³", alt: 0 }),
         alan(r, "maks_hm3", { ad: "En çok hacim", birim: "hm³", alt: 0 }),
@@ -329,6 +397,8 @@ function sonucEkrani() {
   if (r.duz.ihlal) cumleler.push(`Suyu bekletmeden türbinlemek bu modelde sınırlara uymuyor (${r.duz.ihlal}).`);
   else cumleler.push(`Suyu bekletmeden türbinlemeye göre ${sayi(o.gelir_tl - r.duz.gelir_tl)} TL fazla${r.duz.gelir_tl > 0 ? ` (%${sayi(100 * (o.gelir_tl / r.duz.gelir_tl - 1), 1)})` : ""}.`);
   if (cok) cumleler.push(r.ayri_gelir_tl === null ? "Santraller ayrı ayrı planlansaydı alttaki kendi sınırlarına uyamazdı." : `Santralleri ayrı ayrı planlamaya göre ${sayi(Math.max(0, o.gelir_tl - r.ayri_gelir_tl))} TL fazla.`);
+  if (r.ust_sinir_tl) cumleler.push(`Bu kurallarla en iyi plandan en çok %${sayi(100 * (r.ust_sinir_tl - o.gelir_tl) / Math.max(1, Math.abs(r.ust_sinir_tl)), 2)} uzakta.`);
+  const uniteli = r.santraller.some((s) => s.unite);
   const ad = h("input", { value: c.ad, "aria-label": "Çalışma adı", maxlength: 60, style: "font-size:21px;font-weight:600;border:1px solid transparent;background:none;padding:2px 4px;margin-left:-5px;border-radius:4px;width:340px" });
   ad.addEventListener("change", () => { c.ad = ad.value.trim() || c.ad; degisti(); agac(); });
   const secenek = h("select", { "aria-label": "Karşılaştırılacak çalışma", onchange: () => { kiyas = Number(secenek.value) || null; ciz(); } },
@@ -353,6 +423,7 @@ function sonucEkrani() {
     ...r.santraller.flatMap((s, i) => [
       { ad: cok ? `${s.ad}: güç` : "Güç", birim: "MW", seriler: cift(i, "guc") },
       { ad: cok ? `${s.ad}: rezervuar hacmi` : "Rezervuar hacmi", birim: "hm³", basamak: 3, sinirlar: [["en az", s.min_hacim], ["en çok", s.maks_hacim]], seriler: cift(i, "hacim") },
+      ...(s.unite ? [{ ad: cok ? `${s.ad}: çalışan ünite` : "Çalışan ünite", birim: "adet", basamak: 0, boy: 90, seriler: cift(i, "unite").filter((d) => d.veri) }] : []),
       ...(s.savak.some((x) => x > 1e-6) ? [{ ad: cok ? `${s.ad}: savak` : "Savak", birim: "m³/s", boy: 110, seriler: cift(i, "savak") }] : []),
     ]),
   ], { secili: saat, secim: (i) => { surgu.value = i; sec(i); } });
@@ -367,22 +438,25 @@ function sonucEkrani() {
       !guncelMi(c) && h("button", { onclick: () => { degistir(() => Object.assign(proje, JSON.parse(JSON.stringify(c.model)))); secili = 0; gorunum = "santral"; ciz(); } }, "Bu çalışmanın modeline dön"),
       h("button", { class: "sade", onclick: async () => { if (await soru("Çalışma silinsin mi?", `${c.ad} sonucu projeden çıkar. Bu işlem geri alınamaz, ama aynı model yeniden çalıştırılabilir.`, [["Vazgeç", false], ["Çalışmayı sil", true, true]])) { proje.calismalar = proje.calismalar.filter((x) => x !== c); calisma = proje.calismalar.at(-1)?.id ?? null; kiyas = null; gorunum = calisma ? "sonuc" : "santral"; ciz(); degisti(); } } }, "Sil"))),
     h("div", { class: "olculer" }, olcu("Gelir", sayi(o.gelir_tl), "TL"), olcu("Enerji", sayi(o.enerji_mwh, 1), "MWh"), olcu("Savaklanan su", sayi(o.savak_hm3, 3), "hm³"),
-      cok ? olcu("Sonda yoldaki su", sayi(o.yolda_son_hm3, 3), "hm³") : olcu("Son hacim", sayi(r.santraller[0].ozet.son_hacim_hm3, 3), "hm³")),
+      cok ? olcu("Sonda yoldaki su", sayi(o.yolda_son_hm3, 3), "hm³") : olcu("Son hacim", sayi(r.santraller[0].ozet.son_hacim_hm3, 3), "hm³"),
+      uniteli && olcu("Ünite açma", sayi(o.start_sayisi), "kez"), o.start_gideri_tl > 0 && olcu("Start gideri", sayi(o.start_gideri_tl), "TL")),
     h("p", {}, cumleler.join(" ")),
     h("div", { class: "kart" }, h("div", { class: "ust" }, zaman), anlik.el, surgu),
     h("div", { class: "kart" }, grafik.el),
     k && k.sonuc.zaman.length !== r.zaman.length && h("p", { class: "bilgi" }, `${k.ad} farklı uzunlukta olduğu için üst üste çizilemedi.`),
     h("section", { class: "kart" }, h("h2", {}, "Seçili saati elle kontrol edin"), kontrol),
     cok && santralTablosu(r),
-    h("p", { class: "not" }, "Fiyatın önceden bilindiği varsayılır, bu yüzden gelir bir üst sınırdır. Net düşü ve verim sabittir. Araştırma ve eğitim içindir."),
+    h("p", { class: "not" }, "Fiyatın önceden bilindiği varsayılır, bu yüzden gelir bir üst sınırdır. " + (uniteli ? "Gelir, start gideri düşülmüş gelirdir. Düşü, rezervuar seviyesiyle değişmez." : "Net düşü ve verim sabittir.") + " Araştırma ve eğitim içindir."),
   ];
 }
 function elleKontrol(c, s, j, i) {
   const m = c.model.santraller[j], dt = c.model.adim_saat, q = s.turbin[i], onceki = i ? s.hacim[i - 1] : s.ilk_hacim;
+  const dusu = s.dusu?.[i] ?? m.santral.net_dusu_m, verim = s.verim?.[i] ?? m.santral.verim;
+  const start = s.unite ? Math.max(0, s.unite[i] - (i ? s.unite[i - 1] : m.santral.makine.bastaki_unite ?? 0)) * (m.santral.makine.start_gideri_tl ?? 0) : 0;
   const giren = s.giris[i] + s.ustten[i], can = m.santral.can_suyu_yolu === "turbin" ? 0 : m.can_suyu_m3s[i];
   return h("div", { style: "margin-bottom:10px" }, h("b", {}, s.ad),
-    h("div", {}, `Güç: 9,81 × ${sayi(q, 2)} × ${sayiYaz(m.santral.net_dusu_m)} × ${sayiYaz(m.santral.verim)} / 1000 = ${sayi(s.guc[i], 2)} MW`),
-    h("div", {}, `Gelir: ${sayi(s.guc[i], 2)} MW × ${sayiYaz(dt)} saat × ${sayi(c.sonuc.fiyat[i], 2)} TL/MWh = ${sayi(s.gelir[i])} TL`),
+    h("div", {}, `Güç: 9,81 × ${sayi(q, 2)} × ${s.unite ? sayi(dusu, 2) : sayiYaz(dusu)} × ${s.unite ? sayi(verim, 4) : sayiYaz(verim)} / 1000 = ${sayi(s.guc[i], 2)} MW${s.unite ? `, ${s.unite[i]} ünite` : ""}`),
+    h("div", {}, `Gelir: ${sayi(s.guc[i], 2)} MW × ${sayiYaz(dt)} saat × ${sayi(c.sonuc.fiyat[i], 2)} TL/MWh${start ? ` − ${sayi(start)} TL start gideri` : ""} = ${sayi(s.gelir[i])} TL`),
     h("div", {}, `Hacim: ${sayi(onceki, 4)} + 0,0036 × ${sayiYaz(dt)} × (${sayi(giren, 2)} − ${sayi(q, 2)} − ${sayi(s.savak[i], 2)}${can ? ` − ${sayi(can, 2)}` : ""}) = ${sayi(s.hacim[i], 4)} hm³`));
 }
 const santralTablosu = (r) => h("section", { class: "kart" }, h("h2", {}, "Santrallere göre"), h("div", { class: "tablo" }, h("table", {},
@@ -398,7 +472,7 @@ function kiyasEkrani() {
   for (let i = 0; i < enCok; i++) {
     const al = (f) => (m) => { const s = m.santraller[i]; return s ? f(s) : "yok"; }, on = enCok > 1 ? `${i + 1}. santral: ` : "", ort = (d) => sayi(d.reduce((a, b) => a + b, 0) / d.length, 2);
     girdiler.push(girdi(on + "net düşü (m)", al((s) => sayiYaz(s.santral.net_dusu_m))), girdi(on + "verim (%)", al((s) => sayiYaz(s.santral.verim * 100))), girdi(on + "türbin debisi (m³/s)", al((s) => sayiYaz(s.santral.turbin_maks_m3s))),
-      girdi(on + "savak kapasitesi (m³/s)", al((s) => s.santral.savak_maks_m3s == null ? "sınırsız" : sayiYaz(s.santral.savak_maks_m3s))), girdi(on + "can suyu yolu", al((s) => s.santral.can_suyu_yolu === "turbin" ? "türbin" : "baypas")),
+      girdi(on + "türbin tipi", al((s) => turbinAdi(s.santral))), ...[["unite_sayisi", "ünite sayısı"], ["en_az_calisma_saat", "en az çalışma (saat)"], ["en_az_durus_saat", "en az duruş (saat)"], ["start_gideri_tl", "start gideri (TL)"], ["en_az_debi_orani", "en az yük"], ["boru_kaybi_m", "boru kaybı (m)"], ["boru_capi_m", "boru çapı (m)"], ["boru_boyu_m", "boru boyu (m)"]].map(([k, a]) => girdi(on + a, al((s) => sayiYaz(s.santral.makine?.[k]) || "-"))), girdi(on + "savak kapasitesi (m³/s)", al((s) => s.santral.savak_maks_m3s == null ? "sınırsız" : sayiYaz(s.santral.savak_maks_m3s))), girdi(on + "can suyu yolu", al((s) => s.santral.can_suyu_yolu === "turbin" ? "türbin" : "baypas")),
       girdi(on + "hacim, en az / en çok (hm³)", al((s) => `${sayiYaz(s.rezervuar.min_hm3)} / ${sayiYaz(s.rezervuar.maks_hm3)}`)), girdi(on + "hacim, başta / sonda en az (hm³)", al((s) => `${sayiYaz(s.rezervuar.baslangic_hm3)} / ${sayiYaz(s.rezervuar.son_min_hm3 ?? s.rezervuar.baslangic_hm3)}`)),
       girdi(on + "ortalama gelen su (m³/s)", al((s) => ort(s.giris_m3s))), girdi(on + "ortalama can suyu (m³/s)", al((s) => ort(s.can_suyu_m3s))), ...(i ? [girdi(on + "ulaşım süresi (saat)", al((s) => sayiYaz(s.ulasim_saat ?? 0)))] : []));
   }
@@ -528,7 +602,10 @@ async function ciz() {
   agac();
   const ekran = { santral: santralEkrani, veri: veriEkrani, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, kiyas: kiyasEkrani }[gorunum];
   const icerik = await ekran();
-  if (no === cizSirasi) { $("main").replaceChildren(...icerik.flat().filter(Boolean)); durumYaz(); }
+  if (no !== cizSirasi) return;
+  const odak = document.activeElement?.closest("main") && document.activeElement.id;  // sekme tuşuyla ilerlerken yer kaybolmasın
+  $("main").replaceChildren(...icerik.flat().filter(Boolean)); durumYaz();
+  if (odak) { const el = document.getElementById(odak); el?.focus({ preventScroll: true }); el?.select?.(); }
 }
 
 const isler = { yeni: () => projeSec(true), ac: () => projeSec(false), kaydet, geri: geriAl, rapor: raporCikar };

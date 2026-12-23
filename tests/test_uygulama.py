@@ -53,7 +53,26 @@ def test_yeni_proje_calisir():
     # Gelen 20, can suyu 2: günde 18 x 24 = 432 birim su. 3000 TL'lik 6 saatte 40 x 6 = 240,
     # kalan 192 birim 2000 TL'lik 8 saatte (en çok 320) kullanılır.
     gelir = 9.81 * 50 * 0.9 / 1000 * (240 * 3000 + 192 * 2000)
-    assert model.calistir(model.yeni_proje())["ozet"]["gelir_tl"] == pytest.approx(gelir, rel=1e-6)
+    proje = model.yeni_proje()
+    sonuc = model.calistir(proje)
+    # Ünite en az üç saat çalışır; verim eğrisi yüzünden gelir ideal türbinin altındadır
+    unite = [0, *sonuc["santraller"][0]["unite"]]
+    acilis = [t for t in range(1, 25) if unite[t] > unite[t - 1]]
+    assert acilis and all(min(unite[t : t + 3]) >= unite[t] for t in acilis if t < 23)
+    assert 0.9 * gelir < sonuc["ozet"]["gelir_tl"] < gelir
+    assert sonuc["ozet"]["gelir_tl"] <= sonuc["ust_sinir_tl"]
+    del proje["santraller"][0]["santral"]["makine"]
+    assert model.calistir(proje)["ozet"]["gelir_tl"] == pytest.approx(gelir, rel=1e-6)
+
+
+def test_makine_bilgisi():
+    makine = {"turbin_tipi": "kaplan", "unite_sayisi": 2, "boru_kaybi_m": 1}
+    b = model.makine_bilgisi(
+        {"net_dusu_m": 21, "verim": 0.9, "turbin_maks_m3s": 40, "makine": makine}
+    )
+    # Tam yükte Kaplan: 1 - 3,5 x (1/3)^6 = 0,995199
+    assert b["guc_mw"] == pytest.approx(9.81 * 40 * 20 * 0.9 * 0.995199 / 1000, rel=1e-5)
+    assert (b["yuk"][0], b["yuk"][-1]) == (0.15, 1)
 
 
 def test_kaskat_ekonomisi_toplam_enerjiyi_kullanir():

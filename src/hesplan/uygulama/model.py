@@ -12,6 +12,7 @@ from functools import lru_cache
 
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
 from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
+from hesplan.makine import TIPLER, dusu_ve_verim, santral_gucu_mw
 from hesplan.planlayici import CozumYok, planla_ayri_ayri, planla_kaskat
 from hesplan.proje import URETIM_ALANLARI, ProjeGirdisi, plandan_girdi, yil_kati
 from hesplan.senaryo import (
@@ -41,7 +42,12 @@ def yeni_proje() -> dict:
         "santraller": [
             {
                 "ad": "Santral 1",
-                "santral": {"net_dusu_m": 50, "verim": 0.9, "turbin_maks_m3s": 40},
+                "santral": {
+                    "net_dusu_m": 50,
+                    "verim": 0.9,
+                    "turbin_maks_m3s": 40,
+                    "makine": {"turbin_tipi": "francis", "unite_sayisi": 2},
+                },
                 "rezervuar": {"min_hm3": 1, "maks_hm3": 5, "baslangic_hm3": 3},
                 "giris_m3s": [20.0] * 24,
                 "can_suyu_m3s": [2.0] * 24,
@@ -58,7 +64,7 @@ def projeye_cevir(kaskat: Kaskat, ekonomi: dict | None = None) -> dict:
     for i, s in enumerate(kaskat.santraller):
         kayit = {
             "ad": s.ad,
-            "santral": asdict(s.santral),
+            "santral": {k: v for k, v in asdict(s.santral).items() if k != "makine" or v},
             "rezervuar": asdict(s.rezervuar),
             "giris_m3s": list(s.giris_m3s),
             "can_suyu_m3s": list(s.can_suyu_m3s),
@@ -163,6 +169,7 @@ def calistir(proje: dict) -> dict:
                 "hacim": _kisalt(r.hacim_hm3),
                 "guc": _kisalt(r.guc_mw),
                 "gelir": _kisalt(r.gelir_adim_tl),
+                **_unite_serileri(s.santral, r),
                 "ilk_hacim": s.rezervuar.baslangic_hm3,
                 "min_hacim": s.rezervuar.min_hm3,
                 "maks_hacim": s.rezervuar.maks_hm3,
@@ -170,6 +177,8 @@ def calistir(proje: dict) -> dict:
                     "gelir_tl": r.gelir_tl,
                     "enerji_mwh": r.enerji_mwh,
                     "savak_hm3": r.savak_hm3,
+                    "start_sayisi": r.start_sayisi,
+                    "start_gideri_tl": r.start_gideri_tl,
                     "son_hacim_hm3": r.son_hacim_hm3,
                 },
             }
@@ -182,10 +191,45 @@ def calistir(proje: dict) -> dict:
             "yolda_ilk_hm3": sum(plan.yolda_ilk_hm3),
             "yolda_son_hm3": sum(plan.yolda_son_hm3),
             "hacim_artigi_m3": plan.hacim_artigi_m3,
+            "start_sayisi": sum(r.start_sayisi for r in plan.santraller),
+            "start_gideri_tl": sum(r.start_gideri_tl for r in plan.santraller),
         },
+        # Uzun dönemde sınır ünite kurallarını saymadığı için gevşektir, gösterilmez.
+        "ust_sinir_tl": plan.ust_sinir_tl if len(plan.santraller[0].turbin_m3s) <= 240 else None,
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},
         "sure_s": time.perf_counter() - basla,
+    }
+
+
+def _unite_serileri(santral: Santral, sonuc) -> dict:
+    if sonuc.unite is None:
+        return {}
+    degerler = [
+        dusu_ve_verim(santral, q, u) if u else (santral.net_dusu_m, 0.0)
+        for q, u in zip(sonuc.turbin_m3s, sonuc.unite, strict=True)
+    ]
+    return {
+        "unite": list(sonuc.unite),
+        "dusu": _kisalt(d for d, _ in degerler),
+        "verim": _kisalt(v for _, v in degerler),
+    }
+
+
+def makine_bilgisi(veri: dict) -> dict:
+    """Makine bölümündeki çizim ve özet için, girilen değerlerin sonucu."""
+    santral = Santral(**veri)
+    makine = santral.makine
+    dusu_araligi = TIPLER[makine.turbin_tipi][2]
+    en_az = makine.en_az_debi_orani
+    oranlar = [en_az + (1 - en_az) * i / 40 for i in range(41)]
+    return {
+        "yuk": oranlar,
+        "verim": [santral.verim * makine.goreli_verim(x, santral.net_dusu_m) for x in oranlar],
+        "en_az_debi_orani": en_az,
+        "boru_kaybi_m": makine.boru_kaybi(santral.turbin_maks_m3s),
+        "guc_mw": santral_gucu_mw(santral, santral.turbin_maks_m3s, makine.unite_sayisi),
+        "dusu_araligi_m": dusu_araligi,
     }
 
 

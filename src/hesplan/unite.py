@@ -2,7 +2,8 @@
 
 Kurallar: docs/kararlar/0005-makine.md
 
-Güç eğrisi, seçilmiş noktaların arasında doğrusal alınır. Önce hangi ünitenin ne zaman çalışacağı
+Güç eğrisi, seçilmiş noktaların arasında doğrusal alınır. İç bükey olmayan eğri (düşük yükte verimin
+hızla düştüğü yerler) parçalara bölünür; yoksa model, eğrinin üstünde olmayan bir gücü var sayardı. Önce hangi ünitenin ne zaman çalışacağı
 bulunur, sonra bu karar sabitken debiler daha sık noktalarla yeniden hesaplanır.
 """
 
@@ -21,7 +22,8 @@ from hesplan.senaryo import Santral
 
 TEK_SEFERDE_ADIM = 240  # daha uzun dönem pencerelere bölünür
 PENCERE_ADIM, BINDIRME_ADIM = 120, 48
-KABA_NOKTA, SIK_NOKTA = 17, 33
+KABA_NOKTA, SIK_NOKTA = 17, 65
+PARCA_PAYI = 1e-3  # bir parçada modelin gerçek gücü aşabileceği en büyük pay
 GORELI_ARALIK = 1e-5  # en iyi çözümden kabul edilen göreli uzaklık; uzun dönemde 10 katı
 SURE_SINIRI_S = 20
 
@@ -51,22 +53,25 @@ def en_iyi_plan(kaskat: Kaskat) -> UnitePlani | None:
         cozum = _unite_sec(kaskat, durum, None)
         if cozum is None:
             return None
-        unite, ust_sinir = cozum.unite, cozum.ust_sinir_tl
+        secim, ust_sinir = cozum.secim, cozum.ust_sinir_tl
     else:
-        zarf = _Model(kaskat, "zarf", SIK_NOKTA if n <= 2000 else 17)
+        zarf = _Model(kaskat, "zarf", 33 if n <= 2000 else 17)
         x = zarf.sirayla_coz(zarf.gelir_maliyeti()[None])
         if x is None:
             return None
         ust_sinir = -float(zarf.gelir_maliyeti() @ x) * zarf.olcek + zarf.egri_payi_tl()
-        unite = _pencerelerle_sec(kaskat, [x[_kaydir(b.hacim, bas)] for b, bas in zarf.yerler])
-    son = _Model(kaskat, unite, SIK_NOKTA if n <= 2000 else 13)
+        secim = _pencerelerle_sec(kaskat, [x[_kaydir(b.hacim, bas)] for b, bas in zarf.yerler])
+    son = _Model(kaskat, secim, SIK_NOKTA if n <= TEK_SEFERDE_ADIM else 17)
     x = son.sirayla_coz(np.vstack([son.gelir_maliyeti(), *son.ikincil_maliyetler()]))
     if x is None:
         return None
     return UnitePlani(
         turbin_m3s=[x[_kaydir(b.turbin, bas)] for b, bas in son.yerler],
         savak_m3s=[x[_kaydir(b.savak, bas)] for b, bas in son.yerler],
-        unite=unite,
+        unite=[
+            None if k is None else _sayilar(s.santral)[k]
+            for s, k in zip(kaskat.santraller, secim, strict=True)
+        ],
         ust_sinir_tl=ust_sinir,
     )
 
@@ -80,6 +85,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
     dönem planının hacmine (`hedef_hacim`, başlangıca göre fark) ulaşması istenir."""
     n = kaskat.santraller[0].adim_sayisi
     unite = [np.zeros(n, int) if s.santral.makine else None for s in kaskat.santraller]
+    secim = [None if u is None else u.copy() for u in unite]
     birakilan = [np.zeros(n) for _ in kaskat.santraller]
     hacim = [s.rezervuar.baslangic_hm3 for s in kaskat.santraller]
     for bas in range(0, n, PENCERE_ADIM):
@@ -130,17 +136,22 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
         adet = cekirdek - bas
         for i, s in enumerate(kaskat.santraller):
             if unite[i] is not None:
-                unite[i][bas:cekirdek] = cozum.unite[i][:adet]
+                secim[i][bas:cekirdek] = cozum.secim[i][:adet]
+                unite[i][bas:cekirdek] = _sayilar(s.santral)[secim[i][bas:cekirdek]]
             baypas = s.santral.can_suyu_yolu == "baypas"
             can_suyu = np.array(s.can_suyu_m3s[bas:cekirdek]) if baypas else 0.0
             q = cozum.turbin_m3s[i][:adet] + cozum.savak_m3s[i][:adet]
             birakilan[i][bas:cekirdek] = np.maximum(0, q) + can_suyu
             hacim[i] = parcalar[i].rezervuar.baslangic_hm3 + float(cozum.hacim_farki[i][adet - 1])
-    return unite
+    return secim
 
 
 @dataclass(frozen=True)
-class _Secim(UnitePlani):
+class _Secim:
+    turbin_m3s: list[np.ndarray]
+    savak_m3s: list[np.ndarray]
+    secim: list[np.ndarray | None]  # her adımda eğri parçası; 0 ise bütün üniteler kapalı
+    ust_sinir_tl: float
     hacim_farki: list[np.ndarray]
 
 
@@ -150,27 +161,29 @@ def _unite_sec(kaskat: Kaskat, durum: list[_Durum], hedef: list[float] | None) -
     sinirlar = [LinearConstraint(model.A_eq, model.b_eq, model.b_eq)]
     if model.A_ub.shape[0]:
         sinirlar.append(LinearConstraint(model.A_ub, -np.inf, model.b_ub))
-    sonuc = milp(
-        model.gelir_maliyeti(),
-        integrality=model.tam_sayi,
-        bounds=Bounds(alt, ust),
-        constraints=sinirlar,
-        options={
-            "mip_rel_gap": GORELI_ARALIK * (1 if len(model.fiyat) <= 48 else 10)
-            if hedef is None
-            else 5e-4,
-            "time_limit": SURE_SINIRI_S if hedef is None else SURE_SINIRI_S / 2,
-        },
-    )
-    if sonuc.status == 2:
-        return None
-    if sonuc.x is None:
-        raise RuntimeError(f"Çözücü süresinde plan bulamadı: {sonuc.message}")
+    ayar = {
+        "mip_rel_gap": 5e-4 if hedef else GORELI_ARALIK * (1 if len(model.fiyat) <= 48 else 10),
+        "time_limit": SURE_SINIRI_S / 2 if hedef else SURE_SINIRI_S,
+    }
+    for on_cozum in (True, False):  # HiGHS ön çözümü bazı modellerde hata veriyor
+        sonuc = milp(
+            model.gelir_maliyeti(),
+            integrality=model.tam_sayi,
+            bounds=Bounds(alt, ust),
+            constraints=sinirlar,
+            options=ayar | {"presolve": on_cozum},
+        )
+        if sonuc.status == 2:
+            return None
+        if sonuc.x is not None:
+            break
+    else:
+        raise RuntimeError(f"Çözücü plan bulamadı: {sonuc.message}")
     x = sonuc.x
     return _Secim(
         turbin_m3s=[x[_kaydir(b.turbin, bas)] for b, bas in model.yerler],
         savak_m3s=[x[_kaydir(b.savak, bas)] for b, bas in model.yerler],
-        unite=model.unite_oku(x),
+        secim=model.secim_oku(x),
         ust_sinir_tl=-float(sonuc.mip_dual_bound) * model.olcek + model.egri_payi_tl(),
         hacim_farki=[x[_kaydir(b.hacim, bas)] for b, bas in model.yerler],
     )
@@ -180,7 +193,7 @@ class _Model(_KaskatModeli):
     """Su dengesi modeline güç eğrisini ve ünite kararını ekler.
 
     `kip`: "secim" ise ünite sayısı karar değişkenidir, "zarf" ise ünite sınırları yok sayılıp
-    gücün üst zarfı kullanılır, liste ise her adımın ünite sayısı verilmiştir.
+    gücün üst zarfı kullanılır, liste ise her adımın eğri parçası verilmiştir (0: kapalı).
     """
 
     def __init__(self, kaskat, kip, nokta_sayisi, durum=None, hedef=None):
@@ -208,7 +221,7 @@ class _Model(_KaskatModeli):
                 )
                 self._z.append(None)
                 continue
-            tablolar, pay = _egriler(santral, nokta_sayisi, kip == "zarf")
+            sayilar, tablolar, pay = _egriler(santral, nokta_sayisi, kip == "zarf")
             self._egri_payi_mw += pay
             # Gruplar: bir adımda, bir ünite sayısı için eğri noktalarının ağırlıkları
             if kip == "zarf":
@@ -242,7 +255,16 @@ class _Model(_KaskatModeli):
                 self._z.append(None)
                 continue
             self._unite_kararlari(
-                santral.makine, durum[i], grup, agirlik, esit, esit_sag, kucuk, kucuk_sag, n
+                santral.makine,
+                sayilar,
+                durum[i],
+                grup,
+                agirlik,
+                esit,
+                esit_sag,
+                kucuk,
+                kucuk_sag,
+                n,
             )
         if hedef is not None:
             self._hedef_ekle(hedef, kucuk, kucuk_sag)
@@ -272,27 +294,30 @@ class _Model(_KaskatModeli):
         return sp.vstack(parcalar, format="csr")
 
     def _unite_kararlari(
-        self, makine, durum, grup, agirlik, esit, esit_sag, kucuk, kucuk_sag, n
+        self, makine, parca_sayilari, durum, grup, agirlik, esit, esit_sag, kucuk, kucuk_sag, n
     ) -> None:
-        N = makine.unite_sayisi
-        z = self._ekle(n * N, 0, (0, 1), tam_sayi=1).reshape(n, N)
+        N, K = (
+            makine.unite_sayisi,
+            len(parca_sayilari),
+        )  # K: bütün ünite sayılarındaki eğri parçaları
+        z = self._ekle(n * K, 0, (0, 1), tam_sayi=1).reshape(n, K)
         ac = self._ekle(n, makine.start_gideri_tl / self.olcek, (0, N))
         dur = self._ekle(n, 0, (0, N))
         self._z.append(z)
-        t, bir, sayilar = np.arange(n), np.ones(n), np.tile(np.arange(1, N + 1), n)
-        satir_z = np.repeat(t, N)
+        t, bir, sayilar = np.arange(n), np.ones(n), np.tile(parca_sayilari, n)
+        satir_z = np.repeat(t, K)
         # Eğri ağırlıkları, seçilen ünite sayısında 1'e toplanır
         z_duz = z.ravel()
         esit.append(
             (
-                np.concatenate([grup, np.arange(n * N)]),
+                np.concatenate([grup, np.arange(n * K)]),
                 np.concatenate([agirlik, z_duz]),
-                np.concatenate([np.ones(len(grup)), -np.ones(n * N)]),
-                n * N,
+                np.concatenate([np.ones(len(grup)), -np.ones(n * K)]),
+                n * K,
             )
         )
-        esit_sag.append(np.zeros(n * N))
-        kucuk.append((satir_z, z_duz, np.ones(n * N), n))
+        esit_sag.append(np.zeros(n * K))
+        kucuk.append((satir_z, z_duz, np.ones(n * K), n))
         kucuk_sag.append(np.ones(n))
         # Ünite sayısındaki değişim = açılan - duran
         sonraki = satir_z < n - 1
@@ -354,7 +379,7 @@ class _Model(_KaskatModeli):
         """Eğri noktaları arasında gözden kaçabilecek en büyük gelir."""
         return self._egri_payi_mw * float(np.abs(self.fiyat).sum()) * self.adim_saat
 
-    def unite_oku(self, x) -> list[np.ndarray | None]:
+    def secim_oku(self, x) -> list[np.ndarray | None]:
         return [
             None if z is None else np.rint(x[z] @ np.arange(1, z.shape[1] + 1)).astype(int)
             for z in self._z
@@ -362,29 +387,51 @@ class _Model(_KaskatModeli):
 
 
 @lru_cache(maxsize=64)
-def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool):
-    """Her ünite sayısı için güç eğrisinin seçilmiş noktaları ve en büyük eksik (MW)."""
+def _parcalar(santral: Santral) -> list[tuple[int, np.ndarray, np.ndarray]]:
+    """(ünite sayısı, debi, güç): güç eğrileri, iç bükey sayılabilecek parçalara bölünmüş."""
     makine = santral.makine
     birim = santral.turbin_maks_m3s / makine.unite_sayisi
-    sik = []
+    parcalar = []
     for m in range(1, makine.unite_sayisi + 1):
         q = np.linspace(m * birim * makine.en_az_debi_orani, m * birim, 401)
-        sik.append((q, np.array([santral_gucu_mw(santral, float(x), m) for x in q])))
+        p = np.array([santral_gucu_mw(santral, float(x), m) for x in q])
+        bekleyen = [(0, len(q))]
+        while bekleyen:
+            a, b = bekleyen.pop()
+            kabuk = _dis_kabuk(q[a:b], p[a:b])
+            fazla = np.interp(q[a:b], q[a:b][kabuk], p[a:b][kabuk]) - p[a:b]
+            k = a + int(np.argmax(fazla))
+            if fazla[k - a] <= PARCA_PAYI * p.max():
+                parcalar.append((m, q[a:b], p[a:b]))
+            else:
+                bekleyen += [(k, b), (a, k + 1)]
+    return parcalar
+
+
+def _sayilar(santral: Santral) -> np.ndarray:
+    """Eğri parçası numarasının (0: kapalı) ünite sayısı."""
+    return np.array([0, *(m for m, _, _ in _parcalar(santral))])
+
+
+@lru_cache(maxsize=64)
+def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool):
+    """Parçaların ünite sayısı, seçilmiş (debi, güç) noktaları ve en büyük eksik (MW)."""
+    parcalar = _parcalar(santral)
     if zarf:
-        q = np.concatenate([[0.0], *(q for q, _ in sik)])
-        p = np.concatenate([[0.0], *(p for _, p in sik)])
+        q = np.concatenate([[0.0], *(q for _, q, _ in parcalar)])
+        p = np.concatenate([[0.0], *(p for _, _, p in parcalar)])
         sira = np.lexsort((p, q))
         q, p = q[sira], p[sira]
         secilen, pay = _nokta_sec(q, p, nokta_sayisi)
         alttan = _dis_kabuk(q, -p)  # eksi fiyatta güç küçük tutulmak istenir
         secilen = np.union1d(secilen, alttan)
-        return [(q[secilen], p[secilen])], pay
+        return np.zeros(1, int), [(q[secilen], p[secilen])], pay
     tablolar, en_buyuk = [], 0.0
-    for q, p in sik:
+    for _, q, p in parcalar:
         secilen, pay = _nokta_sec(q, p, nokta_sayisi)
         tablolar.append((q[secilen], p[secilen]))
         en_buyuk = max(en_buyuk, pay)
-    return tablolar, en_buyuk
+    return _sayilar(santral)[1:], tablolar, en_buyuk
 
 
 def _dis_kabuk(q, p) -> np.ndarray:

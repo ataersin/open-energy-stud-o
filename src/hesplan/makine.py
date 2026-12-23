@@ -178,13 +178,18 @@ def boru_kaybi_m(debi_m3s: float, cap_m: float, boy_m: float, puruzluluk_mm: flo
 
 def santral_gucu_mw(santral, debi_m3s: float, unite: int) -> float:
     """Santralin gücü (MW). Çalışan üniteler debiyi eşit paylaşır, boru ortaktır."""
+    if santral.makine and (unite <= 0 or debi_m3s <= 0):
+        return 0.0
+    dusu, verim = dusu_ve_verim(santral, debi_m3s, unite)
+    return guc_mw(debi_m3s, dusu, verim) if dusu > 0 and verim > 0 else 0.0
+
+
+def dusu_ve_verim(santral, debi_m3s: float, unite: int) -> tuple[float, float]:
+    """Boru kaybı düşülmüş düşü (m) ve o yükteki toplam verim. `unite` en az 1 olmalı."""
     makine = santral.makine
     if makine is None:
-        return guc_mw(debi_m3s, santral.net_dusu_m, santral.verim)
-    if unite <= 0 or debi_m3s <= 0:
-        return 0.0
+        return santral.net_dusu_m, santral.verim
     tam = santral.turbin_maks_m3s
     dusu = santral.net_dusu_m - makine.boru_kaybi(tam) * (debi_m3s / tam) ** 2
     oran = debi_m3s / unite / (tam / makine.unite_sayisi)
-    verim = santral.verim * makine.goreli_verim(oran, santral.net_dusu_m)
-    return guc_mw(debi_m3s, dusu, verim) if dusu > 0 and verim > 0 else 0.0
+    return dusu, santral.verim * makine.goreli_verim(oran, santral.net_dusu_m)

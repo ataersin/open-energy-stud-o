@@ -13,6 +13,7 @@ from pathlib import Path
 
 from hesplan.dogrusal_model import COZUCU_AYARLARI, ESITLIK_PAYLARI
 from hesplan.fizik import guc_mw
+from hesplan.makine import dusu_ve_verim
 from hesplan.senaryo import Senaryo
 from hesplan.simulator import Sonuc
 
@@ -39,6 +40,8 @@ def calisma_kaydi(senaryo: Senaryo, plan: Sonuc, duz: Sonuc, senaryo_yolu: Path)
             "savak_hm3": plan.savak_hm3,
             "son_hacim_hm3": plan.son_hacim_hm3,
             "hacim_artigi_m3": plan.hacim_artigi_m3,
+            "start_sayisi": plan.start_sayisi,
+            "start_gideri_tl": plan.start_gideri_tl,
         },
         "duz_isletme": {
             "gelir_tl": duz.gelir_tl,
@@ -66,6 +69,14 @@ def ortak_kayit(ad: str, girdiler: list[Path]) -> dict:
         "cozucu": {"yontem": "HiGHS", "amaclar_arasi_paylar": ESITLIK_PAYLARI, **COZUCU_AYARLARI},
     }
 
+
+VARSAYIM_SABIT = (
+    "Net düşü ve verim sabittir. Ünite açma kapama ve en küçük türbin debisi hesaba katılmaz."
+)
+VARSAYIM_MAKINE = (
+    "Verim eğrisi, boru kaybı, ünite açma kapama ve en az çalışma süresi hesaba katılır; "
+    "düşü rezervuar seviyesiyle değişmez. Gelir, start gideri düşülmüş gelirdir."
+)
 
 SUTUNLAR = (
     "zaman",
@@ -97,9 +108,10 @@ def plan_csv(senaryo: Senaryo, plan: Sonuc, yol: Path) -> None:
     """Türkçe Excel'de doğrudan açılsın diye noktalı virgül ve ondalık virgül kullanır."""
     with yol.open("w", encoding="utf-8-sig", newline="") as dosya:
         yazici = csv.writer(dosya, delimiter=";")
-        yazici.writerow(SUTUNLAR)
-        for zaman, *sayilar in _satirlar(senaryo, plan):
-            yazici.writerow([zaman, *(f"{x:.6f}".replace(".", ",") for x in sayilar)])
+        yazici.writerow([*SUTUNLAR, "calisan_unite"] if plan.unite else SUTUNLAR)
+        for i, (zaman, *sayilar) in enumerate(_satirlar(senaryo, plan)):
+            unite = [plan.unite[i]] if plan.unite else []
+            yazici.writerow([zaman, *(f"{x:.6f}".replace(".", ",") for x in sayilar), *unite])
 
 
 def sayi(x: float, basamak: int = 0) -> str:
@@ -134,6 +146,8 @@ def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
         ("Savaklanan su", sayi(plan.savak_hm3, 3), "hm³"),
         ("Son hacim", sayi(plan.son_hacim_hm3, 3), "hm³"),
     ]
+    if plan.unite:
+        kutular.append(("Ünite açma", sayi(plan.start_sayisi), "kez"))
     saatler = [z.strftime("%d.%m %H:%M") for z in senaryo.zamanlar]
     rez = senaryo.rezervuar
     grafikler = [
@@ -172,6 +186,7 @@ def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
             f"{svg(seri, basamakli=i < 2, cizgiler=cizgiler, saatler=saatler, ilk=rez.baslangic_hm3)}</figure>"
             for i, (ad, birim, seri, _, cizgiler) in enumerate(grafikler)
         ),
+        "VARSAYIM": VARSAYIM_MAKINE if plan.unite else VARSAYIM_SABIT,
         "KONTROL": _elle_kontrol(senaryo, plan, saatler),
         "SATIRLAR": satirlar,
         "VERI": json.dumps(veri, ensure_ascii=False).replace("<", "\\u003c"),
@@ -198,13 +213,16 @@ def _elle_kontrol(senaryo: Senaryo, plan: Sonuc, saatler: list[str]) -> str:
     q, savak, can = plan.turbin_m3s[t], plan.savak_m3s[t], senaryo.can_suyu_m3s[t]
     onceki = plan.hacim_hm3[t - 1] if t else senaryo.rezervuar.baslangic_hm3
     baypas = f" − {sayi(can, 2)}" if s.can_suyu_yolu == "baypas" else ""
-    katsayi = guc_mw(1, s.net_dusu_m, s.verim)
+    dusu, verim = dusu_ve_verim(s, q, plan.unite[t] if plan.unite else 1)
+    onceki_unite = plan.unite[t - 1] if plan.unite and t else getattr(s.makine, "bastaki_unite", 0)
+    start = max(0, plan.unite[t] - onceki_unite) * s.makine.start_gideri_tl if plan.unite else 0
+    start_yazisi = f" − {sayi(start)} TL start gideri" if start else ""
     return (
         f"<p>{saatler[t]} adımı, {sayi(dt, 2)} saat:</p><ul>"
-        f"<li>Güç: 1000 × 9,81 × {sayi(q, 2)} × {sayi(s.net_dusu_m, 2)} × {sayi(s.verim, 3)} / 10⁶ "
-        f"= {sayi(katsayi * q, 2)} MW"
+        f"<li>Güç: 1000 × 9,81 × {sayi(q, 2)} × {sayi(dusu, 2)} × {sayi(verim, 3)} / 10⁶ "
+        f"= {sayi(guc_mw(q, dusu, verim), 2)} MW"
         f"<li>Gelir: {sayi(plan.guc_mw[t], 2)} MW × {sayi(dt, 2)} saat × "
-        f"{sayi(senaryo.fiyat_tl_mwh[t], 2)} TL/MWh = {sayi(plan.gelir_adim_tl[t])} TL"
+        f"{sayi(senaryo.fiyat_tl_mwh[t], 2)} TL/MWh{start_yazisi} = {sayi(plan.gelir_adim_tl[t])} TL"
         f"<li>Hacim: {sayi(onceki, 4)} + 0,0036 × {sayi(dt, 2)} × ({sayi(senaryo.giris_m3s[t], 2)} "
         f"− {sayi(q, 2)} − {sayi(savak, 2)}{baypas}) = {sayi(plan.hacim_hm3[t], 4)} hm³</ul>"
     )

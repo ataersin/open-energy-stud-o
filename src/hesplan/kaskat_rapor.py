@@ -8,7 +8,16 @@ from pathlib import Path
 
 from hesplan.kaskat import Kaskat, KaskatSonucu, duz_isletme_kaskat
 from hesplan.planlayici import CozumYok, planla_ayri_ayri, planla_kaskat
-from hesplan.rapor import doldur, ortak_kayit, plan_csv, sayi, senaryo_dosyalari, svg
+from hesplan.rapor import (
+    VARSAYIM_MAKINE,
+    VARSAYIM_SABIT,
+    doldur,
+    ortak_kayit,
+    plan_csv,
+    sayi,
+    senaryo_dosyalari,
+    svg,
+)
 
 
 def kaskat_yaz(kaskat: Kaskat, yol: Path, klasor: Path) -> tuple[KaskatSonucu, Path]:
@@ -51,6 +60,8 @@ def _kayit(kaskat, plan, ayri, duz, yol: Path) -> dict:
                     "enerji_mwh": r.enerji_mwh,
                     "savak_hm3": r.savak_hm3,
                     "son_hacim_hm3": r.son_hacim_hm3,
+                    "start_sayisi": r.start_sayisi,
+                    "start_gideri_tl": r.start_gideri_tl,
                 }
                 for s, r in zip(kaskat.santraller, plan.santraller, strict=True)
             ],
@@ -89,6 +100,7 @@ def kaskat_html(kaskat: Kaskat, plan: KaskatSonucu, ayri: KaskatSonucu | None, d
             f"<div><span>{ad}</span><strong>{deger}</strong> {birim}</div>"
             for ad, deger, birim in kutular
         ),
+        "VARSAYIM": VARSAYIM_MAKINE if any(r.unite for r in plan.santraller) else VARSAYIM_SABIT,
         "KARSILASTIRMA": _karsilastirma(kaskat, plan, ayri, duz),
         "GRAFIKLER": "".join(
             f"<figure><figcaption>{escape(ad)} <span>{birim}</span></figcaption>"
