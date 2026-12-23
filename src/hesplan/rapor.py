@@ -11,8 +11,8 @@ from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
 
+from hesplan.dogrusal_model import COZUCU_AYARLARI, ESITLIK_PAYLARI
 from hesplan.fizik import guc_mw
-from hesplan.planlayici import COZUCU_AYARLARI, ESITLIK_PAYLARI
 from hesplan.senaryo import Senaryo
 from hesplan.simulator import Sonuc
 

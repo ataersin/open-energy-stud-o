@@ -2,18 +2,16 @@
 
 import csv
 import json
-import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from hesplan.denetim import SenaryoHatasi, _alanlar, _sayi
+from hesplan.makine import Makine
+
 HM3_CARPANI = 3600 / 1e6  # 1 m3/s debinin bir saatteki hm3 karşılığı
 SUTUNLAR = ("zaman", "giris_m3s", "can_suyu_m3s", "fiyat_tl_mwh")
 CAN_SUYU_YOLLARI = ("baypas", "turbin")
-
-
-class SenaryoHatasi(ValueError):
-    """Kullanıcının düzeltebileceği girdi hatası."""
 
 
 @dataclass(frozen=True)
@@ -23,6 +21,7 @@ class Santral:
     turbin_maks_m3s: float
     savak_maks_m3s: float | None = None
     can_suyu_yolu: str = "baypas"
+    makine: Makine | None = None  # yoksa türbin 0 ile en büyük debi arasında serbesttir
 
     def __post_init__(self):
         _sayi("net_dusu_m", self.net_dusu_m)
@@ -43,6 +42,14 @@ class Santral:
         if self.can_suyu_yolu not in CAN_SUYU_YOLLARI:
             raise SenaryoHatasi(
                 f"can_suyu_yolu 'baypas' veya 'turbin' olmalı: {self.can_suyu_yolu!r}"
+            )
+        if isinstance(self.makine, dict):
+            object.__setattr__(self, "makine", Makine.sozlukten(self.makine))
+        if self.makine and self.makine.boru_kaybi(self.turbin_maks_m3s) >= self.net_dusu_m / 3:
+            raise SenaryoHatasi(
+                "Boru kaybı tam debide düşünün üçte birinden az olmalı: "
+                f"{self.makine.boru_kaybi(self.turbin_maks_m3s):.1f} m kayıp, "
+                f"{self.net_dusu_m:g} m düşü. Boru çapını büyütün veya kaybı düzeltin"
             )
 
 
@@ -135,7 +142,7 @@ def senaryo_oku(yol: str | Path) -> Senaryo:
         santral,
         "santral",
         {"net_dusu_m", "verim", "turbin_maks_m3s"},
-        {"savak_maks_m3s", "can_suyu_yolu"},
+        {"savak_maks_m3s", "can_suyu_yolu", "makine"},
     )
     _alanlar(rezervuar, "rezervuar", {"min_hm3", "maks_hm3", "baslangic_hm3"}, {"son_min_hm3"})
     for ad in ("ad", "seri_dosyasi"):
@@ -220,20 +227,3 @@ def _zaman(metin, yer: str) -> datetime:
     if zaman.utcoffset() != timedelta(hours=3):
         raise SenaryoHatasi(f"{yer}: zaman +03:00 ile bitmeli: {metin}")
     return zaman
-
-
-def _sayi(ad: str, deger) -> None:
-    if isinstance(deger, bool) or not isinstance(deger, (int, float)) or not math.isfinite(deger):
-        raise SenaryoHatasi(f"{ad} bir sayı olmalı: {deger!r}")
-
-
-def _alanlar(veri, yer: str, zorunlu: set[str], istege_bagli: set[str] = frozenset()) -> None:
-    if not isinstance(veri, dict):
-        raise SenaryoHatasi(f"{yer} bölümü {{...}} biçiminde olmalı")
-    if eksik := zorunlu - veri.keys():
-        raise SenaryoHatasi(f"{yer} bölümünde eksik alan: {', '.join(sorted(eksik))}")
-    if fazla := veri.keys() - zorunlu - istege_bagli:
-        raise SenaryoHatasi(
-            f"{yer} bölümünde bilinmeyen alan: {', '.join(sorted(fazla))}. "
-            "Alan adındaki birimi de kontrol edin"
-        )
