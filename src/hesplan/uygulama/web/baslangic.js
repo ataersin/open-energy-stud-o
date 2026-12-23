@@ -6,12 +6,12 @@ import { aylikSeri } from "./harita.js";
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 export const YOLLAR = {
-  kur: { ad: "Yeni HES kur", adimlar: [["harita", "Yer seç"], ["hidroloji", "Su ne kadar?"], ["baraj", "Baraj ve göl"], ["taskin", "Taşkına dayanır mı?"], ["suyolu", "Su yolu ve boru"], ["turbin", "Türbin"], ["sebeke", "Şebeke bağlantısı"], ["fizibilite", "HES açılsın mı?"], ["tasarim", "En kârlı boyut"], ["finans", "Kredi ve YEKDEM"], ["izin", "İzinler"]] },
-  islet: { ad: "Santrali işlet", adimlar: [["genel", "Santral bilgileri"], ["hidroloji", "Gelen su"], ["ptf", "Fiyat (PTF)"], ["takvim", "Günlük, haftalık, aylık plan"], ["veri", "Saatlik model"]] },
+  kur: { ad: "Yeni HES kur", adimlar: [["harita", "Yer seç"], ["hidroloji", "Su ne kadar?"], ["baraj", "Baraj ve göl"], ["taskin", "Taşkına dayanır mı?"], ["suyolu", "Su yolu ve boru"], ["turbin", "Türbin"], ["suozellik", "Suyun özellikleri"], ["sebeke", "Şebeke bağlantısı"], ["fizibilite", "HES açılsın mı?"], ["tasarim", "En kârlı boyut"], ["finans", "Kredi ve YEKDEM"], ["izin", "İzinler"]] },
+  islet: { ad: "Santrali işlet", adimlar: [["genel", "Santral bilgileri"], ["hidroloji", "Gelen su"], ["ptf", "Fiyat (PTF)"], ["takvim", "Günlük, haftalık, aylık plan"], ["gunici", "Gün içi plan"], ["veri", "Saatlik model"]] },
 };
 // Sol menü: mühendislik sırasıyla gruplar
-export const GRUPLAR = [["Proje", ["genel", "harita"]], ["Veri", ["hidroloji", "ptf", "veri"]], ["Santral modeli", ["baraj", "suyolu", "turbin", "sebeke"]], ["Simülasyon", ["ayarlar", "taskin"]], ["İşletme", ["takvim"]], ["Yatırım", ["fizibilite", "tasarim", "finans", "ekonomi", "izin"]]];
-export const EKRANLAR = { ayarlar: "Hesap ayarları", genel: "Genel bakış", harita: "Harita", hidroloji: "Su ve hidroloji", baraj: "Baraj ve göl", taskin: "Taşkın denemesi", suyolu: "Su yolu ve boru", turbin: "Türbin ve jeneratör", sebeke: "Şebeke bağlantısı", ptf: "Fiyat tahmini (PTF)", fizibilite: "HES açılsın mı?", tasarim: "En kârlı boyut", izin: "İzin ve çevre", takvim: "Üretim planı", veri: "Saatlik su ve fiyat", finans: "Kredi ve YEKDEM", ekonomi: "Ayrıntılı ekonomi" };
+export const GRUPLAR = [["Proje", ["genel", "harita"]], ["Veri", ["hidroloji", "suozellik", "ptf", "veri"]], ["Santral modeli", ["baraj", "suyolu", "turbin", "sebeke"]], ["Simülasyon", ["ayarlar", "taskin"]], ["İşletme", ["takvim", "gunici"]], ["Yatırım", ["fizibilite", "tasarim", "finans", "ekonomi", "izin"]]];
+export const EKRANLAR = { ayarlar: "Hesap ayarları", genel: "Genel bakış", harita: "Harita", hidroloji: "Su ve hidroloji", baraj: "Baraj ve göl", taskin: "Taşkın denemesi", suyolu: "Su yolu ve boru", turbin: "Türbin ve jeneratör", sebeke: "Şebeke bağlantısı", ptf: "Fiyat tahmini (PTF)", fizibilite: "HES açılsın mı?", tasarim: "En kârlı boyut", izin: "İzin ve çevre", takvim: "Üretim planı", gunici: "Gün içi plan", suozellik: "Suyun özellikleri", veri: "Saatlik su ve fiyat", finans: "Kredi ve YEKDEM", ekonomi: "Ayrıntılı ekonomi" };
 export const yol = () => YOLLAR[u.proje().yol] ? u.proje().yol : "kur";
 
 function resim(tur) {

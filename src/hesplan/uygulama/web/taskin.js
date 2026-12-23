@@ -12,7 +12,7 @@ const haritaBaraji = () => u.proje().harita?.barajlar.find((x) => x.ad === santr
 const konum = () => { const t = tesis(), d = haritaBaraji(); return t.konum ?? (d ? { enlem: d.enlem, boylam: d.boylam } : null); };
 const alan = (o, k, ek) => u.sayiAlani({ ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; setTimeout(u.ciz, 0); } });
 
-function yagisAlani() {
+export function yagisAlani() {
   const t = tesis(), d = haritaBaraji();
   // Harita yoksa yılda 300 mm akış kabulüyle kaba alan
   return (t.havza ??= { alan_km2: r3(d?.alan_km2 ?? Math.max(0.1, ort(t.akis_m3s) * 31.536 / 0.3)), varsayim: !d, sediment_t_km2_yil: 170 });

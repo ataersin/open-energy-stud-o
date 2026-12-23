@@ -49,6 +49,8 @@ class Makine:
     boru_puruzlulugu_mm: float = 0.1
     yerel_kayip_k: float = 0  # ağız, dirsek ve vananın toplam kayıp katsayısı
     su_sicakligi_c: float = 15
+    asinma_kaybi_orani: float = 0  # kumun en iyi noktadaki verimden götürdüğü pay
+    su_agirligi_orani: float = 1  # suyun gerçek ağırlığının 1000 x 9,81 N/m3 değerine oranı
 
     @classmethod
     def sozlukten(cls, veri: dict) -> "Makine":
@@ -82,12 +84,22 @@ class Makine:
             "boru_kaybi_m",
             "yerel_kayip_k",
             "su_sicakligi_c",
+            "asinma_kaybi_orani",
+            "su_agirligi_orani",
         ):
             _sayi(ad, getattr(self, ad))
             if getattr(self, ad) < 0:
                 raise SenaryoHatasi(f"{ad} negatif olamaz: {getattr(self, ad)}")
         if self.en_az_debi_orani > 1:
             raise SenaryoHatasi(f"en_az_debi_orani en çok 1 olabilir: {self.en_az_debi_orani}")
+        if self.asinma_kaybi_orani > 0.3:
+            raise SenaryoHatasi(
+                f"asinma_kaybi_orani en çok 0.3 olabilir: {self.asinma_kaybi_orani}"
+            )
+        if not 0.9 <= self.su_agirligi_orani <= 1.1:
+            raise SenaryoHatasi(
+                f"su_agirligi_orani 0.9 ile 1.1 arasında olmalı: {self.su_agirligi_orani}"
+            )
         if self.su_sicakligi_c > 40:
             raise SenaryoHatasi(f"su_sicakligi_c en çok 40 olabilir: {self.su_sicakligi_c}")
         if (self.boru_capi_m is None) != (self.boru_boyu_m is None):
@@ -115,7 +127,10 @@ class Makine:
 
     def goreli_verim(self, oran: float, dusu_m: float) -> float:
         """Ünite debisinin tam debiye oranı için verimin en yüksek verime oranı."""
-        return _goreli_verim(self, min(1.0, oran), dusu_m)
+        oran = min(1.0, oran)
+        # Aşınmış kanat kısmi yükte daha çok kaybettirir: %25 yükte tam yüktekinin iki katı
+        asinma = self.asinma_kaybi_orani * (1 + (1 - oran) / 0.75)
+        return _goreli_verim(self, oran, dusu_m) * (1 - asinma)
 
     def adim_sayisi(self, saat: float, adim_saat: float) -> int:
         """En az sürenin adım karşılığı; adıma sığmazsa yukarı yuvarlanır."""
@@ -225,4 +240,5 @@ def dusu_ve_verim(
     tam = santral.turbin_maks_m3s
     dusu = brut - (makine.boru_kaybi(debi_m3s, tam) if debi_m3s > 0 else 0.0)
     oran = debi_m3s / unite / (tam / makine.unite_sayisi)
-    return dusu, santral.satis_verimi * makine.goreli_verim(oran, santral.net_dusu_m)
+    verim = santral.satis_verimi * makine.goreli_verim(oran, santral.net_dusu_m)
+    return dusu, min(1.0, verim * makine.su_agirligi_orani)

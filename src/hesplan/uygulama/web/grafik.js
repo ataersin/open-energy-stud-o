@@ -72,7 +72,7 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
       s("line", { x1: SOL, x2: EN - SAG, y1: y(v), y2: y(v), stroke: "#8a9aa0", "stroke-dasharray": "5 4" }),
       s("text", { x: EN - SAG - 2, y: y(v) + (v > (alt + ust) / 2 ? 13 : -4), "text-anchor": "end" }, ad));
     const n = son - bas, aralik = Math.max(1, Math.ceil(n / (EN < 600 ? 5 : 8)));
-    for (let i = bas; i < son; i += aralik) parca.push(s("text", { x: x(i), y: c.boy - 6 }, n > 24 * 40 ? zaman[i].slice(0, 5) : zaman[i]));
+    for (let i = bas; i < son; i += aralik) parca.push(s("text", { x: x(i) > EN - 75 ? EN - 2 : x(i), y: c.boy - 6, "text-anchor": x(i) > EN - 75 ? "end" : null }, n > 24 * 40 ? zaman[i].slice(0, 5) : zaman[i]));
     if (c.bant) {
       const sira = Array.from({ length: son - bas }, (_, k) => bas + k).filter((i) => !Number.isNaN(c.bant.ust[i])), kenar = (dizi, i) => [`${x(i).toFixed(1)},${y(dizi[i]).toFixed(1)}`, `${x(i + 1).toFixed(1)},${y(dizi[i]).toFixed(1)}`];
       if (sira.length) parca.push(s("polygon", { fill: RENK.mavi, opacity: 0.16, points: [...sira.flatMap((i) => kenar(c.bant.ust, i)), ...sira.toReversed().flatMap((i) => kenar(c.bant.alt, i).reverse())].join(" ") }));
