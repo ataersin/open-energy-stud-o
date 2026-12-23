@@ -10,11 +10,12 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from importlib.resources import files
 from itertools import pairwise
 
 from hesplan.denetim import SenaryoHatasi
+from hesplan.fizibilite import ay_serisi
 from hesplan.havza import AY_GUN, hat_kaybi
 from hesplan.risk import yil_katlari
 from hesplan.uygulama import depo
@@ -27,6 +28,8 @@ HAVA = "https://api.open-meteo.com/v1/forecast"
 HAT = "https://overpass-api.de/api/interpreter"
 AYLAR = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 YARICAP_KM = 6371.0
+MODELLER = ("ecmwf_ifs025", "gfs_seamless", "icon_seamless")
+EN_COK_ORAN = 8.0  # akarsu tahmininin normale oranında üst sınır
 
 
 def _getir(adres: str, kaynak: str, veri: bytes | None = None, sure: float = 40) -> bytes:
@@ -169,34 +172,105 @@ def debi_coz(veri: dict) -> dict:
 
 
 def hava_tahmini(enlem: float, boylam: float) -> dict:
-    """Son 7 gün ve gelecek 16 günün günlük yağışı (mm) ve ortalama sıcaklığı: Open-Meteo."""
-    sorgu = urllib.parse.urlencode(
-        {
-            "latitude": round(enlem, 3),
-            "longitude": round(boylam, 3),
-            "daily": "precipitation_sum,temperature_2m_mean,precipitation_probability_max",
-            "past_days": 7,
-            "forecast_days": 16,
-            "timezone": "Europe/Istanbul",
-        }
-    )
-    return hava_coz(json.loads(_getir(f"{HAVA}?{sorgu}", "Hava tahmini")))
+    """Son 7 gün ve gelecek 16 gün: günlük yağış (mm), sıcaklık. Open-Meteo üzerinden üç merkez.
+
+    Avrupa (ECMWF), ABD (GFS) ve Alman (ICON) modelleri birlikte istenir; ortalaması tahmin, en azı ve
+    en çoğu belirsizliktir. Çok modelli istek kabul edilmezse tek "en iyi" model alınır."""
+    sorgu = {
+        "latitude": round(enlem, 3),
+        "longitude": round(boylam, 3),
+        "daily": "precipitation_sum,temperature_2m_mean,precipitation_probability_max",
+        "past_days": 7,
+        "forecast_days": 16,
+        "timezone": "Europe/Istanbul",
+    }
+    for modeller in ({"models": ",".join(MODELLER)}, {}):
+        adres = f"{HAVA}?{urllib.parse.urlencode(sorgu | modeller)}"
+        try:
+            return hava_coz(json.loads(_getir(adres, "Hava tahmini")))
+        except SenaryoHatasi as hata:
+            if (
+                not modeller
+                or "sınırı" in str(hata)
+                or "ulaşılamadı" in str(hata)
+                and "(400)" not in str(hata)
+            ):
+                raise
+    raise AssertionError
 
 
 def hava_coz(veri: dict) -> dict:
+    """Tek modelli yanıtta anahtar "precipitation_sum", çok modellide sonuna model adı eklenir."""
     try:
         g = veri["daily"]
-        sonuc = {
+        n = len(g["time"])
+
+        def diziler(ad):
+            d = [v for a, v in g.items() if a.startswith(ad)]
+            if any(len(v) != n for v in d):
+                raise ValueError
+            # günlerin değerleri; modelin ulaşamadığı günler atlanır
+            return [[v[i] for v in d if v[i] is not None] for i in range(n)], len(d)
+
+        yagis, adet = diziler("precipitation_sum")
+        sicaklik, sicaklik_adet = diziler("temperature_2m_mean")
+        olasilik, _ = diziler("precipitation_probability_max")
+        if not adet or not sicaklik_adet:
+            raise ValueError
+        return {
             "tarih": list(g["time"]),
-            "yagis_mm": list(g["precipitation_sum"]),
-            "sicaklik": list(g["temperature_2m_mean"]),
-            "olasilik": list(g.get("precipitation_probability_max") or [None] * len(g["time"])),
+            "yagis_mm": [round(sum(x) / len(x), 2) if x else None for x in yagis],
+            "yagis_az_mm": [min(x) if len(x) > 1 else None for x in yagis],
+            "yagis_cok_mm": [max(x) if len(x) > 1 else None for x in yagis],
+            "sicaklik": [round(sum(x) / len(x), 1) if x else None for x in sicaklik],
+            "olasilik": [max(x) if x else None for x in olasilik],
+            "model_sayisi": adet,
             "kot_m": float(veri.get("elevation", 0)),
         }
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, AttributeError):
         raise SenaryoHatasi("Hava tahmini beklenen biçimde gelmedi") from None
-    if len({len(v) for v in sonuc.values() if isinstance(v, list)}) != 1:
-        raise SenaryoHatasi("Hava tahmini beklenen biçimde gelmedi")
+
+
+def nehir_tahmini(enlem: float, boylam: float) -> dict:
+    """GloFAS'ın 30 günlük akarsu tahmini, aynı hücrenin 10 yıllık mevsim normaline oran olarak.
+
+    Hücre 5 km olduğu için debinin kendisi değil, normale oranı kullanılır."""
+    sorgu = urllib.parse.urlencode(
+        {
+            "latitude": round(enlem, 4),
+            "longitude": round(boylam, 4),
+            "daily": "river_discharge_median,river_discharge_p25,river_discharge_p75",
+            "past_days": 7,
+            "forecast_days": 30,
+        }
+    )
+    normal = model_debisi(enlem, boylam)["debi_m3s"]
+    return nehir_coz(json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS akış")), normal)
+
+
+def nehir_coz(veri: dict, normal_m3s: list[float]) -> dict:
+    yil = ay_serisi(normal_m3s)
+    sonuc = {"tarih": [], "oran": [], "oran_az": [], "oran_cok": []}
+    try:
+        g = veri["daily"]
+        for gun, *q in zip(
+            g["time"],
+            g["river_discharge_median"],
+            g["river_discharge_p25"],
+            g["river_discharge_p75"],
+            strict=True,
+        ):
+            n = float(yil[min(364, date.fromisoformat(gun).timetuple().tm_yday - 1)])
+            if None in q or n < 0.02:
+                continue
+            o, az, cok = (min(EN_COK_ORAN, x / n) for x in q)
+            sonuc["tarih"].append(gun)
+            for ad, x in (("oran", o), ("oran_az", min(az, o)), ("oran_cok", max(cok, o))):
+                sonuc[ad].append(round(x, 4))
+    except (KeyError, TypeError, ValueError):
+        raise SenaryoHatasi("GloFAS beklenen biçimde yanıt vermedi") from None
+    if not sonuc["tarih"]:
+        raise SenaryoHatasi("GloFAS'ta bu yer için akarsu tahmini yok")
     return sonuc
 
 

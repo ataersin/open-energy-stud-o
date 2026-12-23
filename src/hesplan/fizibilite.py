@@ -151,14 +151,17 @@ def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0) -> dict:
     ust_hacim = np.full(n, rez["maks_hm3"])
 
     def coz(fiyat, hacim_degeri, tavan):
-        r = linprog(
-            -np.r_[fiyat, np.zeros(n), hacim_degeri],
-            A_eq=esitlik,
-            b_eq=gelen,
-            bounds=np.c_[alt, np.r_[tavan, np.full(n, np.inf), ust_hacim]],
-            method="highs-ds",
-        )
-        if r.status != 0:
+        for yontem in ("highs-ds", "highs-ipm"):  # çok büyük gölde ilki sayısal zorluğa takılabilir
+            r = linprog(
+                -np.r_[fiyat, np.zeros(n), hacim_degeri],
+                A_eq=esitlik,
+                b_eq=gelen,
+                bounds=np.c_[alt, np.r_[tavan, np.full(n, np.inf), ust_hacim]],
+                method=yontem,
+            )
+            if r.status == 0:
+                break
+        else:
             raise SenaryoHatasi("Yıllık plan çözülemedi. Hacim ve akış değerlerini denetleyin")
         return r.x, -r.eqlin.marginals
 

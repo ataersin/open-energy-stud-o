@@ -6,10 +6,11 @@ import re
 import secrets
 import threading
 import time
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
-from hesplan import fiyat, fizibilite, havza, isletme, risk, taskin
+from hesplan import finansman, fiyat, fizibilite, havza, isletme, risk, taskin
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
@@ -33,6 +34,7 @@ DOSYALAR = {
     "/baslangic.js": "text/javascript",
     "/neden.js": "text/javascript",
     "/suyolu.js": "text/javascript",
+    "/finans.js": "text/javascript",
     "/ptf.js": "text/javascript",
     "/ayarlar.js": "text/javascript",
     "/taskin.js": "text/javascript",
@@ -115,6 +117,8 @@ ISLEMLER = {
         "ptf_tavan": fiyat.AZAMI_FIYAT_TL_MWH,
         "boru_malzemeleri": list(MALZEMELER.values()),
         "birim": fizibilite.BIRIM,
+        "finans": asdict(finansman.Kosullar()),
+        "yekdem": finansman.YEKDEM,
         "turbinler": [[ad, *aralik] for ad, _, aralik in TIPLER.values() if aralik],
     },
     "projeler": lambda i: depo.listele(),
@@ -139,8 +143,10 @@ ISLEMLER = {
     "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
+    "nehir": lambda i: cevrim_ici.nehir_tahmini(i["enlem"], i["boylam"]),
     "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
     "fizibilite": fizibilite.fizibilite,
+    "finansman": finansman.santral_finansmani,
     "boru_egrisi": fizibilite.boru_egrisi,
     "su_yolu": fizibilite.su_yolu_incele,
     "tasarim": fizibilite.tasarim,

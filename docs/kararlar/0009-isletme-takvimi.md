@@ -4,10 +4,15 @@
 
 - Mevsim normali: aylık akıştan günlük değer. %40'ı yeraltından gelir ve yağıştan etkilenmez.
 - %60'ı, yağışın mevsim normaline oranıyla çarpılır. Oran 3 günlük doğrusal depodan geçer, en çok 10 alınır.
-- Sıcaklık 0 °C altındaysa yağış kar sayılır, akışa geçmez. Karın sonradan erimesi eklenmez.
+- Sıcaklık 0 °C altındaysa yağış kar sayılır, akışa geçmez. Hava ısınınca derece başına günde 3 mm erir.
 - Bugün ölçülen akış yazılırsa tahmin ondan başlar, fark 10 günlük üstel hızla kapanır.
 - Bu katsayılar ölçüme göre ayarlanmadı. Yağışın yönünü ve kabaca büyüklüğünü gösterir.
-- Hava: Open-Meteo, son 7 gün ve gelecek 16 gün. Sonrası mevsim normalidir. Tablo elle de yazılabilir.
+- Hava: Open-Meteo, son 7 gün ve gelecek 16 gün. ECMWF, GFS ve ICON modelleri birlikte istenir; ortalaması beklenen,
+  en azı ve en çoğu belirsizliktir. Tablo elle de yazılabilir.
+- Akarsu: GloFAS'ın 30 günlük tahmini (orta, %25 ve %75). Hücre 5 km olduğu için debi değil, aynı hücrenin 10 yıllık
+  mevsim normaline oranı kullanılır; oran en çok 8 alınır.
+- İkisi de olan günde beklenen akış iki tahminin ortalamasıdır, aralık en düşük ve en yüksek tahmindir. Tahmin olmayan gün normaldir.
+- Az ve çok suyun geliri, ünite kuralı olmayan hızlı planın oranıyla asıl plandan türetilir; yaklaşıktır.
 
 ## Plan
 
