@@ -6,6 +6,7 @@ gönderilmez; yalnız seçilen yerin koordinatı gider.
 
 import json
 import math
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,6 +20,7 @@ from hesplan.uygulama import depo
 KARO = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{}/{}/{}.png"
 IKLIM = "https://power.larc.nasa.gov/api/temporal/climatology/point"
 DEBI = "https://flood-api.open-meteo.com/v1/flood"
+HAVA = "https://api.open-meteo.com/v1/forecast"
 HAT = "https://overpass-api.de/api/interpreter"
 AYLAR = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 YARICAP_KM = 6371.0
@@ -95,20 +97,107 @@ def model_debisi(enlem: float, boylam: float) -> dict:
 
 
 def debi_coz(veri: dict) -> dict:
-    aylar = [[] for _ in range(12)]
+    aylar, hepsi = [[] for _ in range(12)], []
     try:
         for gun, q in zip(veri["daily"]["time"], veri["daily"]["river_discharge"], strict=True):
             if q is not None:
                 aylar[int(gun[5:7]) - 1].append(q)
+                hepsi.append(q)
     except (KeyError, TypeError, ValueError):
         raise SenaryoHatasi("GloFAS beklenen biçimde yanıt vermedi") from None
     if not all(aylar):
         raise SenaryoHatasi("GloFAS'ta bu yer için akarsu debisi yok")
     debi = [sum(a) / len(a) for a in aylar]
+    hepsi.sort(reverse=True)
     return {
         "debi_m3s": debi,
         "ortalama_m3s": sum(d * g for d, g in zip(debi, AY_GUN, strict=True)) / sum(AY_GUN),
+        # Debi süreklilik eğrisi: günlük debilerin büyükten küçüğe %0, %1, ... %100 noktaları
+        "sureklilik_m3s": [hepsi[round(i / 100 * (len(hepsi) - 1))] for i in range(101)],
     }
+
+
+def hava_tahmini(enlem: float, boylam: float) -> dict:
+    """Son 7 gün ve gelecek 16 günün günlük yağışı (mm) ve ortalama sıcaklığı: Open-Meteo."""
+    sorgu = urllib.parse.urlencode(
+        {
+            "latitude": round(enlem, 3),
+            "longitude": round(boylam, 3),
+            "daily": "precipitation_sum,temperature_2m_mean,precipitation_probability_max",
+            "past_days": 7,
+            "forecast_days": 16,
+            "timezone": "Europe/Istanbul",
+        }
+    )
+    return hava_coz(json.loads(_getir(f"{HAVA}?{sorgu}", "Hava tahmini")))
+
+
+def hava_coz(veri: dict) -> dict:
+    try:
+        g = veri["daily"]
+        sonuc = {
+            "tarih": list(g["time"]),
+            "yagis_mm": list(g["precipitation_sum"]),
+            "sicaklik": list(g["temperature_2m_mean"]),
+            "olasilik": list(g.get("precipitation_probability_max") or [None] * len(g["time"])),
+            "kot_m": float(veri.get("elevation", 0)),
+        }
+    except (KeyError, TypeError, ValueError):
+        raise SenaryoHatasi("Hava tahmini beklenen biçimde gelmedi") from None
+    if len({len(v) for v in sonuc.values() if isinstance(v, list)}) != 1:
+        raise SenaryoHatasi("Hava tahmini beklenen biçimde gelmedi")
+    return sonuc
+
+
+def barajlar(yenile: bool = False, yalniz_kayitli: bool = False) -> dict | None:
+    """Türkiye'deki adı bilinen barajlar ve HES'ler: OpenStreetMap. Bir kez iner, saklanır."""
+    dosya = depo.ana_klasor() / "harita-onbellek" / "barajlar.json"
+    if dosya.exists() and not yenile:
+        return json.loads(dosya.read_text(encoding="utf-8"))
+    if yalniz_kayitli:
+        return None
+    sorgu = (
+        '[out:json][timeout:120];area["ISO3166-1"="TR"][admin_level=2]->.t;('
+        'nwr["waterway"="dam"]["name"](area.t);'
+        'nwr["power"="plant"]["plant:source"="hydro"](area.t);'
+        ");out tags center;"
+    )
+    govde = urllib.parse.urlencode({"data": sorgu}).encode()
+    sonuc = barajlar_coz(json.loads(_getir(HAT, "OpenStreetMap baraj", govde, 150)))
+    dosya.parent.mkdir(parents=True, exist_ok=True)
+    dosya.write_text(json.dumps(sonuc, ensure_ascii=False), encoding="utf-8")
+    return sonuc
+
+
+def barajlar_coz(veri: dict) -> dict:
+    """[ad, enlem, boylam, tür, MW, yükseklik m]; tür: "baraj" veya "hes"."""
+    liste = []
+    for x in veri.get("elements", []):
+        t, m = x.get("tags", {}), x.get("center", x)
+        if "lat" not in m:
+            continue
+        hes = t.get("power") == "plant"
+        guc, yuk = t.get("plant:output:electricity", ""), t.get("height", "")
+        liste.append(
+            [
+                t.get("name") or "Adsız HES",
+                round(m["lat"], 5),
+                round(m["lon"], 5),
+                "hes" if hes else "baraj",
+                _olcu(guc, {"GW": 1000, "MW": 1, "KW": 0.001}) if hes else None,
+                _olcu(yuk, {"M": 1, "": 1}),
+            ]
+        )
+    if not liste:
+        raise SenaryoHatasi("OpenStreetMap'ten baraj listesi boş geldi")
+    return {"barajlar": sorted(liste), "tarih": datetime.now(UTC).date().isoformat()}
+
+
+def _olcu(metin: str, birimler: dict[str, float]) -> float | None:
+    e = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*([A-Za-z]*)\s*", metin)
+    if not e or e[2].upper() not in birimler:
+        return None
+    return round(float(e[1].replace(",", ".")) * birimler[e[2].upper()], 3)
 
 
 def yakin_hat(enlem: float, boylam: float, guc_mw: float) -> dict:

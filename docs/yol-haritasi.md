@@ -10,7 +10,8 @@ HES simülasyonu ile ekonomik analizi birlikte yapan bir uygulama.
 | 3. Kaskat | İki santral, suyun ulaşım süresi, yoldaki su | RTC-Tools ile gelir farkı %0,1'in altında veya nedeni açıklanmış |
 | 4. Uygulama | Model kurma ekranı, çalıştırma, etkileşimli grafikler, senaryo karşılaştırma | Kod bilmeyen biri kendi senaryosunu kurup sonucu okur |
 | 5. Gerçekçi işletme ve harita | Türbin tipleri, ünite aç kapa, boru kaybı; PTF tahmini; haritada baraj kurma, akış tahmini, iletim kaybı, 3B | Haritadan kurulan model elle düzeltmeden planlanır; hata payları ekranda yazar |
-| 6. Gerçek fiyat ve RES | EPİAŞ fiyatını kullanıcının kendi hesabıyla alma, PyWake ile rüzgâr | Üst sınır ile gerçekçi plan yan yana |
+| 6. Fizibilite ve işletme takvimi | Mühendislik menüsü, sihirbaz, ön fizibilite, tasarım taraması, hava tahminiyle takvim | Kod bilmeyen biri yeni bir yer için gelir, maliyet ve kararı okur |
+| 7. Gerçek fiyat ve RES | EPİAŞ fiyatını kullanıcının kendi hesabıyla alma, PyWake ile rüzgâr | Üst sınır ile gerçekçi plan yan yana |
 
 ## Kurallar
 

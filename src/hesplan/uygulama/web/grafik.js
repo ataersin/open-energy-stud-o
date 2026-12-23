@@ -160,7 +160,7 @@ export function sema(adlar, durum, { secili = -1, sec = null } = {}) {
 }
 
 export function birikim(seri) {
-  const EN = 640, boy = 220, alt0 = Math.min(0, ...seri), ust0 = Math.max(0, ...seri), pay = (ust0 - alt0 || 1) * 0.05, alt = alt0 - pay, ust = ust0 + pay;
+  const EN = 480, boy = 210, alt0 = Math.min(0, ...seri), ust0 = Math.max(0, ...seri), pay = (ust0 - alt0 || 1) * 0.05, alt = alt0 - pay, ust = ust0 + pay;
   const x = (i) => SOL + i * (EN - SOL - SAG) / Math.max(1, seri.length - 1), y = (v) => UST + (ust - v) / (ust - alt) * (boy - UST - ALT);
   const isaretler = guzelAralik(alt, ust, 4), b = basamakSec(isaretler);
   const yaz = s("text", { x: EN - SAG, y: 20, "text-anchor": "end" }), cizgi = s("line", { class: "imlec", y1: UST, y2: boy - ALT, style: "display:none" });
@@ -180,7 +180,7 @@ export function birikim(seri) {
 export function tornado(satirlar, temel) {
   const EN = 640, degerler = [temel, ...satirlar.flatMap(([, a, b]) => [a, b])], alt = Math.min(...degerler), ust = Math.max(...degerler);
   const sol = 150, sag = 80, x = (v) => sol + (v - alt) / (ust - alt || 1) * (EN - sol - sag), boy = 26 + 36 * satirlar.length;
-  return s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": "Duyarlılık" },
+  return s("svg", { class: "tornado", viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": "Duyarlılık" },
     satirlar.flatMap(([ad, dusuk, yuksek], i) => {
       const y = 26 + i * 36;
       return [s("text", { x: 0, y: y + 14, style: "font-size:13px;fill:#10262e" }, ad), ...[[dusuk, "#c2510c"], [yuksek, "#1a78a0"]].flatMap(([v, renk]) => [
@@ -189,4 +189,101 @@ export function tornado(satirlar, temel) {
     }),
     s("line", { class: "imlec", x1: x(temel), x2: x(temel), y1: 18, y2: boy }),
     s("text", { x: x(temel), y: 12, "text-anchor": "middle" }, `bugünkü değerlerle ${sayi(temel / 1e6)}`));
+}
+
+// ---- Genel grafikler ----
+export const RENK = { mavi: "#1a78a0", turuncu: "#c2510c", koyu: "#10262e", soluk: "#8a9aa0" };
+const AY_KISA = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+export const aylar = AY_KISA;
+
+function eksenler(EN, boy, alt, ust, sol = SOL) {
+  const y = (v) => 16 + (ust - v) / (ust - alt) * (boy - 16 - ALT - 6), isaret = guzelAralik(alt, ust, 4), b = basamakSec(isaret);
+  return { y, parca: isaret.flatMap((v) => [
+    s("line", { class: "cizgi", x1: sol, x2: EN - SAG, y1: y(v), y2: y(v), ...(Math.abs(v) < 1e-9 && alt < 0 ? { style: "stroke:#4d626a" } : {}) }),
+    s("text", { x: sol - 7, y: y(v) + 4, "text-anchor": "end" }, sayi(v, b))]) };
+}
+function kutula(baslik, birim, svg, seriler = [], not = null) {
+  const deger = h("span", { class: "deger" });
+  const el = h("div", { class: "grafik" }, h("div", { class: "baslik" }, h("b", {}, baslik), h("span", { class: "not", style: "margin:0" }, birim),
+    seriler.length > 1 && seriler.map((d) => h("span", {}, h("i", { style: `background:${d.renk}` }), d.ad)), deger), svg, not && h("p", { class: "not" }, not));
+  return { el, deger };
+}
+
+// Çubuklar: etiketler ve bir veya iki seri. seriler: [{ad, renk, veri}]
+export function cubuk({ baslik, birim, etiketler = AY_KISA, seriler, basamak = 0, boy = 210, cizgi = null, not = null }) {
+  const EN = 480, hepsi = seriler.flatMap((d) => d.veri).concat(cizgi ? [cizgi[1]] : []), ust = Math.max(1e-9, ...hepsi) * 1.05, alt = Math.min(0, ...hepsi) * 1.05;
+  const { y, parca } = eksenler(EN, boy, alt, ust), n = etiketler.length, en = (EN - SOL - SAG) / n, ic = Math.min(46, en * 0.72), tek = (ic - 2 * (seriler.length - 1)) / seriler.length;
+  const golge = s("rect", { y: 16, height: boy - 46, width: en, fill: "#1a78a014", style: "display:none" });
+  const svg = s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": baslik }, parca, golge,
+    etiketler.map((e, i) => (n <= 16 || i % Math.ceil(n / 12) === 0) && s("text", { x: SOL + (i + 0.5) * en, y: boy - 8, "text-anchor": "middle" }, e)),
+    seriler.flatMap((d, k) => d.veri.map((v, i) => {
+      const x = SOL + i * en + (en - ic) / 2 + k * (tek + 2), a = y(Math.max(0, v)), c = y(Math.min(0, v)), r = Math.min(3, (c - a) / 2, tek / 2);
+      return s("path", { fill: d.renklerim?.[i] ?? d.renk, d: v >= 0 ? `M${x} ${c}V${a + r}Q${x} ${a} ${x + r} ${a}H${x + tek - r}Q${x + tek} ${a} ${x + tek} ${a + r}V${c}Z` : `M${x} ${a}V${c}H${x + tek}V${a}Z` });
+    })),
+    cizgi && [s("line", { x1: SOL, x2: EN - SAG, y1: y(cizgi[1]), y2: y(cizgi[1]), stroke: RENK.koyu, "stroke-dasharray": "5 4" }), s("text", { x: EN - SAG, y: y(cizgi[1]) - 5, "text-anchor": "end", class: "kalin" }, cizgi[0])]);
+  const k = kutula(baslik, birim, svg, seriler, not);
+  svg.addEventListener("pointermove", (o) => {
+    const r = svg.getBoundingClientRect(), i = Math.min(n - 1, Math.max(0, Math.floor(((o.clientX - r.left) / r.width * EN - SOL) / en)));
+    golge.setAttribute("x", SOL + i * en); golge.style.display = "";
+    k.deger.textContent = `${etiketler[i]}: ` + seriler.map((d) => (seriler.length > 1 ? d.ad + " " : "") + sayi(d.veri[i], basamak)).join("  ·  ") + ` ${birim}`;
+  });
+  svg.addEventListener("pointerleave", () => { golge.style.display = "none"; k.deger.textContent = ""; });
+  return k.el;
+}
+
+// x ekseni sayı olan çizgiler. seriler: [{ad, renk, noktalar:[[x,y]...], alan}], dikey: [[ad, x]], yatay: [[ad, y]]
+export function egri({ baslik, birim, xBirim, seriler, basamak = 1, xBasamak = 1, boy = 230, dikey = [], yatay = [], sifirdan = true, isaret = [], logX = false, not = null }) {
+  const EN = 480, T = logX ? Math.log10 : (v) => v, xs = seriler.flatMap((d) => d.noktalar.map((n) => T(n[0]))), ys = seriler.flatMap((d) => d.noktalar.map((n) => n[1])).concat(yatay.map((v) => v[1]));
+  let a0 = Math.min(...xs), a1 = Math.max(...xs), alt = Math.min(...ys), ust = Math.max(...ys);
+  if (!(a1 > a0)) { a0 -= 0.5; a1 += 0.5; }
+  if (sifirdan) alt = Math.min(0, alt);
+  const pay = (ust - alt || 1) * 0.06; ust += pay; if (alt < 0 || !sifirdan) alt -= pay;
+  const { y, parca } = eksenler(EN, boy, alt, ust), x = (v) => SOL + (T(v) - a0) / (a1 - a0) * (EN - SOL - SAG);
+  const xi = logX ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].filter((v) => T(v) >= a0 && T(v) <= a1) : guzelAralik(a0, a1, 6), xb = logX ? 0 : basamakSec(xi);
+  const imlec = s("line", { class: "imlec", y1: 16, y2: boy - 30, style: "display:none" }), benek = seriler.map((d) => s("circle", { r: 4, fill: d.renk, stroke: "#fff", "stroke-width": 2, style: "display:none" }));
+  const yol = (d) => d.noktalar.map((n) => `${x(n[0]).toFixed(1)},${y(n[1]).toFixed(1)}`).join(" ");
+  const svg = s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": baslik }, parca,
+    xi.map((v) => s("text", { x: x(v), y: boy - 14, "text-anchor": x(v) > EN - 24 ? "end" : "middle" }, sayi(v, xb))), s("text", { x: EN - SAG, y: boy - 1, "text-anchor": "end" }, xBirim),
+    seriler.filter((d) => d.alan).map((d) => s("polygon", { fill: d.renk, opacity: 0.13, points: `${x(d.noktalar[0][0])},${y(Math.max(0, alt))} ${yol(d)} ${x(d.noktalar.at(-1)[0])},${y(Math.max(0, alt))}` })),
+    yatay.map(([ad, v]) => [s("line", { x1: SOL, x2: EN - SAG, y1: y(v), y2: y(v), stroke: RENK.soluk, "stroke-dasharray": "5 4" }), s("text", { x: yatay.length > 1 ? EN - SAG : EN * 0.42, y: y(v) - 5, "text-anchor": yatay.length > 1 ? "end" : "start", class: "kalin" }, ad)]).flat(),
+    dikey.filter(([, v]) => T(v) >= a0 && T(v) <= a1).map(([ad, v], i) => [s("line", { x1: x(v), x2: x(v), y1: 16, y2: boy - 30, stroke: RENK.koyu, "stroke-dasharray": "5 4" }), s("text", { x: x(v) + (x(v) > EN * 0.7 ? -5 : 5), y: 26 + 15 * i, "text-anchor": x(v) > EN * 0.7 ? "end" : "start", class: "kalin" }, ad)]).flat(),
+    seriler.map((d) => s("polyline", { points: yol(d), fill: "none", stroke: d.renk, "stroke-width": 2, "stroke-linejoin": "round" })),
+    isaret.map(([ad, a, b, renk]) => [s("circle", { cx: x(a), cy: y(b), r: 5, fill: renk, stroke: "#fff", "stroke-width": 2 }), s("text", { x: x(a) + (x(a) > EN * 0.75 ? -9 : 9), y: y(b) + (y(b) < 40 ? 18 : -8), "text-anchor": x(a) > EN * 0.75 ? "end" : "start", class: "kalin" }, ad)]).flat(), imlec, benek);
+  const k = kutula(baslik, birim, svg, seriler, not);
+  svg.addEventListener("pointermove", (o) => {
+    const r = svg.getBoundingClientRect(), hedef = (o.clientX - r.left) / r.width * EN, metin = [];
+    let konum = null;
+    seriler.forEach((d, i) => {
+      const n = d.noktalar.reduce((en, v) => Math.abs(x(v[0]) - hedef) < Math.abs(x(en[0]) - hedef) ? v : en);
+      konum ??= n[0]; benek[i].setAttribute("cx", x(n[0])); benek[i].setAttribute("cy", y(n[1])); benek[i].style.display = "";
+      metin.push((seriler.length > 1 ? d.ad + " " : "") + sayi(n[1], basamak));
+    });
+    imlec.setAttribute("x1", x(konum)); imlec.setAttribute("x2", x(konum)); imlec.style.display = "";
+    k.deger.textContent = `${sayi(konum, xBasamak)} ${xBirim}: ${metin.join("  ·  ")} ${birim}`;
+  });
+  svg.addEventListener("pointerleave", () => { imlec.style.display = "none"; benek.forEach((b) => { b.style.display = "none"; }); k.deger.textContent = ""; });
+  return k.el;
+}
+
+// Yatay paylar: [[ad, değer]]
+export function paylar({ baslik, birim, satirlar, basamak = 0 }) {
+  const EN = 540, enCok = Math.max(1e-9, ...satirlar.map((r) => r[1])), toplam = satirlar.reduce((a, r) => a + r[1], 0) || 1, sol = 212, x = (v) => v / enCok * (EN - sol - 130);
+  return kutula(baslik, birim, s("svg", { viewBox: `0 0 ${EN} ${8 + 28 * satirlar.length}`, role: "img", "aria-label": baslik }, satirlar.flatMap(([ad, v], i) => [
+    s("text", { x: sol - 10, y: 20 + 28 * i, "text-anchor": "end", style: "font-size:13px;fill:#10262e" }, ad),
+    s("rect", { x: sol, y: 7 + 28 * i, width: Math.max(1, x(v)), height: 18, rx: 3, fill: RENK.mavi }),
+    s("text", { x: sol + x(v) + 7, y: 20 + 28 * i, style: "font-size:13px" }, `${sayi(v, basamak)}  (%${sayi(100 * v / toplam)})`)]))).el;
+}
+
+// Isı haritası: hücreler [[satır][sütun]] = {deger, metin} | null; mavi iyi, turuncu kötü, sıfır gri
+export function isi({ baslik, birim, satirlar, sutunlar, hucreler, sec = null, etiket = "" }) {
+  const enCok = Math.max(1e-9, ...hucreler.flat().filter(Boolean).map((c) => Math.abs(c.deger)));
+  const karis = (t) => { const [a, b] = [[238, 240, 240], t >= 0 ? [26, 120, 160] : [194, 81, 12]], k = Math.sqrt(Math.abs(t)); return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k))})`; };
+  return h("div", { class: "grafik" }, h("div", { class: "baslik" }, h("b", {}, baslik), h("span", { class: "not", style: "margin:0" }, birim)),
+    h("div", { class: "tablo" }, h("table", { class: "isi" }, h("thead", {}, h("tr", {}, h("th", {}, etiket), sutunlar.map((x) => h("th", {}, x)))),
+      h("tbody", {}, satirlar.map((r, i) => h("tr", {}, h("th", {}, r), sutunlar.map((_, j) => {
+        const c = hucreler[i][j];
+        if (!c) return h("td", {}, "");
+        const t = c.deger / enCok;
+        return h("td", { style: `background:${karis(t)};color:${Math.abs(t) > 0.3 ? "#fff" : "#10262e"}`, class: c.isaret ? "isaretli" : null, title: c.metin }, sec ? h("button", { onclick: () => sec(c), "aria-label": c.metin }, sayi(c.deger)) : sayi(c.deger));
+      })))))));
 }
