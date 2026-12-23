@@ -32,6 +32,11 @@ def _getir(adres: str, kaynak: str, veri: bytes | None = None, sure: float = 40)
         with urllib.request.urlopen(istek, timeout=sure) as yanit:
             return yanit.read()
     except (urllib.error.URLError, TimeoutError, ConnectionError) as hata:
+        if getattr(hata, "code", None) in (429, 503, 504):
+            raise SenaryoHatasi(
+                f"{kaynak} sitesi şu an yoğun veya günlük kullanım sınırı doldu. İnternetinizde "
+                f"sorun yok, daha sonra yeniden deneyin ({hata.code})"
+            ) from None
         raise SenaryoHatasi(
             f"{kaynak} verisine ulaşılamadı. İnternet bağlantısını denetleyip yeniden deneyin "
             f"({getattr(hata, 'code', None) or getattr(hata, 'reason', hata)})"
