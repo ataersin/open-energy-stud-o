@@ -11,12 +11,12 @@ import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog
 
-from hesplan import fiyat
-from hesplan.degisken_dusu import egri_denetle
+from hesplan import fiyat, su_yolu
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.ekonomi import Proje, degerlendir
 from hesplan.havza import hat_kaybi
 from hesplan.makine import boru_kaybi_m
+from hesplan.senaryo import _dusu_egrisi
 
 ADIM_SAAT = 3  # yıl bu adımla planlanır
 DUSU_TURU = 6  # değişken düşüde en çok yeniden çözüm
@@ -93,11 +93,16 @@ def govde_hacmi_m3(tip: str, yukseklik_m: float, tepe_boyu_m: float) -> float:
     raise SenaryoHatasi("Baraj tipi beton veya dolgu olmalı")
 
 
+def et_kalinligi_m(cap_m: float, dusu_m: float) -> float:
+    """%30 su darbesi payıyla çember gerilmesi veya taşıma için en az (D + 0,5)/400."""
+    basinc = 1.3 * 1000 * 9.81 * dusu_m
+    return max((cap_m + 0.5) / 400, basinc * cap_m / (2 * CELIK_GERILMESI_PA))
+
+
 def boru_agirligi_kg(cap_m: float, boy_m: float, brut_dusu_m: float) -> float:
     """Et kalınlığı: %30 su darbesi payıyla çember gerilmesi veya taşıma için (D + 0,5)/400."""
-    basinc = 1.3 * 1000 * 9.81 * brut_dusu_m / 2  # boru boyunca doğrusal artan basıncın ortalaması
-    en_az = (cap_m + 0.5) / 400
-    kalinlik = max(en_az, basinc * cap_m / (2 * CELIK_GERILMESI_PA))
+    # Boru boyunca doğrusal artan basıncın ortalaması
+    kalinlik = et_kalinligi_m(cap_m, brut_dusu_m / 2)
     return math.pi * cap_m * kalinlik * boy_m * CELIK_KG_M3
 
 
@@ -116,12 +121,15 @@ def _oku(g: dict) -> dict:
         "cap": makine.get("boru_capi_m"),
         "boy": makine.get("boru_boyu_m"),
         "kayip": makine.get("boru_kaybi_m") or 0.0,
+        "puruz": makine.get("boru_puruzlulugu_mm") or PURUZLULUK_MM,
+        "yerel_k": makine.get("yerel_kayip_k") or 0.0,
+        "sicaklik": 15.0 if makine.get("su_sicakligi_c") is None else makine["su_sicakligi_c"],
     }
 
 
 def _boru_kaybi(o: dict, debi: float, cap: float | None) -> float:
     if cap and o["boy"]:
-        return boru_kaybi_m(debi, cap, o["boy"], PURUZLULUK_MM)
+        return boru_kaybi_m(debi, cap, o["boy"], o["puruz"], o["yerel_k"], o["sicaklik"])
     return o["kayip"] * (debi / o["debi"]) ** 2
 
 
@@ -161,7 +169,7 @@ def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0) -> dict:
     x, deger = coz(ADIM_SAAT * f, np.zeros(n), tam)
     brut, sabit_oran = None, 1.0
     if dusu is not None and rez["maks_hm3"] > rez["min_hm3"]:
-        v, h = egri_denetle(dusu)
+        v, h = np.array(_dusu_egrisi(dusu)).T
         if h[0] <= kayip:
             raise SenaryoHatasi("Göl en azdayken boru kaybı düşüyü bitiriyor. Boruyu büyütün")
         # Anma düşüsü: ortalama hacimdeki düşü. Üstünde jeneratör sınırı suyu kısar.
@@ -493,11 +501,31 @@ def boru_egrisi(g: dict) -> list[dict]:
             {
                 "cap_m": cap,
                 "hiz_m_s": hiz,
-                "kayip_m": boru_kaybi_m(o["debi"], cap, o["boy"], PURUZLULUK_MM),
+                "kayip_m": _boru_kaybi(o, o["debi"], cap),
                 "agirlik_t": boru_agirligi_kg(cap, o["boy"], o["brut"]) / 1000,
             }
         )
     return sonuc
+
+
+def su_yolu_incele(g: dict) -> dict:
+    """Modeldeki borunun akış, kayıp ve su darbesi sonuçları. `darbe`: ekrandaki ek girdiler."""
+    o, ek = _oku(g), g.get("darbe") or {}
+    if not o["boy"] or not o["cap"]:
+        raise SenaryoHatasi("Boru çapını ve boyunu yazın")
+    kalinlik = ek.get("kalinlik_mm") or 1000 * et_kalinligi_m(o["cap"], o["brut"])
+    girdi = {
+        "debi_m3s": o["debi"],
+        "brut_m": o["brut"],
+        "cap_m": o["cap"],
+        "boy_m": o["boy"],
+        "puruzluluk_mm": o["puruz"],
+        "yerel_k": o["yerel_k"],
+        "sicaklik_c": o["sicaklik"],
+        "kalinlik_mm": kalinlik,
+    }
+    ek = {k: v for k, v in ek.items() if v is not None and k in ("kapanma_s", "agiz_derinligi_m")}
+    return su_yolu.incele(girdi | ek) | {"kalinlik_mm": kalinlik}
 
 
 def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:

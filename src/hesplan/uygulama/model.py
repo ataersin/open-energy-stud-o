@@ -9,8 +9,8 @@ import time
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from functools import lru_cache
+from itertools import pairwise
 
-from hesplan.degisken_dusu import adim_dususu, gercek_sonuc, planla_degisken
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
 from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
 from hesplan.makine import TIPLER, dusu_ve_verim, santral_gucu_mw
@@ -152,18 +152,10 @@ def _coz(metin: str):
     return kaskat, plan, ayri, duz_isletme_kaskat(kaskat)
 
 
-def calistir(proje: dict, dusu_egrisi: list | None = None) -> dict:
-    """dusu_egrisi: [[hacim hm3, düşü m], ...]. Yalnız tek santralde; verilirse düşü göl
-    seviyesiyle değişir. Verilmezse net_dusu_m sabittir."""
+def calistir(proje: dict) -> dict:
+    """Simülasyon. Rezervuarda dusu_egrisi varsa düşü göl seviyesiyle değişir."""
     basla = time.perf_counter()
-    dusuler, sabit_tl = None, None
-    if dusu_egrisi is None:
-        kaskat, plan, ayri, duz = coz(proje)
-    else:
-        kaskat = kaskata_cevir(proje)
-        if len(kaskat.santraller) > 1:
-            raise SenaryoHatasi("Değişken düşü şimdilik yalnız tek santralde hesaplanır")
-        plan, duz, ayri, sabit_tl, dusuler = _degisken_coz(kaskat, dusu_egrisi)
+    kaskat, plan, ayri, duz = coz(proje)
     ihlal = next((i for s in duz.santraller for i in s.ihlaller), None)
     return {
         "zaman": [z.strftime("%d.%m %H:%M") for z in kaskat.santraller[0].zamanlar],
@@ -179,7 +171,7 @@ def calistir(proje: dict, dusu_egrisi: list | None = None) -> dict:
                 "hacim": _kisalt(r.hacim_hm3),
                 "guc": _kisalt(r.guc_mw),
                 "gelir": _kisalt(r.gelir_adim_tl),
-                **_unite_serileri(s.santral, r, dusuler),
+                **_unite_serileri(s, r),
                 "ilk_hacim": s.rezervuar.baslangic_hm3,
                 "min_hacim": s.rezervuar.min_hm3,
                 "maks_hacim": s.rezervuar.maks_hm3,
@@ -206,36 +198,21 @@ def calistir(proje: dict, dusu_egrisi: list | None = None) -> dict:
         },
         # Uzun dönemde sınır ünite kurallarını saymadığı için gevşektir, gösterilmez.
         "ust_sinir_tl": plan.ust_sinir_tl if len(plan.santraller[0].turbin_m3s) <= 240 else None,
-        "sabit_dusu_plani_tl": sabit_tl,  # düşü değişmez sanılarak yapılan planın gerçek geliri
+        "sabit_dusu_plani_tl": plan.sabit_dusu_plani_tl,  # düşü değişmez sanılarak yapılan planın gerçek geliri
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},
         "sure_s": time.perf_counter() - basla,
     }
 
 
-def _degisken_coz(kaskat: Kaskat, egri: list):
-    s = kaskat.santraller[0]
-    son = None
-
-    def planla(senaryo):
-        nonlocal son
-        son = planla_kaskat(Kaskat(kaskat.ad, (senaryo,), ()))
-        return son.santraller[0]
-
-    # Aylık planda her tur saniyeler sürer; kazancın çoğu ilk iki turda gelir
-    r, sabit = planla_degisken(s, egri, planla, tur=2 if s.adim_sayisi > 240 else 4)
-    duz = duz_isletme_kaskat(kaskat)
-    duz = replace(duz, santraller=(gercek_sonuc(s, duz.santraller[0], egri),))
-    plan = replace(son, santraller=(r,), hacim_artigi_m3=r.hacim_artigi_m3, ust_sinir_tl=None)
-    return plan, duz, None, sabit.gelir_tl, adim_dususu(s, r, egri).tolist()
-
-
-def _unite_serileri(santral: Santral, sonuc, dusuler: list | None = None) -> dict:
+def _unite_serileri(senaryo: Senaryo, sonuc) -> dict:
+    s, rez = senaryo.santral, senaryo.rezervuar
+    hacim = [rez.baslangic_hm3, *sonuc.hacim_hm3]
+    brut = [rez.dusu((a + b) / 2) for a, b in pairwise(hacim)]
     if sonuc.unite is None:
-        return {"dusu": _kisalt(dusuler)} if dusuler else {}
-    brut = dusuler or [santral.net_dusu_m] * len(sonuc.unite)
+        return {"dusu": _kisalt(brut)} if rez.dusu_egrisi else {}
     degerler = [
-        dusu_ve_verim(replace(santral, net_dusu_m=h), q, u) if u else (h, 0.0)
+        dusu_ve_verim(s, q, u, h) if u else (s.net_dusu_m if h is None else h, 0.0)
         for h, q, u in zip(brut, sonuc.turbin_m3s, sonuc.unite, strict=True)
     ]
     return {

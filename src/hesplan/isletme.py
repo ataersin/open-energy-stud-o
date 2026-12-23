@@ -121,6 +121,7 @@ def takvim(g: dict, calistir) -> dict:
     ort = float(np.bincount(AY, ay_serisi(g["akis_m3s"]), 12) @ np.ones(12) / 365)
     can = [min(q, g.get("can_suyu_orani", 0.1) * ort) for q in akis]
     rez = g["rezervuar"] | {"baslangic_hm3": g["baslangic_hm3"]}
+    rez["dusu_egrisi"] = g.get("dusu_egrisi")
     son = g.get("son_hacim_hm3")
     if son is None:
         son = _son_hacim(rez, akis, can, ort)
@@ -139,7 +140,7 @@ def takvim(g: dict, calistir) -> dict:
             }
         ],
     }
-    r = calistir(proje, g.get("dusu_egrisi"))
+    r = calistir(proje)
     s = r["santraller"][0]
     guc = np.reshape(s["guc"], (gun, 24))
     hava = dict(zip((g.get("hava") or {}).get("tarih", []), range(10**6), strict=False))

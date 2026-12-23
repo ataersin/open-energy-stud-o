@@ -1,9 +1,11 @@
 """Senaryo dosyasını okur ve denetler. Kurallar: docs/kararlar/0001-hesap-kurallari.md"""
 
+import bisect
 import csv
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 
 from hesplan.denetim import SenaryoHatasi, _alanlar, _sayi
@@ -70,6 +72,8 @@ class Rezervuar:
     maks_hm3: float
     baslangic_hm3: float
     son_min_hm3: float | None = None  # yazılmazsa başlangıç hacmi
+    # [[hacim hm3, düşü m], ...]: göl seviyesine göre boru kaybından önceki düşü; yoksa düşü sabittir
+    dusu_egrisi: tuple[tuple[float, float], ...] | None = None
 
     def __post_init__(self):
         for ad in ("min_hm3", "maks_hm3", "baslangic_hm3"):
@@ -89,6 +93,32 @@ class Rezervuar:
                     f"{ad} ({getattr(self, ad)}) en az ve en çok hacim arasında olmalı: "
                     f"{self.min_hm3} - {self.maks_hm3} hm3"
                 )
+        if self.dusu_egrisi is not None:
+            object.__setattr__(self, "dusu_egrisi", _dusu_egrisi(self.dusu_egrisi))
+
+    def dusu(self, hacim_hm3: float) -> float | None:
+        """Göl hacmindeki düşü (m); eğri yoksa None. Eğrinin dışında uç değer geçerlidir."""
+        e = self.dusu_egrisi
+        if e is None:
+            return None
+        i = bisect.bisect_right(e, hacim_hm3, key=lambda n: n[0])
+        if i in (0, len(e)):
+            return e[min(i, len(e) - 1)][1]
+        (a, x), (b, y) = e[i - 1], e[i]
+        return x + (y - x) * (hacim_hm3 - a) / (b - a)
+
+
+def _dusu_egrisi(egri) -> tuple[tuple[float, float], ...]:
+    if not isinstance(egri, (list, tuple)) or len(egri) < 2:
+        raise SenaryoHatasi("Düşü eğrisi en az iki [hacim, düşü] noktası içermeli")
+    for n in egri:
+        if not isinstance(n, (list, tuple)) or len(n) != 2:
+            raise SenaryoHatasi("Düşü eğrisi [[hacim, düşü], ...] biçiminde olmalı")
+        for x in n:
+            _sayi("dusu_egrisi", x)
+    if any(b[0] <= a[0] or b[1] < a[1] for a, b in pairwise(egri)) or egri[0][1] <= 0:
+        raise SenaryoHatasi("Düşü eğrisinde hacim artmalı, düşü pozitif olmalı ve azalmamalı")
+    return tuple((float(a), float(b)) for a, b in egri)
 
 
 @dataclass(frozen=True)

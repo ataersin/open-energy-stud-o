@@ -9,18 +9,20 @@ Depodaki bütün veriler sentetiktir.
 
 ## Windows uygulaması
 
-Model kurma, çalıştırma, grafikler, çalışmaları karşılaştırma ve ekonomik analiz tek pencerededir. Python
+Model kurma, simülasyon, grafikler, çalışmaları karşılaştırma ve ekonomik analiz tek pencerededir. Python
 gerekmez. İnternet yalnız harita ve hava tahmini için gerekir.
 [Deneme sürümünün kurulum dosyasını indirin](https://github.com/ataersin/open-energy-stud-o/releases/download/deneme/HES-Planlayici-Kurulum.exe)
 ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
 
-- **Başlangıç ekranı:** "Yeni HES kur" veya "Santrali işlet" yolunu seçin; menü o yolun adımlarını gösterir.
+- **Başlangıç ekranı:** "Yeni HES kur" veya "Santrali işlet" yolunu seçin; ekranların altındaki düğmeler sıradaki
+  adıma götürür. Sol menü proje, veri, santral modeli, simülasyon, işletme ve yatırım olarak gruplanır.
 - **Harita:** yer arayın, akarsuya baraj kurun. Yağış alanı, göl hacmi, düşü ve yaklaşık akış bulunur, model
   tek düğmeyle kurulur, baraj 3B görülür. [Yöntem, kaynaklar ve sınırlar](docs/kararlar/0007-harita.md)
 - **Adım adım yeni HES:** yer, su, baraj, türbin ve boru, bağlantı. Sonunda "HES açılsın mı?" cevabı, gelir,
   maliyet ve grafikler; Tasarım ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0008-fizibilite.md)
-- **İşletme takvimi:** hava ve PTF tahminiyle günlük, haftalık, aylık plan. Düşü göl seviyesiyle
-  değişir, her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)
+- **Su yolu:** boruda türbülanslı akış, yerel kayıplar, Moody eğrisi ve ani kapanmada su darbesi. [Kurallar](docs/kararlar/0012-su-yolu.md)
+- **Simülasyon:** saatlik plan; düşü göl seviyesiyle değişir. İnce ayarlar Hesap ayarları ekranındadır.
+- **Üretim planı:** hava ve PTF tahminiyle günlük, haftalık, aylık plan. Her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)
 - **Taşkın denemesi:** büyük yağmurda gölün ne kadar yükseldiğini ve yeterli savak genişliğini bulur. Gölün
   kaç yılda çamurla dolacağını gösterir. [Kurallar](docs/kararlar/0011-piyasa-fikirleri.md)
 - **Kurak yıl riski:** 1991'den bu yana yağışla her yılın üretimi, P90 ve 5.000 denemede zarar olasılığı.

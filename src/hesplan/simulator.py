@@ -81,7 +81,8 @@ def simule_et(senaryo: Senaryo, turbin_m3s, savak_m3s, unite=None) -> Sonuc:
         can_suyu = senaryo.can_suyu_m3s[t]
         birakilan = turbin[t] + savak[t] + (can_suyu if baypas else 0.0)
         v += senaryo.hm3_carpani * (senaryo.giris_m3s[t] - birakilan)
-        p = santral_gucu_mw(santral, turbin[t], unite[t])
+        onceki = hacim[-1] if hacim else rezervuar.baslangic_hm3
+        p = santral_gucu_mw(santral, turbin[t], unite[t], rezervuar.dusu((onceki + v) / 2))
         hacim.append(v)
         guc.append(p)
         start_gideri = startlar[t] * makine.start_gideri_tl if makine else 0.0

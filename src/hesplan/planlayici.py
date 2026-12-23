@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from hesplan.degisken_dusu import planla_degisken
 from hesplan.dogrusal_model import _KaskatModeli, _kaydir
 from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat, KaskatSonucu, simule_kaskat, yurut
@@ -72,11 +73,14 @@ def planla(senaryo: Senaryo) -> Sonuc:
 
 def planla_kaskat(kaskat: Kaskat) -> KaskatSonucu:
     """Bütün santrallerin ortak en iyi planını bulur ve ayrı simülatörde doğrular."""
+    if any(s.rezervuar.dusu_egrisi for s in kaskat.santraller):
+        return planla_degisken(kaskat, planla_kaskat)
     if any(s.santral.makine for s in kaskat.santraller):
         return _planla_uniteli(kaskat)
     model = _KaskatModeli(kaskat)
     ilk = kaskat.santraller[0]
     fiyat = np.array(ilk.fiyat_tl_mwh)
+    fiyatlar = np.array(kaskat.plan_fiyati or [fiyat] * len(kaskat.santraller))
     mw = [guc_mw(1.0, s.santral.net_dusu_m, s.santral.satis_verimi) for s in kaskat.santraller]
     # Fiyat ve güç katsayısı en büyük değere bölünür; TL büyüklüğü toleransı etkilemesin.
     olcek = max(1.0, float(np.abs(fiyat).max())) * max(mw)
@@ -84,7 +88,7 @@ def planla_kaskat(kaskat: Kaskat) -> KaskatSonucu:
     maliyet = np.zeros((3, model.boyut))
     for i, blok in enumerate(model.bloklar):
         bas = model.baslar[i]
-        maliyet[0, _kaydir(blok.turbin, bas)] = -fiyat * mw[i] / olcek
+        maliyet[0, _kaydir(blok.turbin, bas)] = -fiyatlar[i] * mw[i] / olcek
         maliyet[1, _kaydir(blok.savak, bas)] = 1
         # 1 hm3 suyun bu santralde ve altındakilerde üreteceği enerji
         maliyet[2, bas + blok.hacim.stop - 1] = -sum(mw[i:]) / sum(mw)

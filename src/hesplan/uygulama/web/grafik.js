@@ -239,11 +239,12 @@ export function egri({ baslik, birim, xBirim, seriler, basamak = 1, xBasamak = 1
   if (sifirdan) alt = Math.min(0, alt);
   const pay = (ust - alt || 1) * 0.06; ust += pay; if (alt < 0 || !sifirdan) alt -= pay;
   const { y, parca } = eksenler(EN, boy, alt, ust), x = (v) => SOL + (T(v) - a0) / (a1 - a0) * (EN - SOL - SAG);
-  const xi = logX ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].filter((v) => T(v) >= a0 && T(v) <= a1) : guzelAralik(a0, a1, 6), xb = logX ? 0 : basamakSec(xi);
+  const uslu = logX && a1 - a0 > 4;
+  const xi = (uslu ? Array.from({ length: 12 }, (_, k) => 10 ** k) : logX ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000] : guzelAralik(a0, a1, 6)).filter((v) => !logX || (T(v) >= a0 && T(v) <= a1)), xb = logX ? 0 : basamakSec(xi);
   const imlec = s("line", { class: "imlec", y1: 16, y2: boy - 30, style: "display:none" }), benek = seriler.map((d) => s("circle", { r: 4, fill: d.renk, stroke: "#fff", "stroke-width": 2, style: "display:none" }));
   const yol = (d) => d.noktalar.map((n) => `${x(n[0]).toFixed(1)},${y(n[1]).toFixed(1)}`).join(" ");
   const svg = s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": baslik }, parca,
-    xi.map((v) => s("text", { x: x(v), y: boy - 14, "text-anchor": x(v) > EN - 24 ? "end" : "middle" }, sayi(v, xb))), s("text", { x: EN - SAG, y: boy - 1, "text-anchor": "end" }, xBirim),
+    xi.map((v) => s("text", { x: x(v), y: boy - 14, "text-anchor": x(v) > EN - 24 ? "end" : "middle" }, uslu ? "10" + [...String(Math.round(T(v)))].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]).join("") : sayi(v, xb))), s("text", { x: EN - SAG, y: boy - 1, "text-anchor": "end" }, xBirim),
     seriler.filter((d) => d.alan).map((d) => s("polygon", { fill: d.renk, opacity: 0.13, points: `${x(d.noktalar[0][0])},${y(Math.max(0, alt))} ${yol(d)} ${x(d.noktalar.at(-1)[0])},${y(Math.max(0, alt))}` })),
     yatay.map(([ad, v]) => [s("line", { x1: SOL, x2: EN - SAG, y1: y(v), y2: y(v), stroke: RENK.soluk, "stroke-dasharray": "5 4" }), s("text", { x: yatay.length > 1 ? EN - SAG : EN * 0.42, y: y(v) - 5, "text-anchor": yatay.length > 1 ? "end" : "start", class: "kalin" }, ad)]).flat(),
     dikey.filter(([, v]) => T(v) >= a0 && T(v) <= a1).map(([ad, v], i) => [s("line", { x1: x(v), x2: x(v), y1: 16, y2: boy - 30, stroke: RENK.koyu, "stroke-dasharray": "5 4" }), s("text", { x: x(v) + (x(v) > EN * 0.7 ? -5 : 5), y: 26 + 15 * i, "text-anchor": x(v) > EN * 0.7 ? "end" : "start", class: "kalin" }, ad)]).flat(),
