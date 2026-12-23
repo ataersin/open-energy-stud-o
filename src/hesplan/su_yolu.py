@@ -94,6 +94,7 @@ def su_darbesi(
     kapanma_s: float,
     agiz_derinligi_m: float = 5.0,
     parca: int = DARBE_PARCA,
+    kare: int = 0,
 ) -> dict:
     """Türbin vanası düzgün kapanırken borudaki basınç: karakteristikler yöntemi.
 
@@ -111,6 +112,9 @@ def su_darbesi(
     en_cok, en_az = h.copy(), h.copy()
     izle = np.empty(adim + 1)
     izle[0] = h[-1]
+    # Ekrandaki hareketli çizim için boru boyunca basınç: ilk kareler dalgayı ayrıntılı gösterir
+    kareler = set(np.linspace(0, adim, kare).round().astype(int).tolist()) if kare else set()
+    dalga = [[0.0, h[:: max(1, parca // 40)].tolist()]] if kare else []
     for i in range(1, adim + 1):
         arti = h[:-1] + b * v[:-1] - r * v[:-1] * np.abs(v[:-1])  # C+: soldan gelen
         eksi = h[1:] - b * v[1:] + r * v[1:] * np.abs(v[1:])  # C-: sağdan gelen
@@ -127,6 +131,8 @@ def su_darbesi(
         h, v = yh, yv
         en_cok, en_az = np.maximum(en_cok, h), np.minimum(en_az, h)
         izle[i] = h[-1]
+        if i in kareler:
+            dalga.append([i * dt, h[:: max(1, parca // 40)].tolist()])
     sec = np.unique(np.linspace(0, adim, min(adim + 1, 300)).round().astype(int))
     return {
         "saat_s": (sec * dt).tolist(),
@@ -135,6 +141,7 @@ def su_darbesi(
         "boru_kotu_m": kot.tolist(),
         "en_cok_m": en_cok.tolist(),
         "en_az_m": en_az.tolist(),
+        "dalga": dalga,
         "yukselme_orani": float(en_cok[-1] / brut_m - 1),
         "en_dusuk_basinc_m": float((en_az - kot).min()),
     }
@@ -186,7 +193,7 @@ def incele(g: dict) -> dict:
     a = dalga_hizi(cap, g["kalinlik_mm"] / 1000)
     boru = {"brut_m": brut, "debi_m3s": debi, "cap_m": cap, "boy_m": boy, "kayip_m": kayip, "a": a}
     boru["agiz_derinligi_m"] = min(g.get("agiz_derinligi_m", 5.0), brut)
-    darbe = su_darbesi(kapanma_s=kapanma, **boru)
+    darbe = su_darbesi(kapanma_s=kapanma, kare=360, **boru)
     oranlar = np.linspace(0, 1.2, 25)
     egri = [kayiplar(debi * o, cap, boy, puruz, k, sicak) for o in oranlar]
     re = np.logspace(math.log10(600), 8.5, 60)

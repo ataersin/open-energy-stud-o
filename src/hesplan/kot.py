@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
-from hesplan.fizibilite import AY, ay_serisi
+from hesplan.fizibilite import AY, ay_serisi, dere_derinligi
 from hesplan.su_yolu import G
 
 HM3_GUN = 0.0864
@@ -88,14 +88,6 @@ def isletme(akis, can, tur_maks, en_az, en_cok, egri, bas) -> dict:
                 topla_t += q
             turbin[i], savak[i] = topla_t / ALT_ADIM, topla_s / ALT_ADIM
     return {"hacim": hacim, "turbin": turbin, "savak": savak, "can": np.minimum(can, akis)}
-
-
-def dere_derinligi(debi, genislik_m: float, egim: float, manning: float):
-    """Dikdörtgen kesitte düzgün akım derinliği (Manning), m."""
-    y = np.r_[0, np.geomspace(1e-3, 60, 1500)]
-    alan = genislik_m * y
-    q = alan * (alan / (genislik_m + 2 * y)) ** (2 / 3) * math.sqrt(egim) / manning
-    return np.interp(debi, q, y)
 
 
 def batiklik(debi: float, cap: float, simetrik: bool = False) -> float:

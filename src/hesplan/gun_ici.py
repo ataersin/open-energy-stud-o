@@ -308,6 +308,8 @@ def simdiki_plan(g: dict) -> dict:
         "hedef_hm3": t.hedef_hm3,
         "unite_sayisi": m.unite_sayisi,
         "birim_debi_m3s": t.birim,
+        "unite_mw": float(_unite_gucu(t, 1.0, g["hacim_hm3"])),
+        "en_az_mw": float(_unite_gucu(t, m.en_az_debi_orani, g["hacim_hm3"])),
         "paylasim": yuk_tablosu(t.santral, t.rez.dusu(g["hacim_hm3"])),
     }
 
@@ -382,6 +384,11 @@ def gip(g: dict) -> dict:
 
 def _verim(t: _Tesis, q: float, u: int, hacim: float) -> float | None:
     return dusu_ve_verim(t.santral, q, u, t.rez.dusu(hacim))[1] if u else None
+
+
+def _unite_gucu(t: _Tesis, oran: float, hacim: float) -> float:
+    """Tek ünitenin `oran` x tam debideki gücü, MW."""
+    return santral_gucu_mw(t.santral, oran * t.birim, 1, t.rez.dusu(hacim)) if oran > 0 else 0.0
 
 
 def yuk_tablosu(santral: Santral, dusu_m: float | None = None) -> dict:

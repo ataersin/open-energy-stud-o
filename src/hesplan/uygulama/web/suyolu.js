@@ -1,7 +1,8 @@
 // Su yolu ekranı: borudaki akış, kayıplar ve su darbesi. Kurallar: docs/kararlar/0012-su-yolu.md
 import { egri, h, paylar, RENK, sayi } from "./grafik.js";
-import { baslik, bilgi, guc, hesapGirdisi, kart, kesitVerisi, not, olcu, secim, tesis } from "./ekranlar.js";
+import { baslik, bilgi, boruOner, guc, hesapGirdisi, kart, kesitVerisi, not, olcu, secim, tesis } from "./ekranlar.js";
 import { kesit } from "./kesit.js";
+import { dalgaCizimi } from "./denge.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -45,12 +46,12 @@ function darbeKarti(r, brut) {
   const b = boruBilgisi(), d = r.darbe, oran = d.yukselme_orani, kapanma = b.kapanma_s ?? 6, enAz = r.en_az_kapanma_s, x = d.konum_m;
   const alan = (k, ek) => u.sayiAlani({ alt: 0, ...ek, deger: b[k] ?? ek.varsayilan, yaz: (v) => { if (v === null) delete b[k]; else b[k] = v; setTimeout(u.ciz, 0); } });
   const kopma = d.en_dusuk_basinc_m < -7, iyi = oran <= 0.3 && !kopma, basinc = (dizi) => dizi.map((v) => Math.max(-10, v));
-  return [h("section", { class: "kart" }, h("h2", {}, "Türbin aniden kapanırsa: su darbesi"),
+  return [h("section", { class: "kart" }, h("h2", {}, "Türbin aniden kapanırsa: su darbesi"), dalgaCizimi(d, brut, kapanma),
     h("p", { class: iyi ? "bilgi iyi" : "bilgi" }, iyi ? `Vana ${sayi(kapanma, 1)} saniyede kapanınca basınç %${sayi(100 * oran)} yükselir. Boru hesabındaki %30 payın içinde.`
       : (oran > 0.3 ? `Vana ${sayi(kapanma, 1)} saniyede kapanınca basınç %${sayi(100 * oran)} yükselir; boru %30 için hesaplandı. ` : "") + (kopma ? "Boruda vakum oluşur, su kolonu kopup boruyu ezebilir. " : "") + (enAz === null ? "Kapanmayı uzatmak yetmiyor: denge bacası gerekir." : oran > 0.3 ? `En az ${sayi(enAz, 1)} saniyede kapatın, boruyu kalınlaştırın veya denge bacası ekleyin.` : "")),
     h("div", { class: "izgara", style: "margin-top:4px" }, h("div", {}, alan("kapanma_s", { ad: "Vananın kapanma süresi", birim: "s", ust: 600, varsayilan: 6 }), alan("kalinlik_mm", { ad: "Boru et kalınlığı", birim: "mm", alt: 1, ust: 500, bos: true, varsayilan: +r.kalinlik_mm.toPrecision(3), ipucu: "Boş bırakılırsa basınca göre hesaplanır." }), alan("agiz_derinligi_m", { ad: "Boru ağzının su altındaki derinliği", birim: "m", ust: 300, varsayilan: 5 })),
       h("div", { class: "olculer", style: "margin-top:0" }, olcu("Basınç dalgası", sayi(r.dalga_hizi_m_s), "m/s"), olcu("Dalganın gidip gelmesi", sayi(r.gidis_donus_s, 2), "s"), olcu("Ani kapanmada artış", sayi(r.joukowsky_m), "m su"), olcu("Suyun hızlanma süresi", sayi(r.hizlanma_s, 1), "s"))),
-    r.hizlanma_s > 3 && bilgi(`Borudaki suyu hızlandırmak ${sayi(r.hizlanma_s, 1)} saniye sürüyor. 3 saniyenin üstünde güç ayarı zorlaşır; genellikle denge bacası düşünülür.`)),
+    r.hizlanma_s > 3 && bilgi(`Borudaki suyu hızlandırmak ${sayi(r.hizlanma_s, 1)} saniye sürüyor. 3 saniyenin üstünde güç ayarı zorlaşır; genellikle denge bacası düşünülür.`), h("button", { onclick: () => u.git("denge") }, "Denge bacasını dene")),
     h("div", { class: "ikili" },
       kart(null, egri({ baslik: "Vananın önündeki basınç", birim: "m su", xBirim: "s", basamak: 0, xBasamak: 1, sifirdan: false, seriler: [{ ad: "Basınç", renk: RENK.turuncu, noktalar: d.saat_s.map((s, i) => [s, d.vana_m[i]]) }], yatay: [["durgun su", brut]], dikey: [["vana kapandı", kapanma]] })),
       kart(null, egri({ baslik: "Boru boyunca en yüksek ve en düşük basınç", birim: "m su", xBirim: "m, borunun ağzından", basamak: 0, xBasamak: 0, seriler: [{ ad: "En yüksek", renk: RENK.turuncu, noktalar: x.map((v, i) => [v, d.en_cok_m[i] - d.boru_kotu_m[i]]) }, { ad: "En düşük", renk: RENK.mavi, noktalar: basinc(x.map((_, i) => d.en_az_m[i] - d.boru_kotu_m[i])).map((v, i) => [x[i], v]) }], yatay: [["hava basıncı", 0]], not: "Borunun içindeki basınç, kotundan ölçülür. Sıfırın altı vakumdur; -10 m'de su buharlaşır, çizgi orada kesilir." })))];
@@ -71,6 +72,6 @@ export function suyoluEkrani() {
     } catch (x) { yer.replaceChildren(h("p", { class: "bilgi hata" }, x.message)); }
   })();
   return [baslik("suyolu", "Su yolu ve boru", h("button", { onclick: () => u.git("tasarim") }, "En kârlı çapı bul")), h("div", { class: "sol-form" },
-    m ? boruKarti() : kart("Cebri boru", bilgi("Önce Türbin ve jeneratör ekranında bir türbin tipi seçin."), h("button", { onclick: () => u.git("turbin") }, "Türbin seç")),
+    m ? boruKarti() : kart("Cebri boru", bilgi("Boru ve türbin henüz seçilmedi."), h("div", { class: "ust" }, h("button", { class: "ana", onclick: () => boruOner() }, "Uygun boru ve türbini öner"), h("button", { onclick: () => u.git("turbin") }, "Kendim seçeceğim"))),
     h("div", {}, kart(null, kesit(kesitVerisi()).el, not(`Kurulu güç ${sayi(guc(s), 1)} MW, düşü ${sayi(t.net_dusu_m, 1)} m, türbin debisi ${sayi(t.turbin_maks_m3s, 1)} m³/s.`), ozet))), yer];
 }

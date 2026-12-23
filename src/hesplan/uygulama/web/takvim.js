@@ -39,7 +39,7 @@ async function hesapla(k) {
   try { sonuclar.set(k, await u.istek("takvim", girdi())); secili = 0; hata = null; u.bildir("Simülasyon hazır."); }
   catch (e) { hata = { k, metin: e.message }; u.bildir(e.message, true); }
   finally { hesapliyor = false; }
-  if (u.gorunum() === "takvim") u.ciz(); else u.agac();
+  if (["takvim", "teklif"].includes(u.gorunum())) u.ciz(); else u.agac();
 }
 export async function hesaplat(gun) {
   if (gun && ayar().gun !== gun) u.degistir(() => { ayar().gun = gun; });

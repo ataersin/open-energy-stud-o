@@ -19,7 +19,7 @@ function girdi() {
   const g = hesapGirdisi(), s = santral(), t = tesis(), a = ayar(), i = t.isletme ?? {};
   return { ...VARSAYILAN, akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, santral: s.santral, rezervuar: g.rezervuar, dusu_egrisi: dusuEgrisi(), yagis_normal_mm: t.yagis_mm ?? null, hava: i.hava ?? null, nehir: i.nehir ?? null, ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh, baslangic: a.gun ?? u.acilis().bugun, ...a };
 }
-const DENEME = ["deneme_gunu", "su_hatasi", "fiyat_hatasi"], SIMDI = ["saat", "unite", "sure_saat", "akis_simdi_m3s", "bilinen_fiyat", "satilan_mw"];
+const DENEME = ["deneme_gunu", "su_hatasi", "fiyat_hatasi", "rampa_orani"], SIMDI = ["rampa_orani", "saat", "unite", "sure_saat", "akis_simdi_m3s", "bilinen_fiyat", "satilan_mw"];
 const anahtar = (haric, ek = "") => u.projeNo() + JSON.stringify(Object.fromEntries(Object.entries(girdi()).filter(([k]) => !haric.includes(k)))) + ek;
 
 export { ayar as durumAyari, girdi as durumGirdisi };
@@ -66,9 +66,24 @@ function planGorunumu(p, m) {
       h("div", { class: "olculer" }, olcu("Bugün kalan gelir", sayi(top(p.gelir, 0, bugun)), "TL"), olcu("Yarın", sayi(top(p.gelir, bugun, n)), "TL"), olcu("Bugün kalan üretim", sayi(top(p.guc, 0, bugun), 1), "MWh"), olcu("Yarın sonunda göl", sayi(p.hacim.at(-1), 2), "hm³")),
       h("h3", {}, "Hangi saatte kaç ünite, yüzde kaç yükte?"), ...izgara(p), not(`Alt satır PTF, TL/MWh. ${p.bilinen_fiyat ? `İlk ${p.bilinen_fiyat} saatin fiyatı sizin yazdığınız değerdir, kalanı` : "Fiyatlar"} tahmindir: ${p.fiyat_kaynagi}.`)),
     kart(null, zamanGrafikleri(zaman, [{ ad: "PTF", birim: "TL/MWh", basamak: 0, boy: 120, seriler: [{ ad: "PTF", renk: RENK.koyu, veri: p.fiyat }] }, { ad: "Güç", birim: "MW", boy: 130, seriler }, { ad: "Gelen su", birim: "m³/s", boy: 110, seriler: [{ ad: "Gelen su", renk: RENK.mavi, veri: p.akis }] }, { ad: "Göl hacmi", birim: "hm³", basamak: 2, boy: 110, seriler: [{ ad: "Göl hacmi", renk: RENK.mavi, veri: p.hacim }] }]).el),
+    ceyrekKarti(p, zaman),
     h("div", { class: "ikili" }, m && m.unite_sayisi > 1 && kart(null, egri({ baslik: "Bu debiyi kaç ünite geçirmeli?", birim: "verim %", xBirim: "m³/s, santral toplamı", basamak: 0, sifirdan: false, seriler: t.verim.slice(0, 4).map((v, k) => ({ ad: `${k + 1} ünite`, renk: renkler[k], noktalar: t.debi.map((q, i) => [q, v[i]]).filter(([, y]) => y !== null).map(([q, y]) => [q, 100 * y]) })) }),
         not(`Boru kaybı dahil. En verimli dağılım: ${t.araliklar.map((x) => `${debiYaz(x.bas_m3s)}-${debiYaz(x.son_m3s)} m³/s arası ${x.unite} ünite`).join(", ")}. Yük eş üniteler arasında eşit bölünür.`)),
       kart("Saat saat", h("div", { class: "tablo uzun" }, h("table", {}, h("thead", {}, h("tr", {}, ["Saat", "PTF", "Ünite", "Yük %", "m³/s", "MW", "Verim %", "Gelir TL"].map((x) => h("th", {}, x)))), h("tbody", {}, p.unite.map((k, i) => h("tr", {}, h("td", {}, zaman[i]), h("td", {}, sayi(p.fiyat[i])), h("td", {}, String(k)), h("td", {}, k ? sayi(100 * p.yuk[i]) : "-"), h("td", {}, debiYaz(p.turbin[i])), h("td", {}, sayi(p.guc[i], 1)), h("td", {}, p.verim[i] === null ? "-" : sayi(100 * p.verim[i], 1)), h("td", {}, sayi(p.gelir[i])))))))))];
+}
+// 15 dakikalık yük programı: saatin enerjisi korunur, üniteler yavaş yavaş yüklenir
+function ceyrekKarti(p, zaman) {
+  const a = ayar(), yer = h("div", {}, not("Hazırlanıyor…")), rampa = a.rampa_orani ?? 0.05, iki = (x) => String(x).padStart(2, "0"), ad = zaman.flatMap((z) => [0, 15, 30, 45].map((d) => z.replace(":00", `:${iki(d)}`)));
+  const enCok = Math.max(p.unite_mw, ...p.guc.map((g, i) => p.unite[i] ? g / p.unite[i] : 0));
+  u.istek("ceyrek", { guc: p.guc, unite: p.unite, fiyat: p.fiyat, unite_mw: enCok, en_az_mw: Math.min(p.en_az_mw, enCok), rampa_orani: rampa }).then((r) => {
+    const fark = r.eksik_mwh.reduce((x, y) => x + y, 0) + r.fazla_mwh.reduce((x, y) => x + y, 0), degisen = r.guc.map((x, i) => [x, i]).filter(([x, i]) => !i || Math.abs(x - r.guc[i - 1]) > 0.005 * enCok);
+    const indir = u.dene(async () => { const dosya = await u.istek("belge_yaz", { proje_adi: u.proje().ad, ad: `15-dakika-${a.gun ?? u.acilis().bugun}.csv`, metin: ["Zaman;Yük MW", ...r.guc.map((x, i) => `${ad[i]};${x.toFixed(2).replace(".", ",")}`)].join("\r\n") + "\r\n", goster: true }); u.bildir(`15 dakikalık program yazıldı: ${dosya.dosya}`); });
+    yer.replaceChildren(zamanGrafikleri(ad, [{ ad: "Yük", birim: "MW", boy: 160, seriler: [{ ad: "15 dakikalık program", renk: RENK.mavi, veri: r.guc }, { ad: "Saatlik plan", renk: RENK.soluk, veri: p.guc.flatMap((x) => [x, x, x, x]) }] }]).el,
+      h("p", {}, fark < 0.05 ? "Her saatte satılan enerji tam olarak üretilir." : `Üniteler yavaş yüklendiği için toplam ${sayi(fark, 1)} MWh saatlik plandan sapar. Bu fark dengesizliğe yazılır; GİP'te kapatılabilir.`),
+      h("details", {}, h("summary", {}, "Yükün değiştiği anlar"), h("div", { class: "tablo uzun" }, h("table", {}, h("thead", {}, h("tr", {}, ["Zaman", "Yeni yük MW"].map((x) => h("th", {}, x)))), h("tbody", {}, degisen.map(([x, i]) => h("tr", {}, h("td", {}, ad[i]), h("td", {}, sayi(x, 1)))))))),
+      not(`Türkiye'de satış ve uzlaştırma hâlâ saatliktir. 15 dakikalık uzlaştırmaya geçilirse yükü saat içinde pahalı çeyreğe kaydırmak bu dönemde yaklaşık ${sayi(r.kazanc15_tl)} TL kazandırır (çeyrek fiyatları komşu saatlerden kestirildi).`), h("button", { onclick: indir }, "Excel tablosu yaz"));
+  }, (e) => yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message)));
+  return kart("15 dakikalık üretim programı", u.sayiAlani({ ad: "Ünite yükü dakikada en çok", birim: "%", carpan: 0.01, alt: 0.1, ust: 100, deger: rampa, yaz: (x) => { if (x === null) delete a.rampa_orani; else a.rampa_orani = x; setTimeout(u.ciz, 0); } }), yer);
 }
 function denemeGorunumu(d) {
   const o = d.ozet, a = d.ayrinti, fark = o.yenilenen.gelir_tl - o.sabit.gelir_tl, acik = o.bilen.gelir_tl - o.sabit.gelir_tl, n = d.gunler.length, saat = Array.from({ length: 24 }, (_, k) => ss(k)), yz = (x) => `${x < 0 ? "-" : ""}%${sayi(Math.abs(100 * x), 1)}`;

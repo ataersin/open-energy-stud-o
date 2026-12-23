@@ -214,6 +214,60 @@ def duyarlilik(p: Proje, pay: float = 0.2) -> list[tuple[str, float, float]]:
     return sorted(satirlar, key=lambda s: -abs(s[2] - s[1]))
 
 
+def _kok(f, alt: float, ust: float) -> float | None:
+    """Tekdüze f'nin [alt, ust] içindeki sıfırı; işaret değişmiyorsa None."""
+    a, b = f(alt) > 0, f(ust) > 0
+    if a == b:
+        return None
+    for _ in range(100):
+        orta = (alt + ust) / 2
+        alt, ust = (orta, ust) if (f(orta) > 0) == a else (alt, orta)
+    return (alt + ust) / 2
+
+
+def karlilik(p: Proje) -> dict:
+    """Başabaş noktaları, iskontolu MWh başına kârın bileşenleri ve NPV'nin iskonto oranına tepkisi.
+
+    Yatırım değişince yıllık sabit gider aynı kalır."""
+    yillar, r = nakit_akisi(p), p.iskonto_orani
+    enerji = npv([y.enerji_mwh for y in yillar], r)
+    yatirim = npv([y.yatirim_tl for y in yillar], r)
+    bas = {"fiyat_tl_mwh": None, "yatirim_kati": None, "uretim_kati": None}
+    if enerji > 0 and yatirim > 0:
+        ust = 1000 * max(1.0, abs(p.ortalama_fiyat_tl_mwh))
+        bas["fiyat_tl_mwh"] = _kok(
+            lambda x: degerlendir_npv(replace(p, ortalama_fiyat_tl_mwh=x)), 0.0, ust
+        )
+        bas["yatirim_kati"] = _kok(
+            lambda x: degerlendir_npv(replace(p, yatirim_tl=tuple(x * y for y in p.yatirim_tl))),
+            0.0,
+            1000.0,
+        )
+        bas["uretim_kati"] = _kok(
+            lambda x: degerlendir_npv(replace(p, yillik_enerji_mwh=x * p.yillik_enerji_mwh)),
+            0.0,
+            1000.0,
+        )
+    pay = None
+    if enerji > 0:
+        kalem = {
+            "satis": [y.gelir_tl for y in yillar],
+            "isletme": [y.isletme_tl for y in yillar],
+            "yatirim": [y.yatirim_tl + y.yenileme_tl - y.hurda_tl for y in yillar],
+            "vergi": [y.vergi_tl for y in yillar],
+        }
+        pay = {k: npv(v, r) / enerji for k, v in kalem.items()}
+        pay["kar"] = pay["satis"] - pay["isletme"] - pay["yatirim"] - pay["vergi"]
+    akis = [y.net_tl for y in yillar]
+    return {
+        "basabas": bas,
+        "mwh_tl": pay,
+        "karlilik_endeksi": npv(akis, r) / yatirim if yatirim > 0 else None,
+        "yillik_es_kar_tl": npv(akis, r) / npv([0.0] + [1.0] * p.omur_yil, r),
+        "iskonto_egrisi": [[x / 100, npv(akis, x / 100)] for x in range(21)],
+    }
+
+
 def degerlendir_npv(p: Proje) -> float:
     return npv([y.net_tl for y in nakit_akisi(p)], p.iskonto_orani)
 
