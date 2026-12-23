@@ -275,3 +275,9 @@ table.saatlik { font-size: 12.5px; } table.saatlik th, table.saatlik td { paddin
 #govde > nav .adim .no { font-size: 14px; font-weight: 600; text-align: center; color: var(--yazi); }
 #govde > nav .adim .no.tamam { color: #246b42; } #govde > nav .adim .no.eksik { color: #7a5206; }
 #govde > nav .adim[aria-current=step] .no { color: #fff; }
+
+/* Santral dinamiği */
+.tuval { display: block; width: 100%; border-radius: 6px; }
+.oynatici { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.oynatici input[type="range"] { flex: 1; min-width: 0; }
+.oynatici > span { min-width: 120px; }
