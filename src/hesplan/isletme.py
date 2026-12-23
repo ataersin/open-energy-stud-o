@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
-from hesplan import fiyat, masa
+from hesplan import fiyat, kot, masa
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import AY, ay_serisi, yil_fiyati
 from hesplan.havza import AY_GUN, YERALTI_PAYI
@@ -225,6 +225,8 @@ def _santral_kaydi(g: dict, gunler: list[date]):
     son = g.get("son_hacim_hm3")
     if son is None:
         son = _son_hacim(rez, akis, can, ort)
+    if g.get("kural") and rez["maks_hm3"] - rez["min_hm3"] > 1e-6:
+        son = _kurala_uy(g, rez, gunler, su, can_m3s, son)
     kayit = {
         "ad": g.get("ad") or "Santral",
         "santral": g["santral"],
@@ -233,6 +235,28 @@ def _santral_kaydi(g: dict, gunler: list[date]):
         "can_suyu_m3s": np.repeat(can, 24).tolist(),
     }
     return kayit, su, son, can_m3s, ort
+
+
+def _kurala_uy(g, rez, gunler, su, can_m3s, son) -> float:
+    """Rezervuarı kural eğrisinin bu günlerdeki bandına daraltır (0021). Dönem sonu hacmini verir.
+
+    Bant dönem boyunca tek aralıktır. Göl bandın dışındaysa veya az suda bandı tutmak
+    olanaksızsa aralık, tutulabilen seviyeye kadar açılır."""
+    b = kot.bant(g | g["kural"] | {"turbin_maks_m3s": g["santral"]["turbin_maks_m3s"]})
+    sira = [min(364, d.timetuple().tm_yday - 1) for d in gunler]
+    bitis = (sira[-1] + 1) % 365
+    az, v, en_dusuk = su["az"], rez["baslangic_hm3"], rez["baslangic_hm3"]
+    for q in az:
+        v = min(rez["maks_hm3"], v + (q - min(q, can_m3s)) * 0.0864)
+        en_dusuk = min(en_dusuk, v)
+    alt = min(float(min(b["alt"][sira].min(), b["alt"][bitis])), en_dusuk)
+    ust = max(float(max(b["ust"][sira].max(), b["ust"][bitis])), rez["baslangic_hm3"])
+    can = [min(q, can_m3s) for q in az]
+    rez["min_hm3"], rez["maks_hm3"] = alt, max(ust, alt + 1e-6)
+    taban = min(float(b["alt"][bitis]), _tutulabilir(rez, az, can))
+    if g.get("son_hacim_hm3") is None:  # göl üst sınırın üstündeyse sınıra kadar inebilir
+        son = min(son, max(taban, float(b["ust"][bitis])))
+    return min(max(son, taban, alt), rez["maks_hm3"])
 
 
 def ortak(g: dict, calistir) -> dict:

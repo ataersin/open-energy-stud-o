@@ -918,6 +918,57 @@ def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
     return sonuc
 
 
+KARNE_SAAT = 8  # günde bu kadar saatlik suyu olan santral: planı pahalı saatlerin sırası belirler
+
+
+def karne(g: Gecmis, gun: int = 60) -> dict:
+    """Son günlerin her biri, bir gün önceki bilgiyle yeniden tahmin edilir ve gerçekle karşılaştırılır.
+
+    Yöntem, karne günlerinden önceki verilerle seçilir; karne günleri seçimi etkilemez."""
+    n = len(g.fiyat)
+    kesimler = [k for k in range(n - gun, n) if k >= EN_AZ_GUN + 5]
+    if len(kesimler) < 7:
+        raise SenaryoHatasi(f"Karne için en az {EN_AZ_GUN + 12} günlük fiyat geçmişi gerekli")
+    on = tahmin_et(_kes(g, kesimler[0]), 1)["yontem"]
+    yontem = next(f for ad, f in YONTEMLER.values() if ad == on)
+    gercek = g.fiyat[kesimler]
+    tahmin = np.array([yontem(_kes(g, k), 1)[0] for k in kesimler])
+    if g.ayar.get("tavan_tl_mwh"):
+        tahmin = np.clip(tahmin, 0, g.ayar["tavan_tl_mwh"])
+    dun = np.array([benzer_gun(_kes(g, k), 1)[0] for k in kesimler])
+
+    def yakalanan(t):
+        """Seçilen saatlerin geliri, en iyi saatlerin gelirine oranla."""
+        sec = np.argsort(-t, axis=1, kind="stable")[:, :KARNE_SAAT]
+        iyi = np.sort(gercek, axis=1)[:, -KARNE_SAAT:].sum(axis=1)
+        return np.take_along_axis(gercek, sec, 1).sum(axis=1), iyi
+
+    gelir, iyi = yakalanan(tahmin)
+    gelir_dun, _ = yakalanan(dun)
+    toplam = float(iyi.sum())
+    ufuklar = []
+    for u in (1, 3, 7, 30):
+        if n < EN_AZ_GUN + 3 * u:
+            continue
+        r = tahmin_et(replace(g, ayar=g.ayar | {"yontem": None, "senaryo": None}), u)
+        if r["mae"] is not None:
+            ufuklar.append(
+                {"gun": u, "mae": r["mae"], "oran": r["mae_orani"], "kopya_mae": r["basit_mae"]}
+            )
+    return {
+        "yontem": on,
+        "gunler": [(g.ilk_gun + timedelta(days=k)).date().isoformat() for k in kesimler],
+        "gercek": gercek.tolist(),
+        "tahmin": tahmin.tolist(),
+        "gun_mae": np.abs(gercek - tahmin).mean(axis=1).tolist(),
+        "yakalanan": np.divide(gelir, iyi, out=np.ones(len(iyi)), where=iyi > 0).tolist(),
+        "gelir_orani": float(gelir.sum()) / toplam if toplam > 0 else None,
+        "kopya_orani": float(gelir_dun.sum()) / toplam if toplam > 0 else None,
+        "olculer": _olculer(gercek[:, None], (gercek - tahmin)[:, None], (gercek - dun)[:, None]),
+        "ufuklar": ufuklar,
+    }
+
+
 def _olculer(gercek: np.ndarray, hata: np.ndarray, basit: np.ndarray) -> dict:
     """Tahminin doğruluk ölçüleri; hata = gerçek - tahmin, denemeler x gün x saat."""
     mutlak = np.abs(hata)

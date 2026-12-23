@@ -1,4 +1,5 @@
 // İşletme takvimi: hava ve PTF tahminiyle günlük, haftalık veya aylık plan. Kurallar: docs/kararlar/0009-isletme-takvimi.md
+import { kuralAyari } from "./kotlar.js";
 import { baslik, bilgi, debiYaz, dusuEgrisi, hesapGirdisi, kart, not, olcu, seviye, tesis } from "./ekranlar.js";
 import { neden } from "./neden.js";
 import { aylar, cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
@@ -20,7 +21,7 @@ function ayar() {
 }
 function girdi(i = u.secili()) {
   const g = hesapGirdisi(i), s = u.proje().santraller[i], t = tesis(i), a = { hacim_hm3: s.rezervuar.baslangic_hm3, ...(i === u.secili() ? ayar() : t.isletme) };
-  return { ad: s.ad, gun: a.gun, baslangic: a.baslangic, akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, santral: s.santral, rezervuar: g.rezervuar, baslangic_hm3: a.hacim_hm3, son_hacim_hm3: a.son_hacim_hm3 ?? null, dusu_egrisi: dusuEgrisi(i),
+  return { ad: s.ad, gun: a.gun, baslangic: a.baslangic, akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, santral: s.santral, rezervuar: g.rezervuar, baslangic_hm3: a.hacim_hm3, son_hacim_hm3: a.son_hacim_hm3 ?? null, kural: t.kural?.uygula ? kuralAyari(i) : null, dusu_egrisi: dusuEgrisi(i),
     yagis_normal_mm: t.yagis_mm ?? null, hava: a.hava ?? null, nehir: a.nehir ?? null, bugunku_akis_m3s: a.bugunku_akis ?? null, ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh };
 }
 // Akarsudaki bütün santraller, seçili santralin takvimiyle
@@ -38,7 +39,7 @@ async function hesapla(k) {
   try { sonuclar.set(k, await u.istek("takvim", girdi())); secili = 0; hata = null; u.bildir("Simülasyon hazır."); }
   catch (e) { hata = { k, metin: e.message }; u.bildir(e.message, true); }
   finally { hesapliyor = false; }
-  if (u.gorunum() === "takvim") u.ciz(); else u.agac();
+  if (["takvim", "teklif"].includes(u.gorunum())) u.ciz(); else u.agac();
 }
 export async function hesaplat(gun) {
   if (gun && ayar().gun !== gun) u.degistir(() => { ayar().gun = gun; });
@@ -67,7 +68,7 @@ export function takvimEkrani() {
   const alan = (o, k2, ek) => u.sayiAlani({ ...ek, deger: o[k2], yaz: (x) => { if (x === null) delete o[k2]; else o[k2] = x; setTimeout(u.ciz, 0); } });
   const konumAlani = (k2, ad) => u.sayiAlani({ ad, birim: "°", alt: k2 === "enlem" ? 34 : 24, ust: k2 === "enlem" ? 44 : 46, bos: true, deger: t.konum?.[k2], yaz: (x) => { t.konum = { ...(t.konum ?? { enlem: 39, boylam: 35 }), [k2]: x ?? 39 }; setTimeout(u.ciz, 0); } });
   const doluluk = u.sayiAlani({ ad: "Göldeki su", birim: "hm³", alt: r.min_hm3, ust: r.maks_hm3, deger: Math.min(r.maks_hm3, Math.max(r.min_hm3, a.hacim_hm3)), yaz: (x) => { a.hacim_hm3 = x; setTimeout(u.ciz, 0); } });
-  const amac = h("select", { id: "t-son", onchange: () => degis(() => { const v = amac.value; if (v === "oto") delete a.son_hacim_hm3; else a.son_hacim_hm3 = v === "koru" ? a.hacim_hm3 : r.min_hm3; }) }, [["oto", "Mevsime göre"], ["koru", "Aynı kalsın"], ["bos", "Suyu kullan"]].map(([v, ad]) => h("option", { value: v, selected: v === (a.son_hacim_hm3 == null ? "oto" : a.son_hacim_hm3 <= r.min_hm3 ? "bos" : "koru") }, ad)));
+  const amac = h("select", { id: "t-son", onchange: () => degis(() => { const v = amac.value; if (v === "hedef") return; if (v === "oto") delete a.son_hacim_hm3; else a.son_hacim_hm3 = v === "koru" ? a.hacim_hm3 : r.min_hm3; }) }, [["oto", "Mevsime göre"], ["koru", "Aynı kalsın"], ["bos", "Suyu kullan"], ...(a.son_hacim_hm3 > r.min_hm3 && a.son_hacim_hm3 !== a.hacim_hm3 ? [["hedef", `${sayi(a.son_hacim_hm3, 1)} hm³ kalsın`]] : [])].map(([v, ad]) => h("option", { value: v, selected: v === (a.son_hacim_hm3 == null ? "oto" : a.son_hacim_hm3 <= r.min_hm3 ? "bos" : a.son_hacim_hm3 === a.hacim_hm3 ? "koru" : "hedef") }, ad)));
   const kaynak = (ad, metin, iyi, ...dugme) => h("div", { class: "kaynak" }, h("span", { class: `nokta ${iyi ? "iyi" : "orta"}` }), h("span", {}, h("b", {}, `${ad}: `), metin), ...dugme);
   const hava = h("details", { class: "kart", open: acik }, h("summary", {}, "Hava ve akarsu tahmini"), h("div", { class: "izgara" }, h("div", {}, konumAlani("enlem", "Enlem"), konumAlani("boylam", "Boylam"), !t.yagis_mm && u.sayiAlani({ ad: "Yıllık yağış", birim: "mm", alt: 1, ust: 5000, bos: true, deger: null, ipucu: "Yağışın akışa etkisi için gerekir. Haritadan seçilen yerde kendiliğinden gelir.", yaz: (x) => { if (x) t.yagis_mm = [1.35, 1.2, 1.2, 1.2, 1.1, 0.7, 0.35, 0.3, 0.5, 0.95, 1.4, 1.75].map((v) => +(v * x / 12).toFixed(1)); setTimeout(u.ciz, 0); } }),
         h("div", { class: "ust" }, h("button", { onclick: havaAl }, "Tahmini al"), h("button", { onclick: () => degis(() => { a.hava = { tarih: Array.from({ length: a.gun }, (_, i) => ekle(a.baslangic, i)), yagis_mm: Array.from({ length: a.gun }, (_, i) => t.yagis_mm ? +(t.yagis_mm[+ekle(a.baslangic, i).slice(5, 7) - 1] / 30).toFixed(1) : 0), sicaklik: Array(a.gun).fill(10), kaynak: "elle" }; }) }, "Kendim yazacağım"), (a.hava || a.nehir) && h("button", { class: "sade", onclick: () => degis(() => { delete a.hava; delete a.nehir; }) }, "Tahmini sil")),

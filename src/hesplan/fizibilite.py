@@ -13,7 +13,7 @@ from scipy.optimize import linprog
 
 from hesplan import fiyat, su_yolu
 from hesplan.denetim import SenaryoHatasi, _sayi
-from hesplan.ekonomi import Proje, degerlendir
+from hesplan.ekonomi import Proje, degerlendir, karlilik
 from hesplan.havza import hat_kaybi
 from hesplan.makine import boru_kaybi_m
 from hesplan.senaryo import _dusu_egrisi
@@ -25,6 +25,9 @@ AY = np.repeat(np.arange(12), np.diff((0, *AY_SON)))  # 365 günün ayı
 CELIK_GERILMESI_PA = 140e6
 CELIK_KG_M3 = 7850
 PURUZLULUK_MM = 0.1
+TEPE_M = {"beton": 6.0, "dolgu": 8.0}
+TABAN_ORANI = 0.8
+EGIM_TOPLAMI = 3.5
 # Türbin tipinin yıl boyunca ortalama verim kaybı: kısmi yükte çalışmanın payı
 KISMI_YUK = 0.97
 # Birim maliyet kabulleri, ABD doları. Kullanıcı değiştirir.
@@ -82,14 +85,20 @@ def yil_fiyati(ptf: dict | None, ortalama_tl_mwh: float | None) -> tuple[np.ndar
     return np.column_stack([ay_serisi(np.maximum(0, ay_saat[:, s])) for s in range(24)]), kaynak
 
 
-def govde_hacmi_m3(tip: str, yukseklik_m: float, tepe_boyu_m: float) -> float:
-    """V biçimli vadide baraj gövdesi. Beton ağırlık: tepe 6 m, taban 0,8H; dolgu: tepe 8 m,
-    iki yüzün eğimleri toplamı 3,5 (yatay/düşey)."""
+def govde_hacmi_m3(
+    tip: str,
+    yukseklik_m: float,
+    tepe_boyu_m: float,
+    taban_orani: float | None = None,
+    egim_toplami: float | None = None,
+) -> float:
+    """V biçimli vadide baraj gövdesi. Beton ağırlık: tepe 6 m, taban `taban_orani` x yükseklik;
+    dolgu: tepe 8 m, iki yüzün eğimlerinin toplamı (yatay/düşey) `egim_toplami`."""
     h, b = yukseklik_m, tepe_boyu_m
     if tip == "beton":
-        return b * (0.4 * h**2 / 3 + 3 * h)
+        return b * ((taban_orani or TABAN_ORANI) / 2 * h**2 / 3 + TEPE_M[tip] / 2 * h)
     if tip == "dolgu":
-        return b * (1.75 * h**2 / 3 + 4 * h)
+        return b * ((egim_toplami or EGIM_TOPLAMI) / 2 * h**2 / 3 + TEPE_M[tip] / 2 * h)
     raise SenaryoHatasi("Baraj tipi beton veya dolgu olmalı")
 
 
@@ -104,6 +113,22 @@ def boru_agirligi_kg(cap_m: float, boy_m: float, brut_dusu_m: float) -> float:
     # Boru boyunca doğrusal artan basıncın ortalaması
     kalinlik = et_kalinligi_m(cap_m, brut_dusu_m / 2)
     return math.pi * cap_m * kalinlik * boy_m * CELIK_KG_M3
+
+
+def _dere(g: dict) -> dict | None:
+    """Santralin çıkışındaki dere yatağı; yazılmamışsa kuyruksuyu sabit sayılır."""
+    d = g.get("dere")
+    if not d:
+        return None
+    for k, ad, alt, ust in (
+        ("genislik_m", "Dere genişliği", 0.5, 5000),
+        ("egim", "Dere eğimi", 1e-5, 0.5),
+        ("manning", "Pürüzlülük", 0.01, 0.2),
+    ):
+        _sayi(ad, d.get(k))
+        if not alt <= d[k] <= ust:
+            raise SenaryoHatasi(f"{ad} {alt:g} ile {ust:g} arasında olmalı")
+    return d
 
 
 def _oku(g: dict) -> dict:
@@ -126,6 +151,8 @@ def _oku(g: dict) -> dict:
         "kayip": makine.get("boru_kaybi_m") or 0.0,
         "puruz": makine.get("boru_puruzlulugu_mm") or PURUZLULUK_MM,
         "yerel_k": makine.get("yerel_kayip_k") or 0.0,
+        "dere": _dere(g),
+        "ort_akis": float(np.mean(g["akis_m3s"])) if g.get("akis_m3s") is not None else 0.0,
         "sicaklik": 15.0 if makine.get("su_sicakligi_c") is None else makine["su_sicakligi_c"],
     }
 
@@ -134,6 +161,27 @@ def _boru_kaybi(o: dict, debi: float, cap: float | None) -> float:
     if cap and o["boy"]:
         return boru_kaybi_m(debi, cap, o["boy"], o["puruz"], o["yerel_k"], o["sicaklik"])
     return o["kayip"] * (debi / o["debi"]) ** 2
+
+
+def dere_derinligi(debi, genislik_m: float, egim: float, manning: float):
+    """Dikdörtgen kesitte düzgün akım derinliği (Manning), m."""
+    y = np.r_[0, np.geomspace(1e-3, 60, 1500)]
+    alan = genislik_m * y
+    q = alan * (alan / (genislik_m + 2 * y)) ** (2 / 3) * math.sqrt(egim) / manning
+    return np.interp(debi, q, y)
+
+
+def _kayip(o: dict, debi: float, cap: float | None) -> float:
+    """Tam debide boru kaybı ve kuyruksuyunun ortalama akıştakinden yükselmesi, m."""
+    return _boru_kaybi(o, debi, cap) + _kuyruk_yukselmesi(o, debi)
+
+
+def _kuyruk_yukselmesi(o: dict, debi: float) -> float:
+    d = o["dere"]
+    if not d:
+        return 0.0
+    n = (d["genislik_m"], d["egim"], d["manning"])
+    return max(0.0, float(dere_derinligi(debi, *n) - dere_derinligi(o["ort_akis"], *n)))
 
 
 def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0, acik=1.0) -> dict:
@@ -261,7 +309,14 @@ def maliyet(g: dict, o: dict, debi: float, cap: float | None, mw: float) -> list
     kalemler = []
     if baraj.get("yukseklik_m") and baraj.get("tepe_boyu_m"):
         tip = baraj.get("tip", "dolgu")
-        hacim = govde_hacmi_m3(tip, baraj["yukseklik_m"], baraj["tepe_boyu_m"])
+        egim = [baraj.get("memba_egimi"), baraj.get("mansap_egimi")]
+        hacim = govde_hacmi_m3(
+            tip,
+            baraj["yukseklik_m"],
+            baraj["tepe_boyu_m"],
+            baraj.get("taban_orani"),
+            (egim[0] or 1.9) + (egim[1] or 1.6) if any(egim) else None,
+        )
         kalemler.append(("Baraj gövdesi", hacim * b[f"{tip}_usd_m3"]))
     if cap and o["boy"]:
         ag = boru_agirligi_kg(cap, o["boy"], o["brut"])
@@ -310,7 +365,7 @@ def _girdi(g: dict):
 
 def _katsayi(o: dict, debi: float, cap: float | None, g: dict) -> tuple[float, float]:
     """MW / (m3/s) ve net düşü (tam debide); iletim kaybı düşülmüş."""
-    net = o["brut"] - _boru_kaybi(o, debi, cap)
+    net = o["brut"] - _kayip(o, debi, cap)
     if net <= o["brut"] / 2:
         return 0.0, net
     mw = 9.81 * debi * net * o["verim"] / 1000
@@ -400,7 +455,8 @@ def fizibilite(g: dict) -> dict:
     return {
         "guc_mw": mw,
         "net_dusu_m": net,
-        "boru_kaybi_m": o["brut"] - net,
+        "boru_kaybi_m": _boru_kaybi(o, o["debi"], o["cap"]),
+        "kuyruk_yukselmesi_m": _kuyruk_yukselmesi(o, o["debi"]),
         "enerji_mwh": float(enerji.sum()),
         "gelir_tl": float(gelir.sum()),
         "kapasite_faktoru": float(enerji.sum()) / (mw * 8760),
@@ -429,6 +485,7 @@ def fizibilite(g: dict) -> dict:
         "isletme_tl_yil": isletme,
         "ekonomi": asdict(e) | {"net_tl": [x.net_tl for x in e.yillar]},
         "tornado": tornado,
+        "karlilik": karlilik(proje),
     }
 
 
@@ -464,10 +521,13 @@ def tasarim(g: dict) -> dict:
         }
 
     ort = float(akis.mean())
+    if g.get("yer"):  # yalnız yere göre öneri: yükseklik ve güç birlikte
+        debiler = sorted({_yuvarla(ort * x) for x in (0.7, 1, 1.6, 2.5)})
+        return {"yer": _yer_tara(g, o, akis, can, yil_f, npv, debiler), "ortalama_m3s": ort}
     debiler = {_yuvarla(ort * x) for x in (0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4)}
     debiler = sorted({d for d in debiler if abs(d / o["debi"] - 1) > 0.05} | {o["debi"]})
     # Kayıp her debide şimdiki boruda olduğu kadar alınır; güç sonra gerçek çapla hesaplanır
-    kayip, dusu = _boru_kaybi(o, o["debi"], o["cap"]), g.get("dusu_egrisi")
+    kayip, dusu = _kayip(o, o["debi"], o["cap"]), g.get("dusu_egrisi")
     planlar = {d: _yil_plani(d, g["rezervuar"], akis, can, yil_f, dusu, kayip) for d in debiler}
     noktalar = []
     for d in debiler:
@@ -536,13 +596,17 @@ def su_yolu_incele(g: dict) -> dict:
     return su_yolu.incele(girdi | ek) | {"kalinlik_mm": kalinlik}
 
 
-def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:
+def _yukseklik_tara(
+    g, o, akis, can, yil_f, npv, debi=None, cap=None, paylar=None, tipler=None
+) -> list[dict]:
     """Baraj alçaldıkça düşü, hacim ve gövde birlikte küçülür. Haritadaki eğrinin üstüne çıkılmaz."""
     baraj = g.get("baraj") or {}
     egri, h = baraj.get("egri"), baraj.get("yukseklik_m")
     if not egri or not h or not baraj.get("tepe_boyu_m"):
         return []
-    dere = egri[-1][0] - h
+    dere = baraj.get("dere_kotu_m", egri[-1][0] - h)
+    if debi is None:
+        debi, cap = o["debi"], o["cap"]
     kot, hacim = [dere] + [n[0] for n in egri], [0.0] + [n[1] for n in egri]
     oran = baraj.get("en_az_oran", 0.6)
 
@@ -551,7 +615,7 @@ def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:
         return float(np.interp((ust + alt) / 2, hacim, kot)), float(alt), float(ust)
 
     simdiki, sonuc = orta_kot(h)[0], []
-    kayip = _boru_kaybi(o, o["debi"], o["cap"])
+    kayip = _kayip(o, debi, cap)
 
     def dusu(alt, ust):
         if g.get("dusu_egrisi") is None:
@@ -559,7 +623,7 @@ def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:
         v = np.linspace(alt, ust, 31)
         return np.c_[v, o["brut"] - simdiki + np.interp(v, hacim, kot)].tolist()
 
-    for pay in (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0):
+    for pay in paylar or (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0):
         orta, alt, ust = orta_kot(h * pay)
         brut = o["brut"] - (simdiki - orta)
         if brut <= 1 or ust <= alt:
@@ -570,16 +634,43 @@ def _yukseklik_tara(g, o, akis, can, yil_f, npv) -> list[dict]:
             # V vadi kabulü: tepe boyu yükseklikle orantılı kısalır
             "baraj": baraj | {"yukseklik_m": h * pay, "tepe_boyu_m": baraj["tepe_boyu_m"] * pay},
         }
-        n = npv(
-            o["debi"],
-            o["cap"],
-            _yil_plani(o["debi"], rez, akis, can, yil_f, dusu(alt, ust), kayip),
-            o | {"brut": brut},
-            g2,
-        )
-        if n:
-            sonuc.append(n | {"yukseklik_m": h * pay, "hacim_hm3": ust})
+        plan = _yil_plani(debi, rez, akis, can, yil_f, dusu(alt, ust), kayip)
+        denenen = []
+        for tip in tipler or (baraj.get("tip"),):
+            n = npv(debi, cap, plan, o | {"brut": brut}, g2 | {"baraj": g2["baraj"] | {"tip": tip}})
+            if n:
+                denenen.append(n | {"tip": tip})
+        if denenen:
+            n = max(denenen, key=lambda x: x["npv_tl"])
+            sonuc.append(n | {"yukseklik_m": h * pay, "hacim_hm3": ust, "aktif_hm3": ust - alt})
     return sonuc
+
+
+def _yer_tara(g, o, akis, can, yil_f, npv, debiler) -> list[dict]:
+    """Her baraj yüksekliği için en iyi güç ve gövde tipi. Arazi eğrisi yoksa V vadi kabulü."""
+    baraj = g.get("baraj") or {}
+    h = baraj.get("yukseklik_m")
+    if not h or not baraj.get("tepe_boyu_m"):
+        raise SenaryoHatasi("Yere göre öneri için baraj yüksekliği ve tepe boyu gerekli")
+    paylar = (0.4, 0.55, 0.7, 0.85, 1.0)
+    if not baraj.get("egri"):
+        paylar += (1.2, 1.4)
+        ust = g["rezervuar"]["maks_hm3"]
+        z = np.linspace(0, 1.4, 57)[1:]
+        baraj = baraj | {"egri": [[h * x, ust * x**2.5] for x in z.tolist()], "dere_kotu_m": 0.0}
+    en_iyi = {}
+    for debi in debiler:
+        # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
+        cap = o["cap"] and round(o["cap"] * math.sqrt(debi / o["debi"]), 2)
+        for x in _yukseklik_tara(
+            g | {"baraj": baraj}, o, akis, can, yil_f, npv, debi, cap, paylar, ("beton", "dolgu")
+        ):
+            onceki = en_iyi.get(x["yukseklik_m"])
+            if onceki is None or x["npv_tl"] > onceki["npv_tl"]:
+                en_iyi[x["yukseklik_m"]] = x
+    if not en_iyi:
+        raise SenaryoHatasi("Bu yerde denenen hiçbir yükseklikte üretim çıkmadı")
+    return [en_iyi[k] for k in sorted(en_iyi)]
 
 
 def _yuvarla(x: float) -> float:

@@ -302,3 +302,15 @@ def test_goz_onune_alinan_seviye_tasarimda_da_ayni():
     assert f.tasarim(g)["simdiki"]["npv_tl"] == pytest.approx(r["ekonomi"]["npv_tl"], rel=1e-9)
     assert r["enerji_mwh"] <= r["guc_mw"] * 8760
     assert r["seviye_kazanci"] > 0
+
+
+def test_yere_gore_baraj_onerisi():
+    """Haritasız V vadide hacim yüksekliğin 2,5. kuvvetiyle büyür."""
+    g = girdi(yer=True, baraj={"tip": "beton", "yukseklik_m": 40, "tepe_boyu_m": 160})
+    r = f.tasarim(g)["yer"]
+    h, v = [x["yukseklik_m"] for x in r], [x["hacim_hm3"] for x in r]
+    tam = g["baraj"]["yukseklik_m"]
+    assert tam in h and max(h) == pytest.approx(1.4 * tam)
+    for a, b in zip(h, v, strict=True):
+        assert b == pytest.approx(g["rezervuar"]["maks_hm3"] * (a / tam) ** 2.5, rel=0.01)
+    assert {x["tip"] for x in r} <= {"beton", "dolgu"}
