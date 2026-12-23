@@ -9,6 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
+from hesplan import fiyat
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.uygulama import depo, model
@@ -95,6 +96,12 @@ ISLEMLER = {
     "calistir": lambda i: model.calistir(i["proje"]),
     "ekonomi": lambda i: model.ekonomi_hesapla(i["proje"]),
     "makine": lambda i: model.makine_bilgisi(i["santral"]),
+    "ptf_oku": lambda i: fiyat.metinden(i["metin"], i.get("baslangic")),
+    "ptf_ornek": lambda i: fiyat.sentetik_gecmis(),
+    "ptf_tahmin": lambda i: fiyat.tahmin_et(fiyat.gecmis_kur(i["ptf"]), i["gun"]),
+    "ptf_oran": lambda i: fiyat.gerceklesme_orani(
+        fiyat.gecmis_kur(i["ptf"]), model.kaskata_cevir(i["proje"])
+    ),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
     "disa_aktar": _disa_aktar,

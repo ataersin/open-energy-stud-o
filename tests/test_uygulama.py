@@ -166,3 +166,11 @@ def test_hata_ekran_diliyle_gelir(sunucu):
     hata = json.loads(metin)["hata"]
     assert "Santral 1: Başlangıç hacmi" in hata and "_hm3" not in hata
     assert ekran_dili("net_dusu_m pozitif olmalı: 0") == "Net düşü pozitif olmalı: 0"
+
+
+def test_ptf_istekleri(sunucu):
+    ptf = json.loads(iste(sunucu, "/api/ptf_ornek", {})[1])
+    kod, metin = iste(sunucu, "/api/ptf_tahmin", {"ptf": ptf, "gun": 1})
+    assert kod == 200 and len(json.loads(metin)["tahmin"]) == 24
+    kod, metin = iste(sunucu, "/api/ptf_oku", {"metin": "2500\n2600", "baslangic": "2026-01-01"})
+    assert kod == 400 and "24 saatlik" in json.loads(metin)["hata"]
