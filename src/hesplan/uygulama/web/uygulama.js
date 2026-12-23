@@ -6,6 +6,7 @@ import { ikon } from "./ikon.js";
 import { kesit } from "./kesit.js";
 import { neden } from "./neden.js";
 import * as ayarlar from "./ayarlar.js";
+import * as ptf from "./ptf.js";
 import * as takvim from "./takvim.js";
 import * as suyolu from "./suyolu.js";
 import * as taskin from "./taskin.js";
@@ -333,11 +334,6 @@ async function doldur(k) {
   degistir(() => k[c.j].dizi().fill(c.x)); await ciz();
 }
 
-// ---- PTF ekranı ----
-const UFUKLAR = [[1, "Yarın (1 gün)"], [7, "1 hafta"], [30, "1 ay"], [365, "1 yıl"]];
-let ptfUfuk = 1, ptfSonuc = null, ptfAnahtar = "";
-const tarihYaz = (t) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;
-const gunEkle = (iso, g) => new Date(Date.parse(iso.slice(0, 10) + "T00:00Z") + g * 864e5).toISOString().slice(0, 10);
 async function fiyatiKullan(baslangic, fiyat, ad) {
   const n = proje.fiyat_tl_mwh.length;
   if (proje.adim_saat !== 1 && !await soru("Model saatlik olsun mu?", `Fiyatlar saatlik, model ise ${sayiYaz(proje.adim_saat)} saatlik adımlarla kurulu. Devam ederseniz adım 1 saat olur; su verisindeki sayılar aynı kalır, yalnız zamanları değişir.`, [["Vazgeç", false], ["Saatlik yap", true, true]])) return;
@@ -345,64 +341,6 @@ async function fiyatiKullan(baslangic, fiyat, ad) {
   gorunum = "veri"; veriSayfasi = 0; await ciz();
   bildir(`${ad} modele yazıldı: ${sayi(fiyat.length)} saat.` + (fiyat.length > n ? " Su serileri son değerleriyle uzatıldı, kontrol edin." : fiyat.length < n ? " Su serileri bu döneme göre kısaldı." : ""));
 }
-async function ptfAl(v) {
-  degistir(() => { proje.ptf = { ilk_gun: v.ilk_gun, fiyat_tl_mwh: v.fiyat_tl_mwh, ...(v.sentetik ? { sentetik: true } : {}) }; });
-  await ciz(); bildir([`${sayi(v.fiyat_tl_mwh.length / 24)} günlük fiyat alındı.`, ...v.notlar].join(" "));
-}
-async function ptfEkrani() {
-  const p = proje.ptf, metin = h("textarea", { id: "ptf-metin", rows: 6, spellcheck: "false", style: "width:100%;font:inherit;padding:8px", placeholder: "01.12.2026  00:00  2.500,00" });
-  const bas = h("input", { type: "date", id: "ptf-bas" });
-  const dosya = h("input", { type: "file", accept: ".csv,.txt,text/csv,text/plain", hidden: true, onchange: dene(async () => { if (dosya.files[0]) await ptfAl(await istek("ptf_oku", { metin: await dosya.files[0].text() })); }) });
-  const giris = h("div", {},
-    h("p", { class: "not" }, "EPİAŞ Şeffaflık Platformu'nda Piyasa Takas Fiyatı tablosunu Excel olarak indirin; tarih, saat ve TL fiyat sütunlarını kopyalayıp buraya yapıştırın. Yalnız fiyat sütununu yapıştırırsanız ilk günün tarihini de seçin. Bir yıldan uzun geçmiş, uzun dönem tahminini iyileştirir."),
-    metin, h("div", { class: "ust", style: "margin-top:8px" }, h("label", { for: "ptf-bas" }, "İlk gün (yalnız fiyat yapıştırıldıysa)"), bas,
-      h("button", { class: "ana", onclick: dene(async () => ptfAl(await istek("ptf_oku", { metin: metin.value, baslangic: bas.value || null }))) }, "Geçmişi al"),
-      h("button", { onclick: () => dosya.click() }, "CSV dosyasından al"), dosya,
-      h("button", { class: "sade", onclick: dene(async () => ptfAl(await istek("ptf_ornek"))) }, "Denemek için uydurma geçmiş kullan")));
-  if (!p) return [h("h1", {}, "PTF tahmini"), h("p", {}, "Geçmiş fiyatlardan yarının, haftanın, ayın veya yılın saatlik fiyatını tahmin eder; planı bu fiyata göre yaparsınız."), h("section", { class: "kart" }, h("h2", {}, "Geçmiş fiyatlar"), giris)];
-  const gun = p.fiyat_tl_mwh.length / 24, sonGun = gunEkle(p.ilk_gun, gun - 1), anahtar = `${projeNo} ${ptfUfuk} ${p.ilk_gun} ${p.fiyat_tl_mwh.length} ${p.fiyat_tl_mwh.reduce((a, b) => a + b, 0)}`;
-  let hata = null;
-  if (ptfAnahtar !== anahtar) { ptfSonuc = null; try { ptfSonuc = await istek("ptf_tahmin", { ptf: p, gun: ptfUfuk }); ptfAnahtar = anahtar; } catch (e) { hata = e.message; } }
-  const r = ptfSonuc, ufuk = h("select", { id: "ptf-ufuk", onchange: () => { ptfUfuk = +ufuk.value; ciz(); } }, UFUKLAR.map(([v, a]) => h("option", { value: v, selected: v === ptfUfuk }, a)));
-  const kopya = (g) => dene(() => fiyatiKullan(gunEkle(p.ilk_gun, gun), p.fiyat_tl_mwh.slice(-24 * g), g === 1 ? "Son günün fiyatı" : "Son haftanın fiyatı"));
-  const oran = h("div", {});
-  const cizim = () => {
-    const once = Math.min(gun, ptfUfuk <= 7 ? 7 : 28) * 24, gecmisF = p.fiyat_tl_mwh.slice(-once), n = r.tahmin.length, zaman = [];
-    for (let i = 0; i < once + n; i++) { const g = gunEkle(p.ilk_gun, gun - once / 24 + Math.floor(i / 24)); zaman.push(`${g.slice(8)}.${g.slice(5, 7)} ${String(i % 24).padStart(2, "0")}:00`); }
-    if (ptfUfuk > 14) {  // aylarca saatlik çizgi okunmaz; günlük ortalama çizilir
-      const gunluk = (d) => Array.from({ length: d.length / 24 }, (_, i) => d.slice(24 * i, 24 * i + 24).reduce((a, b) => a + b, 0) / 24), o = once / 24;
-      return zamanGrafikleri(zaman.filter((_, i) => i % 24 === 0).map((z) => z.slice(0, 5)), [{ ad: "Günlük ortalama fiyat", birim: "TL/MWh", basamak: 0, boy: 220, seriler: [{ ad: "Geçmiş", renk: KOYU, veri: gunluk(gecmisF) }, { ad: "Tahmin", renk: MAVI, veri: [...Array(o).fill(NaN), ...gunluk(r.tahmin)] }] }], { secili: o }).el;
-    }
-    const bosluk = Array(once).fill(NaN), dizi = (d) => [...bosluk, ...d];
-    return zamanGrafikleri(zaman, [{ ad: "Saatlik fiyat", birim: "TL/MWh", basamak: 0, boy: 220, seriler: [{ ad: "Geçmiş", renk: KOYU, veri: gecmisF }, { ad: "Tahmin", renk: MAVI, veri: dizi(r.tahmin) },
-      ...(r.p10 ? [{ ad: "%10 alt", renk: "#8fb8c8", veri: dizi(r.p10) }, { ad: "%90 üst", renk: "#e0a98a", veri: dizi(r.p90) }] : [])] }], { secili: once }).el;
-  };
-  return [h("div", { class: "ust" }, h("h1", {}, "PTF tahmini"), h("div", { class: "sag ust" }, h("label", { for: "ptf-ufuk" }, "Tahmin süresi"), ufuk, r && h("button", { class: "ana", onclick: dene(() => fiyatiKullan(r.baslangic, r.tahmin, "Tahmin")) }, "Tahmini modelde kullan"))),
-    h("p", { class: "not" }, `Geçmiş: ${tarihYaz(p.ilk_gun)} - ${tarihYaz(sonGun)}, ${sayi(gun)} gün.` + (p.sentetik ? " Bu geçmiş uydurmadır, gerçek PTF değildir." : "")),
-    hata && h("p", { class: "bilgi hata" }, hata),
-    r && h("section", { class: "kart" },
-      h("div", { class: "olculer" }, olcu("Ortalama tahmin", sayi(r.tahmin.reduce((a, b) => a + b, 0) / r.tahmin.length), "TL/MWh"),
-        r.mae !== null && olcu("Ortalama hata", sayi(r.mae), "TL/MWh"), r.mae_orani !== null && olcu("Ortalama fiyata göre hata", "%" + sayi(100 * r.mae_orani, 1), "")),
-      cizim(),
-      h("p", { class: "not" }, `Yöntem: ${r.yontem}. ` + (r.deneme_sayisi ? `Hata, geçmişte ${r.deneme_sayisi} ayrı günden yapılan denemelerden bulundu; ${ptfUfuk <= 14 ? "gerçek fiyat, denemelerin yaklaşık onda sekizinde alt ve üst çizgi arasındaydı." : "saatlik fiyat içindir."}` : "Geçmiş kısa olduğu için hata payı ölçülemedi.")),
-      ptfUfuk > 14 && h("p", { class: "bilgi" }, `Uzun dönem tahmini saatlik iniş çıkışı değil, ortalamayı verir. Bu yüzden gerçek gelir fırsatı olduğundan düşük görünebilir.${gun < 365 ? " Geçmiş bir yıldan kısa olduğu için mevsim etkisi de yok." : ""}`)),
-    r && h("div", { class: "izgara" },
-      h("section", { class: "kart tablo" }, h("h2", {}, r.ortalamalar.birim === "Ay" ? "Aylık ortalamalar" : r.ortalamalar.birim === "Hafta" ? "Haftalık ortalamalar" : "Günlük ortalamalar"),
-        h("table", {}, h("thead", {}, h("tr", {}, [r.ortalamalar.birim, "Ortalama", "Ucuz saat", "Pahalı saat"].map((b) => h("th", {}, b)))), h("tbody", {}, r.ortalamalar.satirlar.map(([a, ...d]) => h("tr", {}, h("td", {}, a), d.map((x) => h("td", {}, sayi(x)))))))),
-      r.yontemler.length > 0 && h("section", { class: "kart tablo" }, h("h2", {}, "Denenen yöntemler"), h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Yöntem"), h("th", {}, "Ortalama hata"))), h("tbody", {}, r.yontemler.map(([a, x]) => h("tr", { class: a === r.yontem ? "secili" : null }, h("td", { style: "white-space:normal" }, a), h("td", {}, sayi(x)))))))),
-    h("section", { class: "kart" }, h("h2", {}, "Tahmin yerine gerçekleşen fiyatı kopyala"), h("div", { class: "ust" }, h("button", { onclick: kopya(1) }, "Son günü kopyala"), gun >= 7 && h("button", { onclick: kopya(7) }, "Son haftayı kopyala"))),
-    h("section", { class: "kart" }, h("h2", {}, "Tahminle çalışmak ne kadar gelir kaybettirir?"), h("p", { class: "not" }, "Son 14 gün için, bir gün önceden yapılan tahminle plan kurulur ve gerçek fiyatla satılır. Sonuç, fiyatı önceden bilen planla karşılaştırılır. Modelin ilk 24 saatindeki su kullanılır."),
-      h("button", { onclick: dene(async () => {
-        oran.replaceChildren(h("p", { class: "not" }, "Hesaplanıyor"));
-        try {
-          const o = await istek("ptf_oran", { ptf: p, proje: Object.fromEntries(MODEL.map((k) => [k, proje[k]])) });
-          oran.replaceChildren(h("p", {}, `Tahminle yapılan plan, fiyatı bilen planın gelirinin %${sayi(100 * o.oran, 1)} kadarını getirdi (${o.gun} gün).`),
-            proje.ekonomi ? h("button", { onclick: () => { degistir(() => { proje.ekonomi.gelir_gerceklesme_orani = Math.max(0.01, +o.oran.toFixed(3)); }); bildir("Gelir gerçekleşme oranı ekonomik analize yazıldı."); } }, "Bu oranı ekonomik analizde kullan") : "");
-        } catch (e) { oran.replaceChildren(h("p", { class: "bilgi hata" }, e.message)); }
-      }) }, "Son 14 günde dene"), oran),
-    h("details", { class: "kart" }, h("summary", {}, "Geçmiş fiyatları değiştir"), giris)];
-}
-
 // ---- Simülasyon ----
 async function calistir() {
   if (hesapliyor || hataliAlanlar.size) return;
@@ -652,8 +590,8 @@ async function yeniYol(yol, ekran) {
 }
 function baslangicaDon() { devamEdilecek = anlamli(proje) ? proje : null; gorunum = "baslangic"; ciz(); }
 const anlamli = (p) => p && (p.calismalar.length > 0 || p.harita || p.ptf || p.ad !== acilis.yeni.ad || modelMetni(p) !== modelMetni(acilis.yeni));
-const ortak = { projeNo: () => projeNo, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, sonProje: () => devamEdilecek, devam: () => { gorunum = calisma ? "sonuc" : proje.yol === "islet" ? "takvim" : "genel"; ciz(); }, makineKarti, ustSantral, TURBINLER, turbinAdi };
-ekranlar.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(ortak); ayarlar.bagla(ortak); baslangic.bagla(ortak);
+const ortak = { fiyatiKullan, modelVerisi: () => Object.fromEntries(MODEL.map((k) => [k, proje[k]])), projeNo: () => projeNo, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, sonProje: () => devamEdilecek, devam: () => { gorunum = calisma ? "sonuc" : proje.yol === "islet" ? "takvim" : "genel"; ciz(); }, makineKarti, ustSantral, TURBINLER, turbinAdi };
+ekranlar.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(ortak); ayarlar.bagla(ortak); ptf.bagla(ortak); baslangic.bagla(ortak);
 
 let cizSirasi = 0;
 async function ciz() {
@@ -661,7 +599,7 @@ async function ciz() {
   hataliAlanlar.clear();  // ekran geçerli değerlerle yeniden çizilir
   agac();
   document.body.classList.toggle("acilis", gorunum === "baslangic");
-  const ekran = { baslangic: baslangic.baslangicEkrani, genel: ekranlar.genelEkrani, sihirbaz: ekranlar.sihirbazEkrani, hidroloji: ekranlar.hidrolojiEkrani, baraj: ekranlar.barajEkrani, suyolu: suyolu.suyoluEkrani, ayarlar: ayarlar.ayarlarEkrani, turbin: ekranlar.turbinEkrani, sebeke: ekranlar.sebekeEkrani, izin: ekranlar.izinEkrani, fizibilite: ekranlar.fizibiliteEkrani, tasarim: ekranlar.tasarimEkrani, takvim: takvim.takvimEkrani, taskin: taskin.taskinEkrani, veri: veriEkrani, ptf: ptfEkrani, harita: haritaCiz, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, kiyas: kiyasEkrani }[gorunum];
+  const ekran = { baslangic: baslangic.baslangicEkrani, genel: ekranlar.genelEkrani, sihirbaz: ekranlar.sihirbazEkrani, hidroloji: ekranlar.hidrolojiEkrani, baraj: ekranlar.barajEkrani, suyolu: suyolu.suyoluEkrani, ayarlar: ayarlar.ayarlarEkrani, turbin: ekranlar.turbinEkrani, sebeke: ekranlar.sebekeEkrani, izin: ekranlar.izinEkrani, fizibilite: ekranlar.fizibiliteEkrani, tasarim: ekranlar.tasarimEkrani, takvim: takvim.takvimEkrani, taskin: taskin.taskinEkrani, veri: veriEkrani, ptf: ptf.ptfEkrani, harita: haritaCiz, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, kiyas: kiyasEkrani }[gorunum];
   const icerik = await ekran();
   if (no !== cizSirasi) return;
   const odak = document.activeElement?.closest("main") && document.activeElement.id;  // sekme tuşuyla ilerlerken yer kaybolmasın

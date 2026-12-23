@@ -86,7 +86,8 @@ def fiyat_tahmini(ptf: dict | None, ortalama: float | None, ilk: date, gun: int)
         }
     if ptf.get("sentetik"):  # uydurma geçmişin tarihi yoktur; başlangıçtan bir gün önce bitirilir
         once = timedelta(days=len(ptf["fiyat_tl_mwh"]) // 24)
-        ptf = ptf | {"ilk_gun": f"{ilk - once}T00:00+03:00"}
+        yeni = {"ilk_gun": f"{ilk - once}T00:00+03:00"}
+        ptf = ptf | yeni | ({"etken": ptf["etken"] | yeni} if ptf.get("etken") else {})
     g = fiyat.gecmis_kur(ptf)
     bosluk = (ilk - g.son.date()).days
     if bosluk < 0:  # geçmiş bu günleri içeriyor
