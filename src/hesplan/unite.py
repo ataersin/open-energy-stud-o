@@ -306,7 +306,9 @@ class _Model(_KaskatModeli):
         """Üretim - satılan = fazla - eksik. İkisi de fiyatın `sapma_orani` kadarına mal olur."""
         satilan = np.array(kaskat.satilan_mw, float)
         k = len(satilan)
-        bedel = kaskat.sapma_orani * np.abs(self.fiyat[:k]) * self.adim_saat / self.olcek
+        bedel = (
+            np.asarray(kaskat.sapma_orani) * np.abs(self.fiyat[:k]) * self.adim_saat / self.olcek
+        )
         fazla, eksik = self._ekle(k, bedel, (0, np.inf)), self._ekle(k, bedel, (0, np.inf))
         t, sec = np.arange(k), adim < k
         esit.append(

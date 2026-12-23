@@ -28,6 +28,8 @@ HIZLI = {"mip_rel_gap": 2e-3, "time_limit": 1}  # denemede gün başına yirmiye
 EGRI_HATASI = 0.01  # kaba eğri parçaları çözümü hızlandırır; gelir gerçek eğriyle hesaplanır
 EN_COK_GUN = 20
 BUTCE_S = 60  # zor çözülen santralde bu süreden sonra yeni gün denenmez
+GIP_KAPANIS = 2  # teslimattan 60 dk önce kapanır: şu anki saatin içinden iki saat sonrası açıktır
+DENGESIZLIK = 0.06  # EPDK 2026, sistem açığındaki eksik üretim; kapanmış saatte temkinli bedel
 DEGISTI = 0.02  # akış, planın kullandığı tahminden bu kadar saparsa plan yenilenir
 
 
@@ -36,7 +38,7 @@ class _Tesis:
     santral: Santral
     rez: Rezervuar
     hedef_hm3: float  # ufuk sonunda istenen hacim
-    sapma: float
+    sapma: float | np.ndarray  # ufkun her saati için ayrı da olabilir
 
     @property
     def birim(self) -> float:
@@ -131,7 +133,9 @@ def _coz(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, yol):
             plan_fiyati=plan_fiyati,
             turbin_tavani_m3s=tavan,
             satilan_mw=None if satilan is None or len(satilan) == 0 else tuple(satilan),
-            sapma_orani=t.sapma,
+            sapma_orani=t.sapma
+            if np.ndim(t.sapma) == 0 or satilan is None
+            else tuple(np.asarray(t.sapma)[: len(satilan)].tolist()),
             egri_hatasi=EGRI_HATASI,
         )
         try:
@@ -245,8 +249,8 @@ def _dizi(ad: str, x, en_cok: int) -> list[float]:
     return x
 
 
-def simdiki_plan(g: dict) -> dict:
-    """Santralin şu anki durumundan yarının sonuna kadar saatlik ünite ve yük planı."""
+def _simdi(g: dict):
+    """Şu anki durum: (tesis, veri, geçmiş ünite sayıları, fiyat, satılan, akış, can suyu)."""
     t, veri = _oku(g)
     m, saat = t.santral.makine, g["saat"]
     if not isinstance(saat, int) or not 0 <= saat <= 23:
@@ -270,7 +274,14 @@ def simdiki_plan(g: dict) -> dict:
         if g["akis_simdi_m3s"] < 0:
             raise SenaryoHatasi("Şu anki akış negatif olamaz")
         akis = _guncel_akis(akis, g["akis_simdi_m3s"])
-    can, p, sat = veri["can"][saat:], fiyatlar[saat:], satilan[saat:]
+    veri["bilinen_fiyat"] = max(0, len(bilinen) - saat)
+    return t, veri, gecmis, fiyatlar[saat:], satilan[saat:], akis, veri["can"][saat:]
+
+
+def simdiki_plan(g: dict) -> dict:
+    """Santralin şu anki durumundan yarının sonuna kadar saatlik ünite ve yük planı."""
+    t, veri, gecmis, p, sat, akis, can = _simdi(g)
+    m, saat = t.santral.makine, g["saat"]
     q, u = _planla(t, g["hacim_hm3"], gecmis, akis, can, p, sat)
     y = _Gidis([g["hacim_hm3"]], list(gecmis), [], [], [])
     for i in range(len(p)):
@@ -282,7 +293,7 @@ def simdiki_plan(g: dict) -> dict:
     return {
         "saat": saat,
         "fiyat": p.tolist(),
-        "bilinen_fiyat": max(0, len(bilinen) - saat),
+        "bilinen_fiyat": veri["bilinen_fiyat"],
         "fiyat_kaynagi": veri["fiyat_kaynagi"],
         "akis": akis.tolist(),
         "unite": u,
@@ -298,6 +309,74 @@ def simdiki_plan(g: dict) -> dict:
         "unite_sayisi": m.unite_sayisi,
         "birim_debi_m3s": t.birim,
         "paylasim": yuk_tablosu(t.santral, t.rez.dusu(g["hacim_hm3"])),
+    }
+
+
+def gip(g: dict) -> dict:
+    """Gün içi piyasasında hangi saatte alıp hangi saatte satmalı?
+
+    Satılan üretim teslim edilir veya farkı GİP'te kapatılır. Bu yüzden GİP fiyatı yazılan saatte
+    üretimin değeri o fiyattır ve satılandan sapma yalnız alış satış makasına mal olur. Kapanmış
+    saatlerde fark dengesizliğe düşer."""
+    t, _, gecmis, p, sat, akis, can = _simdi(g)
+    saat, makas = g["saat"], g.get("makas_orani", 0.01)
+    _sayi("Alış satış makası", makas)
+    if not 0 <= makas <= 0.5:
+        raise SenaryoHatasi("Alış satış makası %0 ile %50 arasında olmalı")
+    if not sat:
+        raise SenaryoHatasi("Önce gün öncesinde satılan saatlik üretimi yazın")
+    fiyatlar = list(g.get("gip_fiyat") or [])
+    if len(fiyatlar) > UFUK:
+        raise SenaryoHatasi(f"GİP fiyatı en çok {UFUK} saat olabilir")
+    n = len(p)
+    sat = np.r_[sat, np.zeros(max(0, 24 - saat - len(sat)))][
+        :n
+    ]  # bugünün yazılmayan saati: satış yok
+    sapma, deger, acik = np.full(n, DENGESIZLIK), p.copy(), np.zeros(n, bool)
+    for i in range(GIP_KAPANIS, len(sat)):
+        x = fiyatlar[saat + i] if saat + i < len(fiyatlar) else None
+        if x is None:
+            continue
+        _sayi("GİP fiyatı", x)
+        deger[i], sapma[i], acik[i] = x, makas, True
+    if not acik.any():
+        raise SenaryoHatasi(
+            "Alım satıma açık saat yok. En az bir saat için GİP fiyatı yazın; "
+            f"en erken {saat + GIP_KAPANIS}:00 teslimatı açıktır"
+        )
+    # Karşılaştırma: satılan üretimi teslim eden, sapmaktan kaçınan işletme
+    eski = _planla(replace(t, sapma=1.0), g["hacim_hm3"], gecmis, akis, can, p, sat)
+    t = replace(t, sapma=sapma)
+    yeni = _planla(t, g["hacim_hm3"], gecmis, akis, can, deger, sat)
+    yollar = [_yurut(t, g["hacim_hm3"], gecmis, *x, akis, can) for x in (eski, yeni)]
+    tl = [_deger(t, y, len(gecmis), deger, sat) for y in yollar]
+    y = yollar[int(tl[1] > tl[0])]
+    islemler = []
+    for i in np.flatnonzero(acik):
+        lot = int((y.guc[i] - sat[i]) * 10 + math.copysign(1e-6, y.guc[i] - sat[i]))
+        if lot:
+            islemler.append(
+                {
+                    "saat": int(saat + i),
+                    "yon": "sat" if lot > 0 else "al",
+                    "mwh": abs(lot) / 10,
+                    "fiyat": float(deger[i]),
+                    "tl": lot / 10 * float(deger[i]) - abs(lot) / 10 * makas * abs(float(deger[i])),
+                }
+            )
+    return {
+        "saat": saat,
+        "islemler": islemler,
+        "kazanc_tl": max(0.0, tl[1] - tl[0]),
+        "nakit_tl": sum(x["tl"] for x in islemler),
+        "satilan": sat.tolist(),
+        "once": yollar[0].guc,
+        "sonra": y.guc,
+        "hacim_once": yollar[0].hacim[1:],
+        "hacim_sonra": y.hacim[1:],
+        "fiyat": p.tolist(),
+        "gip": [float(x) if a else None for x, a in zip(deger, acik, strict=True)],
+        "acik": acik.tolist(),
     }
 
 

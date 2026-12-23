@@ -30,6 +30,8 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **Suyun özellikleri:** sıcaklık, kum, buz ve çözünmüş gazın yıllık üretime etkisi, çark aşınması ve en ucuz onarım aralığı. [Kurallar](docs/kararlar/0015-su-ozellikleri.md)
 - **Gün içi plan:** şu anki göl, akış ve ünite durumundan saat saat ünite ve yük kararı; planı gün içinde yenilemenin kazancı. [Kurallar](docs/kararlar/0016-gun-ici-plan.md)
 - **Satış teklifi:** planın ilk gününden lotlu saatlik ve blok teklif tablosu; satmayıp saklamanın daha kârlı olduğu en düşük fiyat; Excel dosyası.
+- **Ortak teklif:** aynı akarsudaki santraller birlikte planlanır; saat saat, hangi fiyattan kaç MWh satılacağı.
+- **Gün içi piyasası (GİP):** satılmış üretimin üstüne hangi saatte alım, hangi saatte satım kârlı ve kazancı ne kadar. [Kurallar](docs/kararlar/0020-gip-ve-ortak-teklif.md)
 - **Plan ve gerçek:** sayaç değerleriyle planın farkı, fiyat ve üretim etkisi, dengesizlik bedeli.
 - **Bakım zamanı:** üniteyi durdurmanın en az kaybettirdiği hafta. [Kurallar](docs/kararlar/0019-isletme-masasi.md)
 - **Fizibilite raporu:** "Yeni santral" yolunda Rapor düğmesi, yazdırılabilir tek dosya yazar.

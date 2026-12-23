@@ -28,15 +28,26 @@ async function projeyeYaz() {
   u.degistir((p) => { const { sentetik, ayar, etken, saatlik, ...kalan } = p.ptf ?? {}; p.ptf = { ayar: sentetik || !ayar ? { tavan_tl_mwh: u.acilis().ptf_tavan } : ayar, ...(etken && !sentetik ? { etken } : {}), ...v }; });
 }
 
-function girisKarti() {
-  const ad = h("input", { id: "ep-ad", type: "email", autocomplete: "username" }), sifre = h("input", { id: "ep-sifre", type: "password", autocomplete: "current-password" }), hatirla = h("input", { type: "checkbox" });
-  const gir = u.dene(async () => { u.bildir("EPİAŞ'a giriliyor"); try { oturum = await u.istek("epias_giris", { kullanici: ad.value, sifre: sifre.value, hatirla: hatirla.checked }); } finally { sifre.value = ""; } await guncelle(); });
+// Açılış ekranındaki kart: bağlanınca veriler bilgisayara iner, açılan projeye kendiliğinden yazılır
+export function epiasKarti() {
+  const yer = h("section", { class: "kart epias" });
+  const ciz = () => {
+    if (oturum.giris) return yer.replaceChildren(h("p", { class: "bilgi iyi" }, `EPİAŞ hesabınız bağlı: ${oturum.kullanici}. Gerçek fiyatlar, açtığınız projenin "Piyasa fiyatı" adımına kendiliğinden gelir.`));
+    yer.replaceChildren(h("div", { class: "epias-ust" }, h("div", {}, h("h2", {}, "EPİAŞ hesabınızı bağlayın"), not("Gerçek PTF, GİP ve GÖP verisi için. Bir kere girmeniz yeter.")), ...girisAlani(ciz)));
+  };
+  (oturum ? Promise.resolve() : u.istek("epias_durum").then((x) => { oturum = x; })).then(ciz, () => yer.remove());
+  return yer;
+}
+function girisAlani(bitince) {
+  const ad = h("input", { id: "ep-ad", type: "email", autocomplete: "username", placeholder: "E-posta", "aria-label": "EPİAŞ e-postası" }), sifre = h("input", { id: "ep-sifre", type: "password", autocomplete: "current-password", placeholder: "Şifre", "aria-label": "EPİAŞ şifresi" }), hatirla = h("input", { type: "checkbox", checked: true });  // açılışta giren, sonraki açılışta da bağlı kalmayı bekler
+  const gir = u.dene(async () => { u.bildir("EPİAŞ'a giriliyor"); try { oturum = await u.istek("epias_giris", { kullanici: ad.value, sifre: sifre.value, hatirla: !!oturum.hatirlanabilir && hatirla.checked }); } finally { sifre.value = ""; } u.bildir("EPİAŞ hesabı bağlandı."); await bitince(); });
   sifre.addEventListener("keydown", (o) => { if (o.key === "Enter") gir(); });
+  return [h("div", { class: "epias-form" }, ad, sifre, h("button", { class: "ana", onclick: gir }, "Bağlan")), oturum.hatirlanabilir && h("label", { class: "kutu" }, hatirla, h("span", {}, "Bu bilgisayarda hatırla (şifreli saklanır)")), not("Şifreniz yalnız EPİAŞ'ın giriş adresine gönderilir, projeye yazılmaz.")].filter(Boolean);
+}
+
+function girisKarti() {
   return h("div", { class: "ikili" },
-    kart("EPİAŞ hesabınızla bağlanın", not("PTF, GİP ve GÖP verisi doğrudan EPİAŞ Şeffaflık Platformu'ndan gelir. Hesap ücretsizdir."),
-      h("div", { class: "alan genis" }, h("label", { for: "ep-ad" }, "E-posta"), ad), h("div", { class: "alan genis" }, h("label", { for: "ep-sifre" }, "Şifre"), sifre),
-      oturum?.hatirlanabilir && h("label", { class: "kutu" }, hatirla, h("span", {}, "Bu bilgisayarda hatırla")),
-      h("div", { class: "ust", style: "margin-top:8px" }, h("button", { class: "ana", onclick: gir }, "Bağlan ve verileri al")), not("Şifreniz yalnız EPİAŞ'ın giriş adresine gönderilir, projeye yazılmaz.")),
+    kart("EPİAŞ hesabınızla bağlanın", not("PTF, GİP ve GÖP verisi doğrudan EPİAŞ Şeffaflık Platformu'ndan gelir. Hesap ücretsizdir."), ...girisAlani(guncelle)),
     kart("Hesabınız yoksa", not("Ücretsiz kayıt formu, tarayıcıya yazın:"), h("p", { class: "secilebilir" }, "kayit.epias.com.tr/epias-transparency-platform-registration-form"),
       not("Kayıt olmadan da devam edebilirsiniz: EPİAŞ sitesinden indirdiğiniz PTF dosyasını seçin."), h("div", { class: "ust" }, dosyaDugmesi("EPİAŞ dosyası seç"), h("button", { class: "sade", onclick: () => u.git("ptf") }, "Fiyatı yapıştır veya örnek kullan"))));
 }

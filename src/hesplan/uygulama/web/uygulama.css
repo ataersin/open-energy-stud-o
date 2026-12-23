@@ -287,3 +287,12 @@ table.saatlik { font-size: 12.5px; } table.saatlik th, table.saatlik td { paddin
 .alan.dik { display: block; }
 .alan.dik label { display: block; margin-bottom: 4px; }
 .alan.dik textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.saat-fiyat { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.saat-fiyat label { display: block; font-size: 12px; }
+.saat-fiyat input { width: 100%; box-sizing: border-box; }
+.saat-fiyat span { display: block; margin-bottom: 3px; }
+.saat-fiyat em { display: block; padding: 7px 0; color: #5b6f77; }
+.epias { max-width: 1000px; margin: 18px auto 0; }
+.epias-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.epias-form input { flex: 1 1 200px; }
+.epias-form input { padding: 9px 11px; border: 1px solid #b9c8ce; border-radius: 6px; font: inherit; }

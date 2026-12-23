@@ -22,6 +22,12 @@ function girdi() {
 const DENEME = ["deneme_gunu", "su_hatasi", "fiyat_hatasi"], SIMDI = ["saat", "unite", "sure_saat", "akis_simdi_m3s", "bilinen_fiyat", "satilan_mw"];
 const anahtar = (haric, ek = "") => u.projeNo() + JSON.stringify(Object.fromEntries(Object.entries(girdi()).filter(([k]) => !haric.includes(k)))) + ek;
 
+export { ayar as durumAyari, girdi as durumGirdisi };
+export function seriKutusu(k, ad, ipucu) {
+  const a = ayar();
+  const e = h("textarea", { id: "gi-" + k, rows: 3, class: "genis-metin", placeholder: "2100 2050 1980 …", onchange: () => { const x = e.value.trim() ? e.value.trim().split(/[\s;]+/).map(u.sayiOku) : []; if (x.some(Number.isNaN) || x.length > 48) return u.bildir("Değer alınmadı: en çok 48 sayı yazın, aralarında boşluk olsun.", true); u.degistir(() => { if (x.length) a[k] = x; else delete a[k]; }); u.ciz(); } }, (a[k] ?? []).map((x) => String(x).replace(".", ",")).join(" ")); return h("div", { style: "margin-top:10px" }, h("label", { for: "gi-" + k }, ad), h("small", { class: "not", style: "display:block" }, ipucu), e);
+}
+
 export function gunIciEkrani() {
   const a = ayar(), s = santral(), m = s.santral.makine, r = s.rezervuar, ciz = () => setTimeout(u.ciz, 0), kp = anahtar(DENEME), kd = anahtar(SIMDI, tohum);
   const isle = (ad, op, harita, k) => u.dene(async () => {
@@ -30,7 +36,6 @@ export function gunIciEkrani() {
     try { harita.set(k, await u.istek(op, { ...girdi(), tohum })); u.bildir("Hesap hazır."); } finally { calisan = null; if (u.gorunum() === "gunici") u.ciz(); }
   });
   const alan = (k, ek) => u.sayiAlani({ alt: 0, ...ek, deger: a[k] ?? ek.varsayilan, yaz: (x) => { if (x === null) delete a[k]; else a[k] = x; ciz(); } });
-  const seri = (k, ad, ipucu) => { const e = h("textarea", { id: "gi-" + k, rows: 3, class: "genis-metin", placeholder: "2100 2050 1980 …", onchange: () => { const x = e.value.trim() ? e.value.trim().split(/[\s;]+/).map(u.sayiOku) : []; if (x.some(Number.isNaN) || x.length > 48) return u.bildir("Değer alınmadı: en çok 48 sayı yazın, aralarında boşluk olsun.", true); u.degistir(() => { if (x.length) a[k] = x; else delete a[k]; }); u.ciz(); } }, (a[k] ?? []).map((x) => String(x).replace(".", ",")).join(" ")); return h("div", { style: "margin-top:10px" }, h("label", { for: "gi-" + k }, ad), h("small", { class: "not", style: "display:block" }, ipucu), e); };
   const gun = h("input", { type: "date", id: "gi-gun", value: a.gun ?? u.acilis().bugun, onchange: () => { if (gun.value) { u.degistir(() => { a.gun = gun.value; }); u.ciz(); } } });
   const p = planlar.get(kp), d = denemeler.get(kd);
   return [baslik("gunici", "Gün içi plan", h("button", { class: "ana", disabled: !!calisan, onclick: isle("plan", "gun_ici", planlar, kp) }, calisan === "plan" ? "Hesaplanıyor…" : "Şu andan planla")),
@@ -39,7 +44,7 @@ export function gunIciEkrani() {
     h("div", { class: "izgara" },
       kart("Şu anki durum", h("div", { class: "alan genis" }, h("label", { for: "gi-gun" }, "Gün"), gun), secim("Saat", a.saat, Array.from({ length: 24 }, (_, k) => [k, ss(k)]), (v) => { a.saat = v; }), alan("hacim_hm3", { ad: "Göl hacmi", birim: "hm³", alt: r.min_hm3, ust: r.maks_hm3 }), alan("akis_simdi_m3s", { ad: "Ölçülen akış", birim: "m³/s", bos: true, ipucu: "Boş bırakılırsa tahmin kullanılır." }),
         alan("unite", { ad: "Çalışan ünite", birim: "adet", ust: m?.unite_sayisi ?? 1, tam: true }), alan("sure_saat", { ad: "Son açma kapamadan beri", birim: "saat", ust: 1000 }), !m && bilgi("Türbin tipi seçilmediği için santral tek ünite ve sabit verimle hesaplanır.")),
-      kart("Fiyat ve satış", seri("bilinen_fiyat", "Açıklanan PTF", "Saat 00:00'dan başlayarak, TL/MWh. Yarın da açıklandıysa 48 saat yazın. Boşsa tahmin kullanılır."), seri("satilan_mw", "Bugün için satılan üretim", "Saat 00:00'dan başlayarak, MW. Yazılırsa plan sattığınızdan sapmanın bedelini de hesaplar."), alan("sapma_orani", { ad: "Sapmanın bedeli, fiyatın", birim: "%", carpan: 0.01, ust: 100, varsayilan: 0.03 })),
+      kart("Fiyat ve satış", seriKutusu("bilinen_fiyat", "Açıklanan PTF", "Saat 00:00'dan başlayarak, TL/MWh. Yarın da açıklandıysa 48 saat yazın. Boşsa tahmin kullanılır."), seriKutusu("satilan_mw", "Bugün için satılan üretim", "Saat 00:00'dan başlayarak, MW. Yazılırsa plan sattığınızdan sapmanın bedelini de hesaplar."), alan("sapma_orani", { ad: "Sapmanın bedeli, fiyatın", birim: "%", carpan: 0.01, ust: 100, varsayilan: 0.03 })),
       kart("Yeniden planlamayı dene", alan("deneme_gunu", { ad: "Denenecek gün", birim: "gün", alt: 1, ust: 20, tam: true, varsayilan: 5 }), alan("su_hatasi", { ad: "Akış tahmin hatası", birim: "%", carpan: 0.01, ust: 100, varsayilan: 0.2 }), alan("fiyat_hatasi", { ad: "Fiyat tahmin hatası", birim: "%", carpan: 0.01, ust: 100, varsayilan: 0.1 }), h("button", { disabled: !!calisan, onclick: isle("deneme", "gun_ici_deneme", denemeler, kd) }, calisan === "deneme" ? "Deneniyor…" : "Günleri dene"), d && h("button", { class: "sade", onclick: () => { tohum++; u.ciz(); } }, "Başka günler üret"),
         not("Tahminden sapan uydurma günler üretir. Sabahki planı bozmadan uygulamakla gün içinde yenilemeyi karşılaştırır."))),
     ...(d ? denemeGorunumu(d) : [])];

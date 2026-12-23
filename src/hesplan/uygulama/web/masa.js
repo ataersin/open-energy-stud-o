@@ -11,7 +11,31 @@ const excel = (bas, satirlar) => [bas, ...satirlar].map((r) => r.map((x) => type
 const yaz = (ad, metin) => u.istek("belge_yaz", { proje_adi: u.proje().ad, ad, metin, goster: true }).then((r) => r.dosya);
 
 // ---- Satış teklifi ----
+let ortakAcik = false;
+const ortaklar = new Map(), SANTRAL_RENK = [RENK.mavi, RENK.turuncu, RENK.koyu, RENK.soluk];
 export async function teklifEkrani() {
+  const cok = u.proje().santraller.length > 1;
+  const sec = cok && h("div", { class: "ust" }, [[false, `Yalnız ${santral().ad}`], [true, "Bütün santraller birlikte"]].map(([k, ad]) => h("button", { class: k === ortakAcik ? "ana" : "", "aria-pressed": String(k === ortakAcik), onclick: () => { ortakAcik = k; u.ciz(); } }, ad)));
+  const [ust, ...kalan] = cok && ortakAcik ? await ortakTeklif() : await tekTeklif();
+  return [ust, ...(sec ? [sec] : []), ...kalan];
+}
+async function ortakTeklif() {
+  const g = u.ortakGirdi(), k = JSON.stringify(g), ad = "Santrallerin ortak satış teklifi";
+  if (!ortaklar.has(k)) {
+    u.bildir("Bütün santraller birlikte planlanıyor");
+    try { ortaklar.set(k, await u.istek("ortak_teklif", g)); u.bildir("Ortak teklif hazır."); } catch (e) { return [baslik("teklif", ad), h("p", { class: "bilgi hata" }, e.message)]; }
+  }
+  const r = ortaklar.get(k), S = r.santraller, top = r.saatler.reduce((a, x) => a + x.mwh, 0);
+  if (!r.saatler.length) return [baslik("teklif", ad), bilgi(`${kisa(r.gun)} için hiçbir santralde üretim planlanmadı: su daha pahalı günlere saklanıyor.`)];
+  const adim = (x) => x.basamak.map(([f, m]) => `${sayi(f, 1)} TL'den ${sayi(m, 1)} MWh`).join(", ");
+  const indir = u.dene(async () => { u.bildir(`Teklif tablosu yazıldı: ${await yaz(`ortak-teklif-${r.gun}.csv`, excel(["Gün", "Saat", "En düşük fiyat TL/MWh", "Toplam miktar MWh", "Toplam lot", "Beklenen PTF TL/MWh"], r.saatler.flatMap((x) => x.basamak.map(([f, m]) => [r.gun, `${iki(x.saat)}-${iki(x.saat + 1)}`, f, m, Math.round(10 * m), +r.fiyat[x.saat].toFixed(2)]))))}`); });
+  return [baslik("teklif", `${kisa(r.gun)} için ortak satış teklifi`, h("button", { class: "ana", onclick: indir }, "Excel tablosu yaz")),
+    h("div", { class: "olculer" }, olcu("Satılacak enerji", sayi(top, 1), "MWh"), olcu("Beklenen gelir", sayi(r.saatler.reduce((a, x) => a + x.mwh * r.fiyat[x.saat], 0)), "TL"), olcu(`${r.gun_sayisi} günlük plan geliri`, sayi(r.gelir_tl), "TL"), olcu("Santral", sayi(S.length))),
+    kart(null, zamanGrafikleri(SAATLER, [{ ad: "Beklenen PTF", birim: "TL/MWh", basamak: 0, boy: 130, seriler: [{ ad: "PTF", renk: RENK.koyu, veri: r.fiyat.slice(0, 24) }] }, ...S.map((s, i) => ({ ad: s.ad, birim: "MW", boy: 110, seriler: [{ ad: "Üretim", renk: SANTRAL_RENK[i % 4], veri: s.guc.slice(0, 24) }] }))]).el),
+    kart("Saatlik ortak teklif", tablo(["Saat", ...S.map((s) => `${s.ad} MWh`), "Toplam MWh", "Lot", "Hangi fiyattan ne kadar"], r.saatler.map((x) => [`${iki(x.saat)}-${iki(x.saat + 1)}`, ...S.map((_, i) => sayi(x.santral_mwh[i] ?? 0, 1)), sayi(x.mwh, 1), sayi(10 * x.mwh), adim(x)]))),
+    not("Üstteki santralin bıraktığı su, yolculuk süresi sonunda alttakine ulaşır; plan bunu bilerek saatleri seçer. Fiyat basamağı yükseldikçe daha çok santral satışa girer. Uygulama teklifi EPİAŞ'a göndermez.")];
+}
+async function tekTeklif() {
   const v = u.sonPlan(), s = santral(), ust = baslik("teklif", "Yarının satış teklifi");
   if (!v) return [ust, kart(null, h("p", {}, "Teklif, simülasyon planının ilk gününden hazırlanır. Suyun başka günlerdeki değerini görebilmek için haftalık simülasyon önerilir."), h("button", { class: "ana", onclick: () => u.simuleEt(7) }, "Haftalık simüle et"))];
   const sn = v.sonuc.santraller[0], gun = v.gunler[0].tarih, t = s.santral;
