@@ -41,6 +41,7 @@ main h2 { font-size: 16px; margin: 0 0 10px; }
 .alan { display: grid; grid-template-columns: 1fr 118px 62px; gap: 2px 8px; align-items: center; padding: 5px 0; }
 .alan input, .alan select { width: 100%; border: 1px solid #b9c7cc; border-radius: 4px; padding: 5px 8px; background: var(--kart); }
 .alan input { text-align: right; }
+.alan textarea { width: 100%; font: inherit; border: 1px solid #b9c7cc; border-radius: 4px; padding: 5px 8px; resize: vertical; }
 .alan.genis { grid-template-columns: 1fr 188px; }
 .alan.genis input { text-align: left; }
 .alan span.birim { color: var(--soluk); font-size: 14px; }

@@ -60,6 +60,7 @@ class KaskatSonucu:
     yolda_ilk_hm3: tuple[float, ...]  # her bağlantı için
     yolda_son_hm3: tuple[float, ...]
     hacim_artigi_m3: float  # bütün sistem
+    ust_sinir_tl: float | None = None  # ünite kararlı planda hiçbir planın aşamayacağı gelir
 
     @property
     def gelir_tl(self) -> float:
