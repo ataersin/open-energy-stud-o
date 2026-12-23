@@ -26,7 +26,7 @@ from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.su_yolu import MALZEMELER, YEREL
-from hesplan.uygulama import cevrim_ici, depo, model
+from hesplan.uygulama import cevrim_ici, depo, epias, model
 
 gunluk = logging.getLogger(__name__)
 DOSYALAR = {
@@ -51,6 +51,7 @@ DOSYALAR = {
     "/ptf.js": "text/javascript",
     "/ayarlar.js": "text/javascript",
     "/taskin.js": "text/javascript",
+    "/piyasa.js": "text/javascript",
     "/turkiye.json": "application/json",
 }
 EN_BUYUK_ISTEK = 200_000_000
@@ -162,6 +163,12 @@ ISLEMLER = {
     "ptf_oran": lambda i: fiyat.gerceklesme_orani(
         fiyat.gecmis_kur(i["ptf"]), model.kaskata_cevir(i["proje"])
     ),
+    "epias_durum": lambda i: epias.durum(),
+    "epias_giris": lambda i: epias.giris(i["kullanici"], i["sifre"], i.get("hatirla") is True),
+    "epias_cikis": lambda i: epias.cikis(),
+    "epias_cek": lambda i: epias.cek(i["seri"], i["gun"]),
+    "epias_goster": lambda i: epias.goster(i["gun"]),
+    "epias_ptf": lambda i: epias.ptf_gecmisi(),
     "iklim": lambda i: cevrim_ici.iklim(i["enlem"], i["boylam"]),
     "akis": _akis,
     "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),

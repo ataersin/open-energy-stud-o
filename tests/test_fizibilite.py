@@ -159,9 +159,15 @@ def test_takvim_ptf_ile_tarihi_hizalar():
     assert (bilinen["fiyat"][0][5], bilinen["fiyat"][1][5]) == (38, 39)
 
 
+def test_uc_gunluk_takvim():
+    r = isletme.takvim(takvim_girdisi(gun=3), model.calistir)
+    assert [g["tarih"] for g in r["gunler"]] == ["2027-04-01", "2027-04-02", "2027-04-03"]
+    assert len(r["sonuc"]["fiyat"]) == 72
+
+
 def test_takvim_hatalari():
-    with pytest.raises(SenaryoHatasi, match="1, 7 veya 30"):
-        isletme.takvim(takvim_girdisi(gun=3), model.calistir)
+    with pytest.raises(SenaryoHatasi, match="1, 3, 7 veya 30"):
+        isletme.takvim(takvim_girdisi(gun=5), model.calistir)
     with pytest.raises(SenaryoHatasi, match="ortalama fiyat"):
         isletme.takvim(takvim_girdisi(ortalama_fiyat_tl_mwh=None), model.calistir)
 

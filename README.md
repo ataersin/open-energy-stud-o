@@ -10,18 +10,20 @@ Depodaki bütün veriler sentetiktir.
 ## Windows uygulaması
 
 Model kurma, simülasyon, grafikler, çalışmaları karşılaştırma ve ekonomik analiz tek pencerededir. Python
-gerekmez. İnternet yalnız harita ve hava tahmini için gerekir.
+gerekmez. İnternet yalnız harita, hava tahmini ve EPİAŞ verisi için gerekir.
 [Deneme sürümünün kurulum dosyasını indirin](https://github.com/ataersin/open-energy-stud-o/releases/download/deneme/HES-Planlayici-Kurulum.exe)
 ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
 
-- **Başlangıç ekranı:** "Yeni HES kur" veya "Santrali işlet" yolunu seçin; ekranların altındaki düğmeler sıradaki
-  adıma götürür. Sol menü proje, veri, santral modeli, simülasyon, işletme ve yatırım olarak gruplanır.
+- **Başlangıç ekranı:** "Hazır santralimi simüle et" veya "Yeni santral mantıklı mı?" yolunu seçin. Sol menü o yolun
+  numaralı adımlarıdır; ayrıntılar üstteki sekmelerdedir.
+- **Piyasa fiyatları:** ücretsiz EPİAŞ hesabınızla PTF, GİP, SMF ve eşleşme miktarları; bugün ve yarın, 3 gün, 1 hafta, 1 ay,
+  1 yıl. Yarının fiyatı açıklanmadıysa tahmin edilir. [Kurallar](docs/kararlar/0017-epias-ve-arayuz.md)
 - **Harita:** yer arayın, akarsuya baraj kurun. Yağış alanı, göl hacmi, düşü ve yaklaşık akış bulunur, model
   tek düğmeyle kurulur, baraj 3B görülür. [Yöntem, kaynaklar ve sınırlar](docs/kararlar/0007-harita.md)
-- **Adım adım yeni HES:** yer, su, baraj, türbin ve boru, bağlantı. Sonunda "HES açılsın mı?" cevabı, gelir,
+- **Adım adım yeni HES:** yer, su, baraj, türbin ve boru, bağlantı. Sonunda "Mantıklı mı?" cevabı, gelir,
   maliyet ve grafikler; Tasarım ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0008-fizibilite.md)
 - **Su yolu:** boruda türbülanslı akış, yerel kayıplar, Moody eğrisi ve ani kapanmada su darbesi. [Kurallar](docs/kararlar/0012-su-yolu.md)
-- **Simülasyon:** saatlik plan; düşü göl seviyesiyle değişir. İnce ayarlar Hesap ayarları ekranındadır.
+- **Saatlik model (uzman):** saatlik plan; düşü göl seviyesiyle değişir. İnce ayarlar Hesap ayarları ekranındadır.
 - **Kredi ve YEKDEM:** enflasyon, kur, kredi, YEKDEM, DSİ ve iletim bedelleriyle yıl yıl para akışı, borç karşılama ve kötü durum denemeleri. [Kurallar](docs/kararlar/0013-turkiye-ekonomisi.md)
 - **Suyun özellikleri:** sıcaklık, kum, buz ve çözünmüş gazın yıllık üretime etkisi, çark aşınması ve en ucuz onarım aralığı. [Kurallar](docs/kararlar/0015-su-ozellikleri.md)
 - **Gün içi plan:** şu anki göl, akış ve ünite durumundan saat saat ünite ve yük kararı; planı gün içinde yenilemenin kazancı. [Kurallar](docs/kararlar/0016-gun-ici-plan.md)

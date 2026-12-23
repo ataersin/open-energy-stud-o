@@ -16,7 +16,7 @@ from hesplan.havza import AY_GUN, YERALTI_PAYI
 HIZLI_GUN = 3.0  # yağıştan gelen suyun akarsuda boşalma süresi, gün
 ERIME_MM_DERECE = 3.0  # kar erimesi, mm / derece / gün
 EN_COK_KAT = 10.0  # aşırı yağışta hızlı akış payının üst sınırı
-UFUKLAR = (1, 7, 30)
+UFUKLAR = (1, 3, 7, 30)
 
 
 def gelen_su(
@@ -161,7 +161,7 @@ def takvim(g: dict, calistir) -> dict:
     """Bugünden başlayan günlük, haftalık veya aylık plan. calistir: uygulamanın hesap işlevi."""
     gun = g["gun"]
     if gun not in UFUKLAR:
-        raise SenaryoHatasi("Plan 1, 7 veya 30 gün olabilir")
+        raise SenaryoHatasi("Plan 1, 3, 7 veya 30 gün olabilir")
     ilk = date.fromisoformat(g["baslangic"])
     gunler = [ilk + timedelta(days=i) for i in range(gun)]
     su = su_tahmini(g, gunler)
