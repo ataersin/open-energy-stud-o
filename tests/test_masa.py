@@ -66,6 +66,7 @@ def test_kisa_calisma_saatlik_ve_uc_kat_kurali():
 
 def gun(**ek):
     sabit = {"plan_mw": [10.0] * 24, "plan_fiyat": [900.0] * 24, "ptf": [1000.0] * 24}
+    sabit["tarih"] = "2026-12-10"
     return sabit | {"gercek_mw": [10.0] * 24} | ek
 
 

@@ -10,6 +10,7 @@ let u, son = null, kayitlar = [], canli = null, hataYazi = null, okunan = null, 
 export const bagla = (uygulama) => { u = uygulama; };
 const santral = () => u.proje().santraller[u.secili()];
 const ayar = () => (tesis().scada ??= { kaynak: "deneme", port: 502, birim: 1, saniye: 10, sinyaller: {} });
+export const varsayilan = ayar;
 const dere = () => { const t = tesis(); return t.baraj.dere_kotu_m ?? t.kural?.dere_kotu_m ?? 0; };
 const ara = (x, xs, ys) => { let i = 1; while (i < xs.length - 1 && xs[i] < x) i++; return ys[i - 1] + Math.min(1, Math.max(0, (x - xs[i - 1]) / (xs[i] - xs[i - 1] || 1))) * (ys[i] - ys[i - 1]); };
 const hacim = (kot) => { const e = golEgrisi(); return ara(kot - dere(), e.map((n) => n[1]), e.map((n) => n[0])); };

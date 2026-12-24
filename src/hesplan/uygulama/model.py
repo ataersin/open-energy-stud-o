@@ -1,7 +1,8 @@
 """Uygulamanın tek dosyalık proje modeli ile hesap çekirdeği arasındaki çeviri.
 
 Proje, JSON'a yazılabilen bir sözlüktür:
-ad, baslangic, adim_saat, fiyat_tl_mwh, santraller (yukarıdan aşağıya), ekonomi, calismalar.
+ad, baslangic, adim_saat, fiyat_tl_mwh, santraller (yukarıdan aşağıya), ekonomi, calismalar,
+senaryolar ve etkin senaryonun kimliği (senaryo). Senaryolar: hesplan.uygulama.senaryolar
 """
 
 import json
@@ -11,10 +12,21 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from itertools import pairwise
 
-from hesplan import plan_denetimi
+import numpy as np
+
+from hesplan import plan_denetimi, tarama
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
+from hesplan.fizik import guc_mw
+from hesplan.formuller import iz
 from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
-from hesplan.makine import TIPLER, dusu_ve_verim, kurulu_guc_mw, net_guc_mw, santral_gucu_mw
+from hesplan.makine import (
+    TIPLER,
+    dusu_ve_verim,
+    etiket_gucu_mw,
+    kurulu_guc_mw,
+    net_guc_mw,
+    santral_gucu_mw,
+)
 from hesplan.planlayici import CozumYok, planla_ayri_ayri, planla_kaskat
 from hesplan.proje import URETIM_ALANLARI, ProjeGirdisi, plandan_girdi, yil_kati
 from hesplan.senaryo import (
@@ -27,16 +39,17 @@ from hesplan.senaryo import (
     _zaman,
     seri_coz,
 )
+from hesplan.uniteler import anma_gucleri, guc_egrileri, net_dusu
+from hesplan.uygulama import senaryolar
+from hesplan.uygulama.senaryolar import MODEL_ALANLARI
 
-SURUM = 1
-MODEL_ALANLARI = ("ad", "baslangic", "adim_saat", "fiyat_tl_mwh", "santraller")
 SANTRAL_ALANLARI = {"ad", "santral", "rezervuar", "giris_m3s", "can_suyu_m3s"}
 
 
 def yeni_proje() -> dict:
     """Bir günlük, hemen çalıştırılabilen başlangıç projesi."""
     return {
-        "surum": SURUM,
+        "surum": senaryolar.SURUM,
         "ad": "Yeni proje",
         "baslangic": "2026-01-01T00:00+03:00",
         "adim_saat": 1,
@@ -57,6 +70,8 @@ def yeni_proje() -> dict:
         ],
         "ekonomi": None,
         "calismalar": [],
+        "senaryolar": [senaryolar.baz_senaryo()],
+        "senaryo": senaryolar.BAZ,
     }
 
 
@@ -78,7 +93,7 @@ def projeye_cevir(kaskat: Kaskat, ekonomi: dict | None = None) -> dict:
             kayit["gecmis_birakilan_m3s"] = gecmis[0] if len(set(gecmis)) == 1 else list(gecmis)
         santraller.append(kayit)
     return {
-        "surum": SURUM,
+        "surum": senaryolar.SURUM,
         "ad": kaskat.ad,
         "baslangic": ilk.baslangic.isoformat(timespec="minutes"),
         "adim_saat": ilk.adim_saat,
@@ -86,6 +101,8 @@ def projeye_cevir(kaskat: Kaskat, ekonomi: dict | None = None) -> dict:
         "santraller": santraller,
         "ekonomi": ekonomi,
         "calismalar": [],
+        "senaryolar": [senaryolar.baz_senaryo()],
+        "senaryo": senaryolar.BAZ,
     }
 
 
@@ -140,7 +157,7 @@ def coz(proje: dict) -> tuple[Kaskat, KaskatSonucu, KaskatSonucu | None, KaskatS
     return _coz(json.dumps({k: proje.get(k) for k in MODEL_ALANLARI}, sort_keys=True))
 
 
-@lru_cache(maxsize=4)  # ekonomi ve rapor, son çalışmayı yeniden çözmesin
+@lru_cache(maxsize=12)  # ekonomi ve rapor, son çalışmayı yeniden çözmesin
 def _coz(metin: str):
     kaskat = kaskata_cevir(json.loads(metin))
     plan = planla_kaskat(kaskat)
@@ -158,6 +175,7 @@ def calistir(proje: dict) -> dict:
     basla = time.perf_counter()
     kaskat, plan, ayri, duz = coz(proje)
     ihlal = next((i for s in duz.santraller for i in s.ihlaller), None)
+    denetim = plan_denetimi.denetle(kaskat, plan)
     return {
         "zaman": [z.strftime("%d.%m %H:%M") for z in kaskat.santraller[0].zamanlar],
         "adim_saat": kaskat.santraller[0].adim_saat,
@@ -183,6 +201,7 @@ def calistir(proje: dict) -> dict:
                     "start_sayisi": r.start_sayisi,
                     "start_gideri_tl": r.start_gideri_tl,
                     "son_hacim_hm3": r.son_hacim_hm3,
+                    **_su_gostergeleri(s, r),
                 },
             }
             for i, (s, r) in enumerate(zip(kaskat.santraller, plan.santraller, strict=True))
@@ -196,14 +215,85 @@ def calistir(proje: dict) -> dict:
             "hacim_artigi_m3": plan.hacim_artigi_m3,
             "start_sayisi": sum(r.start_sayisi for r in plan.santraller),
             "start_gideri_tl": sum(r.start_gideri_tl for r in plan.santraller),
+            "ortalama_guc_mw": plan.enerji_mwh
+            / (len(kaskat.santraller[0].fiyat_tl_mwh) * kaskat.santraller[0].adim_saat),
+            "en_buyuk_guc_mw": max(
+                map(sum, zip(*(r.guc_mw for r in plan.santraller), strict=True))
+            ),
+            "ihlaller": [m["ad"] for m in denetim["maddeler"] if m["durum"] == "kaldi"],
         },
         # Uzun dönemde sınır ünite kurallarını saymadığı için gevşektir, gösterilmez.
-        "ust_sinir_tl": plan.ust_sinir_tl if len(plan.santraller[0].turbin_m3s) <= 240 else None,
+        "ust_sinir_tl": plan.ust_sinir_tl if _sinir_kanitli(kaskat) else None,
         "sabit_dusu_plani_tl": plan.sabit_dusu_plani_tl,  # düşü değişmez sanılarak yapılan planın gerçek geliri
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},
-        "denetim": plan_denetimi.denetle(kaskat, plan),
+        "denetim": denetim,
+        "kunye": {"motor": senaryolar.MOTOR},
         "sure_s": time.perf_counter() - basla,
+    }
+
+
+def simulasyon(proje: dict, kaynaklar: list) -> dict:
+    """Projeye kaydedilecek sonuç: plan, o andaki ekonomi girdisi ve sonucu, kaynaklar ve künye."""
+    ekonomi = proje.get("ekonomi")
+    sonuc = calistir(proje) | {"ekonomi": ekonomi and ekonomi_kaydi(proje, ekonomi)}
+    kunye = {
+        "ozet_surumu": senaryolar.OZET_SURUMU,
+        "motor": senaryolar.MOTOR,
+        "ayarlar": senaryolar.AYARLAR,
+        "kaynaklar": kaynaklar,
+    }
+    sonuc["kunye"] = kunye
+    return sonuc | {"kunye": kunye | {"ozet": senaryolar.ozet({"model": proje, "sonuc": sonuc})}}
+
+
+def _sinir_kanitli(kaskat: Kaskat) -> bool:
+    """Üç ve daha çok farklı ünitenin güç eğrisi aramayla bulunduğundan üst sınırı kanıtlı değildir."""
+    makineler = [s.santral.makine for s in kaskat.santraller]
+    cok = any(m and len(m.uniteler or ()) > 2 for m in makineler)
+    return kaskat.santraller[0].adim_sayisi <= 240 and not cok
+
+
+def ekonomi_kaydi(proje: dict, ekonomi: dict) -> dict:
+    kayit = {"girdi": ekonomi, "hata": None}
+    try:
+        r = ekonomi_hesapla(proje)
+    except SenaryoHatasi as hata:  # örneğin kısa dönem yıla oranlanmadı; plan yine geçerlidir
+        return kayit | {"hata": str(hata)}
+    alanlar = ("npv_tl", "irr", "lcoe_tl_mwh", "geri_odeme_yil")
+    return kayit | {k: r["ana"][k] for k in alanlar}
+
+
+def deneme(proje: dict, katlar: dict, santral: int) -> dict:
+    """Girdileri katsayılarla değişen modelin planı; yalnız özet değerler."""
+    yeni = tarama.uygula({k: proje[k] for k in MODEL_ALANLARI}, katlar, santral)
+    plan = planla_kaskat(kaskata_cevir(yeni))
+    tek = next(iter(katlar.items()), None)
+    return {
+        "deger": tarama.deger(proje, *tek, santral) if tek else None,
+        "gelir_tl": plan.gelir_tl,
+        "enerji_mwh": plan.enerji_mwh,
+        "savak_hm3": sum(r.savak_hm3 for r in plan.santraller),
+    }
+
+
+def hesap_izi(proje: dict, sonuc: dict, santral: int, adim: int) -> dict:
+    """Kayıttaki plan yeniden çözülmeden, bir adımında kullanılan formüller ve sayıları."""
+    kaskat = kaskata_cevir(proje)
+    return iz(
+        kaskat, sonuc["santraller"], santral, adim, sonuc["ozet"]["gelir_tl"], sonuc.get("ekonomi")
+    )
+
+
+def _su_gostergeleri(senaryo: Senaryo, sonuc) -> dict:
+    """Türbinden geçen su, bırakılması istenen can suyu ve suyun ortalama geliri."""
+    hm3 = 0.0036 * senaryo.adim_saat
+    turbin = hm3 * sum(sonuc.turbin_m3s)
+    return {
+        "turbin_hm3": turbin,
+        "can_suyu_hm3": hm3 * sum(senaryo.can_suyu_m3s),
+        # 1 hm3 = 1000 bin m3
+        "su_geliri_tl_bin_m3": sonuc.gelir_tl / (1000 * turbin) if turbin > 1e-9 else None,
     }
 
 
@@ -213,6 +303,20 @@ def _unite_serileri(senaryo: Senaryo, sonuc) -> dict:
     brut = [rez.dusu((a + b) / 2) for a, b in pairwise(hacim)]
     if sonuc.unite is None:
         return {"dusu": _kisalt(brut)} if rez.dusu_egrisi else {}
+    if sonuc.unite_debisi_m3s:
+        dusu = [net_dusu(s, q, h) for q, h in zip(sonuc.turbin_m3s, brut, strict=True)]
+        return {
+            "unite": list(sonuc.unite),
+            "dusu": _kisalt(dusu),
+            "verim": _kisalt(  # debiyle ağırlıklı ortalama
+                p / guc_mw(q, h, 1.0) if q > 0 and h > 0 else 0.0
+                for p, q, h in zip(sonuc.guc_mw, sonuc.turbin_m3s, dusu, strict=True)
+            ),
+            "unite_adlari": [u.kimlik for u in s.makine.uniteler],
+            "unite_debi": [_kisalt(x) for x in sonuc.unite_debisi_m3s],
+            "unite_guc": [_kisalt(x) for x in sonuc.unite_gucu_mw],
+            "unite_etiket_mw": _kisalt(anma_gucleri(s)),
+        }
     degerler = [
         dusu_ve_verim(s, q, u, h) if u else (s.net_dusu_m if h is None else h, 0.0)
         for h, q, u in zip(brut, sonuc.turbin_m3s, sonuc.unite, strict=True)
@@ -228,6 +332,8 @@ def makine_bilgisi(veri: dict) -> dict:
     """Makine bölümündeki çizim ve özet için, girilen değerlerin sonucu."""
     santral = Santral(**veri)
     makine = santral.makine
+    if makine.uniteler:
+        return _farkli_makine_bilgisi(santral)
     dusu_araligi = TIPLER[makine.turbin_tipi][2]
     en_az = makine.en_az_debi_orani
     oranlar = [en_az + (1 - en_az) * i / 40 for i in range(41)]
@@ -240,6 +346,37 @@ def makine_bilgisi(veri: dict) -> dict:
         "kurulu_guc_mw": kurulu_guc_mw(santral),
         "net_guc_mw": net_guc_mw(santral),
         "dusu_araligi_m": dusu_araligi,
+    }
+
+
+def _farkli_makine_bilgisi(santral: Santral) -> dict:
+    """Çalışabilir ünitelerle, santralin toplam yüküne göre ulaşılan en yüksek verim ve güçler."""
+    makine, tam = santral.makine, santral.turbin_maks_m3s
+    egriler = guc_egrileri(santral)
+    if not egriler:  # hepsi bakımda, arızalı veya anma düşüsünde çalışamıyor: üretim yok
+        egriler = [((), np.zeros(1), np.zeros(1))]
+    alt, ust = min(q[0] for _, q, _ in egriler), max(q[-1] for _, q, _ in egriler)
+    yuk, verim = [], []
+    for k in range(61):
+        x = alt + (ust - alt) * k / 60
+        p = max((float(np.interp(x, q, p, -1, -1)) for _, q, p in egriler), default=-1)
+        if p > 0:  # yasak bölgelerin arasında boşluk kalabilir
+            yuk.append(x / tam)
+            verim.append(p / guc_mw(x, net_dusu(santral, x, None), 1.0))
+    return {
+        "yuk": yuk,
+        "verim": verim,
+        "en_az_debi_orani": alt / tam,
+        "boru_kaybi_m": makine.boru_kaybi(tam),
+        "guc_mw": max(float(p[-1]) for _, _, p in egriler),
+        "kurulu_guc_mw": kurulu_guc_mw(santral),
+        "net_guc_mw": net_guc_mw(santral),
+        "etiket_mw": etiket_gucu_mw(santral),
+        "uniteler": [
+            {"kimlik": u.kimlik, "etiket_mw": g, "debi_min_m3s": u.debi_min_m3s}
+            for u, g in zip(makine.uniteler, anma_gucleri(santral), strict=True)
+        ],
+        "dusu_araligi_m": None,
     }
 
 

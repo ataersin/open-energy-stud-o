@@ -57,11 +57,11 @@ async function tekTeklif() {
 
 // ---- Plan ve gerçek ----
 let takipGunu = null;
-function saatlikOku(metin) {
+function saatlikOku(metin, ceyrekOlur) {
   const x = metin.trim().split(/[\s;]+/).filter(Boolean).map((v) => u.sayiOku(v));
   const belirsizi = metin.trim().split(/[\s;]+/).map((v) => sayiUyarisi(v)).find(Boolean);
   if (belirsizi) throw new Error(belirsizi);
-  if (x.length !== 24 || x.some(Number.isNaN)) throw new Error(`24 saatlik değer gerekli, ${x.filter((v) => !Number.isNaN(v)).length} sayı bulundu. Excel'deki sütunu seçip yapıştırın.`);
+  if ((x.length !== 24 && !(ceyrekOlur && x.length === 96)) || x.some(Number.isNaN)) throw new Error(`24 saatlik${ceyrekOlur ? " veya 96 çeyrek saatlik" : ""} değer gerekli, ${x.filter((v) => !Number.isNaN(v)).length} sayı bulundu. Excel'deki sütunu seçip yapıştırın.`);
   return x;
 }
 function gecmisPtf(tarih) {  // projedeki PTF geçmişinde o gün varsa
@@ -69,29 +69,44 @@ function gecmisPtf(tarih) {  // projedeki PTF geçmişinde o gün varsa
   const i = Math.round((Date.parse(tarih) - Date.parse(p.ilk_gun.slice(0, 10))) / 864e5), d = i < 0 ? [] : p.fiyat_tl_mwh.slice(24 * i, 24 * i + 24);
   return d.length === 24 ? d : null;
 }
+// İsteğe bağlı piyasa işlemleri: alan adı -> etiket, ipucu
+const ISLEM = [["gop_mwh", "Gün öncesinde satılan, MWh", "Boşsa planın tamamı satılmış sayılır"], ["gip_mwh", "Gün içi piyasası, MWh", "Artı satış, eksi alış"], ["gip_fiyat", "Gün içi işlem fiyatı, TL/MWh", "24 değer"], ["ikili_mwh", "İkili anlaşma, MWh", "Artı satış, eksi alış"], ["ikili_fiyat", "İkili anlaşma fiyatı, TL/MWh", "24 değer"],
+  ["yal_mwh", "Yük alma talimatı, MWh", "Yerine getirilen miktar"], ["yal_fiyat", "Yük alma fiyatı, TL/MWh", "Boşsa SMF"], ["yat_mwh", "Yük atma talimatı, MWh", "Yerine getirilen miktar"], ["yat_fiyat", "Yük atma fiyatı, TL/MWh", "Boşsa SMF"], ["kgup_mwh", "Kesinleşmiş günlük üretim planı (KGÜP), MWh", "Plandan sapma bedeli için"], ["yon", "Sistemin yönü", "24 değer: açık -1, denge 0, fazla 1. Boşsa fiyatlardan tahmin edilir"], ["smf_saatlik", "Saatlik SMF, TL/MWh", "SMF çeyrek saatlik yazıldıysa: plandan sapma bedeli için 24 değer"]];
+export function kuralTablosu(liste, id) {
+  return h("details", { class: "kart", id }, h("summary", {}, "Kullanılan kurallar ve kaynakları"), h("div", { class: "tablo metin" }, h("table", {}, h("thead", {}, h("tr", {}, ["Kural", "Değer", "Geçerli olduğu dönem", "Kaynak"].map((x) => h("th", {}, x)))), h("tbody", {}, liste.map((k) => h("tr", {}, h("td", {}, k.ad), h("td", {}, k.aciklama, k.not_ && h("div", { class: "not" }, k.not_)),
+    h("td", {}, `${tarihTr(k.baslangic)} - ${k.bitis ? tarihTr(k.bitis) : `yeni karara kadar; ${tarihTr(k.denetlendi)} sonrası denetlenmedi`}`), h("td", {}, k.baglanti ? h("a", { href: k.baglanti, target: "_blank", rel: "noreferrer" }, k.dayanak) : k.dayanak)))))));
+}
+const tarihTr = (x) => x.split("-").toReversed().join(".");
+function uzlastirmaKarti(r) {
+  return kart("Paranın kalemleri", h("div", { id: "uzlastirma" }, tablo(["Kalem", "MWh", "TL"], [...r.kalemler.filter((x) => x.mwh || x.tl || x.kod === "gop" || x.kod === "dengesizlik").map((x) => [x.ad, sayi(x.mwh, 1), sayi(x.tl)]), ["Toplam", "", sayi(r.toplam_tl)]])),
+    not("Eksi tutar ödenen paradır. Bu, tek santral için yaklaşık hesaptır; EPİAŞ'ın kesin uzlaştırması değildir. Dengeleme grubundaki paylaşım, piyasa işlem ücretleri, vergi ve sonradan yapılan düzeltmeler yoktur."));
+}
 export async function takipEkrani() {
   const gunler = (tesis().isletme?.gunluk ?? []).filter((g) => g.plan_mw).toSorted((a, b) => a.tarih < b.tarih ? -1 : 1), ust = baslik("takip", "Plan ve gerçek");
   if (!gunler.length) return [ust, kart(null, h("p", {}, "Bir günü takip etmek için önce simülasyonda o günün planını onaylayın. Ertesi gün sayaç değerlerini buraya yapıştırıp planla farkını ve dengesizlik bedelini görürsünüz."), h("button", { class: "ana", onclick: () => u.git("takvim") }, "Simülasyona git"))];
   const g = gunler.find((x) => x.tarih === takipGunu) ?? gunler.find((x) => !x.gercek_mw) ?? gunler.at(-1); takipGunu = g.tarih;
-  const hesap = await Promise.all(gunler.map((x) => { const ptf = x.ptf ?? gecmisPtf(x.tarih); return x.gercek_mw && ptf ? u.istek("gerceklesen", { plan_mw: x.plan_mw, plan_fiyat: x.plan_fiyat, gercek_mw: x.gercek_mw, ptf, smf: x.smf ?? null }).catch((e) => ({ hata: e.message })) : null; }));
+  const hesap = await Promise.all(gunler.map((x) => { const ptf = x.ptf ?? gecmisPtf(x.tarih); return x.gercek_mw && ptf ? u.istek("gerceklesen", { plan_mw: x.plan_mw, plan_fiyat: x.plan_fiyat, gercek_mw: x.gercek_mw, ptf, smf: x.smf ?? null, tarih: x.tarih, ...x.islem }).catch((e) => ({ hata: e.message })) : null; }));
   const r = hesap[gunler.indexOf(g)], alan = (k, ad, ipucu, deger) => { const e = h("textarea", { id: `k-${k}`, rows: 3, placeholder: ipucu }); e.value = (deger ?? []).map((x) => String(x).replace(".", ",")).join(" "); return { e, el: h("div", { class: "alan dik" }, h("label", { for: `k-${k}` }, ad), e) }; };
-  const gercek = alan("gercek", "Gerçekleşen üretim, MW", "Saat 00'dan başlayarak 24 değer", g.gercek_mw), ptf = alan("ptf", "Gerçekleşen PTF, TL/MWh", "24 değer", g.ptf ?? gecmisPtf(g.tarih)), smf = alan("smf", "SMF, TL/MWh (isteğe bağlı)", "24 değer", g.smf);
-  const kaydet = u.dene(() => { const y = saatlikOku(gercek.e.value), f = saatlikOku(ptf.e.value), m = smf.e.value.trim() ? saatlikOku(smf.e.value) : null; u.degistir(() => { g.gercek_mw = y; g.ptf = f; if (m) g.smf = m; else delete g.smf; }); u.ciz(); });
+  const gercek = alan("gercek", "Gerçekleşen üretim, MW", "Saat 00'dan başlayarak 24 değer", g.gercek_mw), ptf = alan("ptf", "Gerçekleşen PTF, TL/MWh", "24 değer", g.ptf ?? gecmisPtf(g.tarih)), smf = alan("smf", "SMF, TL/MWh (isteğe bağlı)", "24 saatlik veya 96 çeyrek saatlik değer", g.smf), ariza = h("input", { id: "k-ariza", type: "number", min: 0, step: 1, value: g.islem?.ariza_sayisi ?? "" });
+  const islem = ISLEM.map(([k, ad, ipucu]) => [k, alan(k, ad, ipucu, g.islem?.[k])]);
+  const kaydet = u.dene(() => { const ek = Object.fromEntries(islem.filter(([, a]) => a.e.value.trim()).map(([k, a]) => [k, saatlikOku(a.e.value)])), y = saatlikOku(gercek.e.value), f = saatlikOku(ptf.e.value), m = smf.e.value.trim() ? saatlikOku(smf.e.value, true) : null; if (ariza.value !== "") ek.ariza_sayisi = Number(ariza.value); u.degistir(() => { g.gercek_mw = y; g.ptf = f; if (m) g.smf = m; else delete g.smf; if (Object.keys(ek).length) g.islem = ek; else delete g.islem; }); u.ciz(); });
   const epias = u.dene(async () => { const v = await u.istek("epias_goster", { gun: 365 }), i = v.gunler.indexOf(g.tarih), al = (k) => i < 0 ? null : v.seriler[k].slice(24 * i, 24 * i + 24), [p, m] = [al("ptf"), al("smf")]; if (!p || p.some((x) => x == null)) throw new Error("Bu günün fiyatı bilgisayarda yok. Piyasa fiyatları ekranında EPİAŞ'tan alın."); ptf.e.value = p.join(" ").replaceAll(".", ","); if (m && !m.some((x) => x == null)) smf.e.value = m.join(" ").replaceAll(".", ","); u.bildir("Fiyatlar EPİAŞ verisinden yazıldı. Kaydetmek için Karşılaştır'a basın."); });
   const top = (k) => hesap.reduce((a, x) => a + (x && !x.hata ? x[k] : 0), 0), dolu = hesap.filter((x) => x && !x.hata), tl = (x) => `${x > 0 ? "+" : ""}${sayi(x)}`;
   return [ust, h("div", { class: "ust" }, h("label", { for: "k-gun" }, "Gün"), (() => { const e = h("select", { id: "k-gun", onchange: () => { takipGunu = e.value; u.ciz(); } }, gunler.map((x) => h("option", { value: x.tarih, selected: x === g }, `${kisa(x.tarih)}${x.gercek_mw ? " ✓" : ""}`))); return e; })()),
-    h("div", { class: "sol-form" }, kart("Günün değerleri", gercek.el, ptf.el, smf.el, h("div", { class: "ust" }, h("button", { class: "ana", onclick: kaydet }, "Karşılaştır"), h("button", { onclick: epias }, "Fiyatı EPİAŞ verisinden al"))),
-      h("div", {}, r?.hata ? h("p", { class: "bilgi hata" }, r.hata) : r ? h("div", { class: "olculer" }, olcu("Planlanan gelir", sayi(r.plan_tl), "TL"), olcu("Gerçekleşen gelir", sayi(r.gercek_tl), "TL"), olcu("Fiyat farkından", tl(r.fiyat_etkisi_tl), "TL"), olcu("Üretim farkından", tl(r.uretim_etkisi_tl), "TL"), olcu("Dengesizlik bedeli", sayi(r.dengesizlik_tl), "TL")) : bilgi("Sayaç değerlerini yapıştırıp Karşılaştır'a basın."),
+    h("div", { class: "sol-form" }, kart("Günün değerleri", gercek.el, ptf.el, smf.el, h("details", { id: "k-islemler", open: !!g.islem }, h("summary", {}, "Piyasa işlemleri (isteğe bağlı)"), islem.map(([, a]) => a.el), h("div", { class: "alan dik" }, h("label", { for: "k-ariza" }, "Bu ay bildirilen arıza sayısı"), ariza)), h("div", { class: "ust" }, h("button", { class: "ana", onclick: kaydet }, "Karşılaştır"), h("button", { onclick: epias }, "Fiyatı EPİAŞ verisinden al"))),
+      h("div", {}, r?.hata ? h("p", { class: "bilgi hata" }, r.hata) : r ? h("div", { class: "olculer" }, olcu("Planlanan gelir", sayi(r.plan_tl), "TL"), olcu("Gerçekleşen gelir", sayi(r.gercek_tl), "TL"), olcu("Fiyat farkından", tl(r.fiyat_etkisi_tl), "TL"), olcu("Üretim farkından", tl(r.uretim_etkisi_tl), "TL"), r.islem_etkisi_tl !== 0 && olcu("Öbür işlemlerden", tl(r.islem_etkisi_tl), "TL"), olcu("Dengesizlik bedeli", sayi(r.dengesizlik_tl), "TL"), r.kupst_tl > 0 && olcu("Plandan sapma bedeli", sayi(r.kupst_tl), "TL")) : bilgi("Sayaç değerlerini yapıştırıp Karşılaştır'a basın."),
         kart(null, zamanGrafikleri(SAATLER, [{ ad: "Üretim", birim: "MW", boy: 170, seriler: [{ ad: "Plan", renk: RENK.koyu, veri: g.plan_mw }, ...(g.gercek_mw ? [{ ad: "Gerçek", renk: RENK.turuncu, veri: g.gercek_mw }] : [])] }, { ad: "Fiyat", birim: "TL/MWh", basamak: 0, boy: 140, seriler: [{ ad: "Tahmin", renk: RENK.koyu, veri: g.plan_fiyat }, ...(g.ptf ? [{ ad: "Gerçek", renk: RENK.turuncu, veri: g.ptf }] : [])] }], { en: 560 }).el),
-        r && !r.hata && !r.smf_var && not("SMF yazılmadığı için PTF'ye eşit sayıldı. Gerçek dengesizlik bedeli bundan yüksek olabilir."))),
+        r && !r.hata && uzlastirmaKarti(r), r && !r.hata && r.uyarilar.map((x) => bilgi(x)))),
     dolu.length > 0 && kart("Bütün günler", tablo(["Gün", "Plan MWh", "Gerçek MWh", "Plan TL", "Gerçek TL", "Dengesizlik TL"], [...gunler.flatMap((x, i) => hesap[i] && !hesap[i].hata ? [[kisa(x.tarih), sayi(hesap[i].plan_mwh, 1), sayi(hesap[i].gercek_mwh, 1), sayi(hesap[i].plan_tl), sayi(hesap[i].gercek_tl), sayi(hesap[i].dengesizlik_tl)]] : []), ["Toplam", sayi(top("plan_mwh"), 1), sayi(top("gercek_mwh"), 1), sayi(top("plan_tl")), sayi(top("gercek_tl")), sayi(top("dengesizlik_tl"))]]), not(`Gerçekleşen gelir, planın %${sayi(100 * top("gercek_tl") / (top("plan_tl") || 1))}'i. Bu oranı fizibilitede "Gelirin gerçekleşen payı" olarak kullanabilirsiniz.`)),
-    not("Eksik üretim, PTF ve SMF'nin büyüğünden; fazla üretim küçüğünden sayılır. Sistem açıktaysa eksik üretime %6, fazlaya %3; sistem fazladaysa tersi eklenir (EPDK 2026 kararı). Planın tamamı gün öncesinde satıldı sayılır.")];
+    kuralTablosu(r && !r.hata ? r.kurallar : u.acilis().kurallar.filter((k) => !["yekdem", "bedel"].includes(k.konu)), "piyasa-kurallari"),
+    not("Eksik üretim V, PTF ve SMF'nin en büyüğünden alınır, fazla üretim PTF ve SMF'nin küçüğünden satılır, bu fiyat V'nin altındaysa santral para öder. Fiyat azami sınırdayken eksik üretim ayrıca %5 pahalıdır. Sistemin yönüne göre %3 veya %6 eksiğin fiyatına eklenir, fazlanın fiyatından kesilir. Sistemin yönü yazılmazsa SMF ile PTF'nin farkından tahmin edilir.")];
 }
 
 // ---- Bakım zamanı ----
 const bakimlar = new Map();
+export const varsayilan = () => (tesis().bakim ??= { gun: 14 });
 export function bakimEkrani() {
-  const a = (tesis().bakim ??= { gun: 14 }), g = { ...hesapGirdisi(), bakim_gun: a.gun }, k = JSON.stringify(g), yer = h("div", {}), r = bakimlar.get(k);
+  const a = varsayilan(), g = { ...hesapGirdisi(), bakim_gun: a.gun }, k = JSON.stringify(g), yer = h("div", {}), r = bakimlar.get(k);
   const bas = (x) => yer.replaceChildren(h("p", { class: "bilgi iyi" }, `En ucuz dönem ${kisa(x.en_iyi.tarih)} başlangıçlı ${x.gun} gün: kayıp ${sayi(x.en_iyi.kayip_tl)} TL. En pahalı dönem ${kisa(x.en_kotu.tarih)}: ${sayi(x.en_kotu.kayip_tl)} TL.`),
     kart(null, egri({ baslik: `${x.gun} günlük bakımın kaybettirdiği gelir`, birim: "bin TL", xBirim: "yılın günü, bakımın başlangıcı", basamak: 0, xBasamak: 0, seriler: [{ ad: "Kayıp", renk: RENK.turuncu, alan: true, noktalar: x.satirlar.map((s, i) => [7 * i + 1, s.kayip_tl / 1e3]) }], dikey: [["en ucuz", 7 * x.satirlar.findIndex((s) => s.tarih === x.en_iyi.tarih) + 1]], not: x.unite > 1 ? `Santralin ${x.unite} ünitesinden biri durur, diğerleri çalışır.` : "Tek ünite olduğu için santral tamamen durur." })),
     kart(null, cubuk({ baslik: "Ay ay ortalama kayıp", birim: "bin TL", etiketler: aylar, seriler: [{ ad: "Kayıp", renk: RENK.mavi, veri: aylar.map((_, m) => { const l = x.satirlar.filter((s) => +s.tarih.slice(0, 2) === m + 1); return l.reduce((t, s) => t + s.kayip_tl, 0) / l.length / 1e3; }) }] })));

@@ -147,3 +147,33 @@ def test_sifre_windowsta_sifreli_saklanir(kur, tmp_path):
     assert epias.durum()["kullanici"] == "deneme@ornek.test"
     epias.cikis()
     assert not epias.durum()["giris"]
+
+
+def test_verinin_alinma_zamani_ve_eksikleri(kur, monkeypatch):
+    kur()
+    epias.cek("ptf", 2, BUGUN)
+    monkeypatch.setattr(epias, "AZAMI_FIYAT_TL_MWH", 1020)  # 10 Mart 21, 22 ve 23 saatleri aşar
+    k = epias.goster(3, BUGUN)["kalite"]
+    assert k["ptf"]["alindi"].endswith("+03:00")
+    assert (k["ptf"]["eksik"], k["ptf"]["supheli"]) == (24, 3)
+    assert k["smf"] == {"alindi": None, "denendi": None, "eksik": 72, "supheli": 0}
+
+
+def test_bos_cevap_veriyi_ve_zamanini_degistirmez(kur, monkeypatch):
+    kur()
+    epias.cek("ptf", 2, BUGUN)
+    veri = epias._oku()
+    veri["alindi"]["ptf"] = "2026-01-01T10:00+03:00"
+    veri |= {"gip": {}, "gip_tl": {}}
+    veri["alindi"] |= {"gip": "2026-01-02T10:00+03:00", "gip_tl": "2026-01-03T10:00+03:00"}
+    epias._yaz(veri)
+    once = epias.goster(2, BUGUN)["seriler"]["ptf"]
+    gun = BUGUN.isoformat()
+    monkeypatch.setattr(epias, "_veri_iste", lambda *a: [])
+    monkeypatch.setattr(epias, "gunlere_ayir", lambda *a: {gun: [None] * 24})
+    epias.cek("ptf", 2, BUGUN)
+    r = epias.goster(2, BUGUN)
+    assert r["seriler"]["ptf"] == once
+    assert r["kalite"]["ptf"]["alindi"] == "2026-01-01T10:00+03:00"
+    assert r["kalite"]["ptf"]["denendi"] > r["kalite"]["ptf"]["alindi"]
+    assert r["kalite"]["gip_mwh"]["alindi"] == "2026-01-02T10:00+03:00"

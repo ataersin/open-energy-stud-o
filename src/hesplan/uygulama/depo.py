@@ -3,25 +3,31 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from hesplan import plan_denetimi
 from hesplan.ekonomi import degerlendir
 from hesplan.ekonomi_rapor import ekonomi_html
+from hesplan.iz_rapor import TURLER, formul_csv, izler, kunye_tablosu
 from hesplan.kaskat import Kaskat, kaskat_oku
 from hesplan.kaskat_rapor import kaskat_html
-from hesplan.rapor import html, plan_csv
+from hesplan.rapor import html, plan_csv, sayi
 from hesplan.senaryo import SenaryoHatasi, senaryo_oku
+from hesplan.uygulama import senaryolar
 from hesplan.uygulama.model import (
     coz,
     ekonomi_girdisi,
+    ekonomi_kaydi,
     gelenli_senaryo,
     kaskata_cevir,
     projeye_cevir,
 )
 
 UZANTI = ".hes.json"
+DURUMLAR = {"gecti": "Geçti", "kaldi": "Kaldı", "belirsiz": "Belirsiz", "bilgi": "Bilgi"}
 OTOMATIK = "otomatik-kayit.json"
 WINDOWS_ADLARI = {
     "CON",
@@ -66,8 +72,22 @@ def kaydet(proje: dict, uzerine_yaz: bool) -> dict:
     if yol.exists() and not uzerine_yaz:
         return {"var": True, "ad": yol.name.removesuffix(UZANTI)}
     yol.parent.mkdir(parents=True, exist_ok=True)
+    _eskiyi_sakla(yol)
     _yaz(yol, proje)
     return {"var": False, "ad": yol.name.removesuffix(UZANTI), "yol": str(yol)}
+
+
+def _eskiyi_sakla(yol: Path) -> None:
+    """Eski sürümle yazılmış dosyanın ilk hâli, üzerine yazılmadan önce bir kez kopyalanır."""
+    yedek = yol.with_name(yol.name.removesuffix(UZANTI) + ".surum1.json")
+    if not yol.exists() or yedek.exists():
+        return
+    try:
+        eski = json.loads(yol.read_text(encoding="utf-8-sig")).get("surum") == 1
+    except (ValueError, AttributeError):
+        return
+    if eski:
+        shutil.copy2(yol, yedek)
 
 
 def ac(ad: str) -> dict:
@@ -88,10 +108,15 @@ def denetle(proje) -> dict:
         raise SenaryoHatasi(
             "Proje dosyasındaki alanlar okunamadı, dosya bozulmuş olabilir"
         ) from None
-    if proje.get("surum") != 1:
-        raise SenaryoHatasi("Bu proje dosyası uygulamanın başka bir sürümüyle yazılmış")
     proje.setdefault("ekonomi", None)
-    proje.setdefault("calismalar", [])
+    try:
+        senaryolar.yukselt(proje)
+        senaryolar.denetle(proje)
+        for s in proje["senaryolar"]:
+            if "girdi" in s:
+                kaskata_cevir({**s["girdi"], "ad": proje["ad"]})
+    except (TypeError, AttributeError, KeyError):
+        raise SenaryoHatasi("Proje dosyasındaki senaryolar okunamadı") from None
     return proje
 
 
@@ -136,15 +161,27 @@ def ornek_ac(ad: str) -> dict:
     raise SenaryoHatasi(f"Örnek bulunamadı: {ad}")
 
 
-def disa_aktar(proje: dict) -> Path:
-    """HTML raporu, santral başına Excel CSV'sini ve varsa ekonomi raporunu yazar."""
+def disa_aktar(proje: dict, kayit: dict | None = None) -> Path:
+    """HTML raporu, santral başına Excel CSV'sini, formüllerin CSV'sini ve varsa ekonomi raporunu yazar.
+
+    kayit: ekrandaki simülasyonun ad, senaryo, zaman, gelir_tl, kaynaklar ve künyesi."""
     kaskat, plan, ayri, duz = coz(proje)
     klasor = ana_klasor() / (_dosya(proje.get("ad")).name.removesuffix(UZANTI) + " - rapor")
     klasor.mkdir(parents=True, exist_ok=True)
+    # Aynı adlı önceki rapordan kalan yatırım ve santral dosyası yeni raporun parçası sanılmasın
+    # Yalnız uygulamanın yazdığı tam adlar silinir; plan_1_notlar.csv gibi dosyalar kullanıcınındır
+    for eski in klasor.iterdir():
+        if re.fullmatch(r"ekonomi\.html|plan_[1-9][0-9]?\.csv", eski.name) and eski.is_file():
+            eski.unlink()
+    kayit = kayit or {}
+    ekonomi = proje.get("ekonomi") and ekonomi_kaydi(proje, proje["ekonomi"])
+    adimlar = izler(kaskat, plan.santraller, plan.ustten_gelen_m3s, ekonomi)
+    ek = (adimlar, kunye_tablosu(_kunye(proje, kaskat, plan, kayit)))
     if len(kaskat.santraller) == 1:
-        metin = html(kaskat.santraller[0], plan.santraller[0], duz.santraller[0])
+        metin = html(kaskat.santraller[0], plan.santraller[0], duz.santraller[0], *ek)
     else:
-        metin = kaskat_html(kaskat, plan, ayri, duz)
+        metin = kaskat_html(kaskat, plan, ayri, duz, *ek)
+    formul_csv(adimlar, kayit.get("kaynaklar", []), klasor / "formuller.csv")
     (klasor / "rapor.html").write_text(metin, encoding="utf-8")
     for i, sonuc in enumerate(plan.santraller):
         plan_csv(gelenli_senaryo(kaskat, plan, i), sonuc, klasor / f"plan_{i + 1}.csv")
@@ -155,9 +192,43 @@ def disa_aktar(proje: dict) -> Path:
     return klasor
 
 
+def _kunye(proje: dict, kaskat, plan, kayit: dict) -> list[tuple[str, str]]:
+    kunye, denetim = kayit.get("kunye") or {}, plan_denetimi.denetle(kaskat, plan)
+    motor = kunye.get("motor") or senaryolar.MOTOR
+    satirlar = [
+        ("Proje", proje["ad"]),
+        ("Senaryo", kayit.get("senaryo") or "yazılmadı"),
+        (
+            "Simülasyon",
+            f"{kayit['ad']}, {kayit['zaman']}" if kayit.get("zaman") else "kaydedilmemiş plan",
+        ),
+        (
+            "Hesap motoru",
+            f"Sürüm {motor['surum']}, {motor['cozucu']}, kod izi {motor['parmak_izi']}",
+        ),
+        ("Çözüm yöntemi", denetim["yontem"]),
+    ]
+    if motor["parmak_izi"] != senaryolar.MOTOR["parmak_izi"]:
+        fark = f"formüllerin sayıları bu raporu yazan motorla ({senaryolar.MOTOR['parmak_izi']}) bulundu"
+        satirlar.append(
+            ("Uyarı", f"Kayıt başka bir motorla çözülmüş; {fark}, orijinal iz değildir.")
+        )
+    if kunye.get("ozet"):
+        satirlar.append(("Kaydın parmak izi", kunye["ozet"]))
+    for m in denetim["maddeler"]:
+        satirlar.append((f"Denetim: {m['ad']}", f"{DURUMLAR[m['durum']]}. {m['aciklama']}"))
+    for tur, ad, metin in kayit.get("kaynaklar", []):
+        satirlar.append((f"Veri: {ad}", f"{TURLER[tur]}. {metin}"))
+    gelir = kayit.get("gelir_tl")
+    if gelir is not None and abs(gelir - plan.gelir_tl) > 1e-6 * max(1.0, abs(gelir)):
+        fark = f"{sayi(gelir)} TL kayıtta, {sayi(plan.gelir_tl)} TL bu raporda"
+        satirlar.append(("Uyarı", f"Rapor için yeniden çözülen plan kayıtla aynı değil: {fark}."))
+    return satirlar
+
+
 def belge_yaz(proje_adi: str, ad: str, metin: str) -> Path:
-    """Tek dosyayı rapor klasörüne yazar. Uzantı yalnız html veya csv olabilir."""
-    if Path(ad).name != ad or Path(ad).suffix not in (".html", ".csv") or "\\" in ad:
+    """Tek dosyayı rapor klasörüne yazar. Uzantı yalnız html, csv veya json olabilir."""
+    if Path(ad).name != ad or Path(ad).suffix not in (".html", ".csv", ".json") or "\\" in ad:
         raise SenaryoHatasi("Dosya adı geçersiz")
     klasor = ana_klasor() / (_dosya(proje_adi).name.removesuffix(UZANTI) + " - rapor")
     klasor.mkdir(parents=True, exist_ok=True)

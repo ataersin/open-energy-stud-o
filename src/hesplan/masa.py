@@ -10,12 +10,12 @@ import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import ADIM_SAAT, _girdi, _guc, _guc_veya_hata, _oku, _oran, _yil_plani
+from hesplan.makine import es_unite_iste
+from hesplan.uzlastirma import uzlastir
 
 LOT_MWH = 0.1
 EN_AZ_BLOK_SAAT = 3
 BLOK_MIKTAR_KATI = 3  # bir bloktaki en büyük ve en küçük saatlik miktarın oranı en çok bu kadar
-# EPDK 14030 sayılı karar, 2026: sistemin yönü -> (l, k)
-KATSAYI = {"acik": (0.03, 0.06), "fazla": (0.06, 0.03), "denge": (0.03, 0.03)}
 
 
 def _dizi(ad: str, x, n: int | None = 24) -> np.ndarray:
@@ -113,29 +113,20 @@ def _baska_saatler(fiyat, bos, yer, enerji: float, bas: int, son: int) -> tuple[
 
 # ---- Gerçekleşen ----
 def gerceklesen(g: dict) -> dict:
-    """Bir günün planı ile sayaç değerinin farkı ve dengesizliğin parası (DUY madde 110)."""
-    plan, gercek = _dizi("Plan", g["plan_mw"]), _dizi("Gerçekleşen üretim", g["gercek_mw"])
-    ptf, plan_fiyat = _dizi("PTF", g["ptf"]), _dizi("Plan fiyatı", g["plan_fiyat"])
-    if (gercek < 0).any():
-        raise SenaryoHatasi("Gerçekleşen üretim eksi olamaz")
-    smf = _dizi("SMF", g["smf"]) if g.get("smf") else ptf
-    fark, saatler = gercek - plan, []
-    for d, p, s in zip(fark, ptf, smf, strict=True):
-        yon = "acik" if s > p else "fazla" if s < p else "denge"
-        eksi_pay, arti_pay = KATSAYI[yon][1], KATSAYI[yon][0]
-        fiyat = max(p, s) * (1 + eksi_pay) if d < 0 else min(p, s) * (1 - arti_pay)
-        saatler.append((d * fiyat, d * (p - fiyat)))
-    akis, bedel = np.array(saatler).T
-    return {
-        "fark_mw": fark.tolist(),
+    """Bir günün planı ile gerçekleşenin farkı. Yazılmayan işlem yok, planın tamamı gün öncesinde
+    satılmış sayılır. Para kalemleri: hesplan.uzlastirma"""
+    plan, plan_fiyat = _dizi("Plan", g["plan_mw"]), _dizi("Plan fiyatı", g["plan_fiyat"])
+    r = uzlastir(g | {"gop_mwh": g.get("gop_mwh") or g["plan_mw"]})
+    gercek, ptf = np.array(g["gercek_mw"], float), np.array(g["ptf"], float)
+    return r | {
         "plan_mwh": float(plan.sum()),
         "gercek_mwh": float(gercek.sum()),
         "plan_tl": float((plan * plan_fiyat).sum()),
-        "gercek_tl": float((plan * ptf).sum() + akis.sum()),
+        "gercek_tl": r["toplam_tl"],
+        # plan_tl + fiyat + üretim + işlem etkisi - dengesizlik - KÜPST = gercek_tl
         "fiyat_etkisi_tl": float((plan * (ptf - plan_fiyat)).sum()),
-        "uretim_etkisi_tl": float((fark * ptf).sum()),
-        "dengesizlik_tl": float(bedel.sum()),
-        "smf_var": bool(g.get("smf")),
+        "uretim_etkisi_tl": float(((gercek - plan) * ptf).sum()),
+        "dengesizlik_tl": r["dengesizlik_bedeli_tl"],
     }
 
 
@@ -148,6 +139,7 @@ def bakim(g: dict) -> dict:
     _sayi("Bakım süresi", gun)
     if gun != int(gun) or not 1 <= gun <= 120:
         raise SenaryoHatasi("Bakım süresi 1 ile 120 gün arasında tam sayı olmalı")
+    es_unite_iste(g["santral"])
     unite = int((g["santral"].get("makine") or {}).get("unite_sayisi") or 1)
     akis, can, yil_f, kaynak = _girdi(g)
     egri = _guc_veya_hata(o, g)

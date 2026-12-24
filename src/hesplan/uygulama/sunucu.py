@@ -19,6 +19,7 @@ from hesplan import (
     finansman,
     fiyat,
     fizibilite,
+    formuller,
     govde,
     gun_ici,
     havza,
@@ -28,19 +29,27 @@ from hesplan import (
     risk,
     su_degeri,
     su_ozellikleri,
+    tarama,
     taskin,
+    uzlastirma,
+    yagis_akis,
 )
+from hesplan.iptal import Iptal, izle
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.su_yolu import MALZEMELER, YEREL
-from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum
+from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum, senaryolar
 
 gunluk = logging.getLogger(__name__)
 DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
+    "/senaryo.js": "text/javascript",
+    "/formul.js": "text/javascript",
+    "/tarama.js": "text/javascript",
+    "/uniteler.js": "text/javascript",
     "/olcumkural.js": "text/javascript",
     "/grafik.js": "text/javascript",
     "/uygulama.css": "text/css",
@@ -66,6 +75,7 @@ DOSYALAR = {
     "/govde.js": "text/javascript",
     "/denge.js": "text/javascript",
     "/sudegeri.js": "text/javascript",
+    "/yagisakis.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
     "/gunici.js": "text/javascript",
@@ -109,6 +119,13 @@ ALAN_ADLARI = {
     "adim_saat": "Adım süresi",
     "ulasim_saat": "Suyun ulaşım süresi",
     "gecmis_birakilan_m3s": "Önceden bırakılan debi",
+    "debi_maks_m3s": "En çok debi",
+    "debi_min_m3s": "En az debi",
+    "dusu_min_m": "En az düşü",
+    "dusu_maks_m": "En çok düşü",
+    "jenerator_verimi": "Jeneratör verimi",
+    "yasak_bolgeler": "Yasak bölgeler",
+    "durdurma_gideri_tl": "Bir durdurmanın gideri",
     "yatirim_tl": "Yatırım",
     "omur_yil": "İşletme süresi",
     "iskonto_orani": "İskonto oranı",
@@ -129,13 +146,37 @@ def ekran_dili(mesaj: str) -> str:
 
 
 def _disa_aktar(istek):
-    klasor = depo.disa_aktar(istek["proje"])
+    klasor = depo.disa_aktar(istek["proje"], istek.get("kayit"))
     if istek.get("goster"):
         try:
             depo.klasoru_goster(klasor)
         except OSError:  # dosyalar yazıldı; klasör penceresi açılamasa da yolu ekranda yazar
             gunluk.exception("Klasör gösterilemedi")
     return {"klasor": str(klasor)}
+
+
+_isler: dict[str, threading.Event] = {}
+
+
+def _isaret(kimlik: str) -> threading.Event:
+    """İptal isteği hesaptan önce gelse de kaybolmasın diye işareti ilk gelen oluşturur."""
+    return _isler.setdefault(kimlik, threading.Event())
+
+
+def _durdurulabilir(islem):
+    """İstekteki `is` kimliğiyle sonradan durdurulabilen hesap."""
+
+    def calis(istek):
+        kimlik = istek.get("is")
+        if kimlik is None:
+            return islem(istek)
+        try:
+            with izle(_isaret(kimlik)):
+                return islem(istek)
+        finally:
+            _isler.pop(kimlik, None)
+
+    return calis
 
 
 def _belge_yaz(istek):
@@ -169,12 +210,17 @@ ISLEMLER = {
         "klasor": str(depo.ana_klasor()),
         "son": depo.otomatik_ac(),
         "bugun": isletme.bugun(),
+        "motor": senaryolar.MOTOR,
+        "ozet_surumu": senaryolar.OZET_SURUMU,
+        "tarama": tarama.PARAMETRELER,
+        "formuller": formuller.kayitlar(),
         "yerel_kayip": YEREL,
         "ptf_tavan": fiyat.AZAMI_FIYAT_TL_MWH,
         "boru_malzemeleri": list(MALZEMELER.values()),
         "birim": fizibilite.BIRIM,
         "finans": asdict(finansman.Kosullar()),
         "yekdem": finansman.YEKDEM,
+        "kurallar": uzlastirma.kural_listesi(),
         "turbinler": [[ad, *aralik] for ad, _, aralik in TIPLER.values() if aralik],
     },
     "projeler": lambda i: depo.listele(),
@@ -183,7 +229,14 @@ ISLEMLER = {
     "denetle": lambda i: depo.denetle(i["proje"]),
     "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True),
     "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
-    "calistir": lambda i: model.calistir(i["proje"]),
+    "calistir": _durdurulabilir(lambda i: model.simulasyon(i["proje"], i.get("kaynaklar", []))),
+    "hesap_izi": lambda i: model.hesap_izi(i["proje"], i["sonuc"], i["santral"], i["adim"]),
+    "deneme": _durdurulabilir(lambda i: model.deneme(i["model"], i["katlar"], i["santral"])),
+    "tarama_ornekle": lambda i: tarama.ornekle(i["adet"], i["tohum"], i["sapma"], i["korelasyon"]),
+    "tarama_kunyesi": lambda i: senaryolar.deneme_kunyesi(i["model"]),
+    "tarama_dagilim": lambda i: tarama.dagilim(i["degerler"]),
+    "iptal": lambda i: _isaret(i["is"]).set(),
+    "senaryo_farki": lambda i: senaryolar.farklar(i["once"], i["sonra"]),
     "ekonomi": lambda i: model.ekonomi_hesapla(i["proje"]),
     "makine": lambda i: model.makine_bilgisi(i["santral"]),
     "ptf_oku": lambda i: fiyat.metinden(i["metin"], i.get("baslangic")),
@@ -237,6 +290,10 @@ ISLEMLER = {
     "risk": risk.risk,
     "dolma": risk.dolma,
     "taskin": taskin.deneme,
+    "akis_dosya": lambda i: yagis_akis.tablo_oku(
+        fiyat.dosya_metni(i["ad"], base64.b64decode(i["veri"], validate=True))
+    ),
+    "akis_ayarla": yagis_akis.ayarla,
     "takvim": lambda i: isletme.takvim(i, model.calistir),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
@@ -342,8 +399,9 @@ class _Istek(BaseHTTPRequestHandler):
             return self._json(413, {"hata": "Dosya çok büyük"})
         try:
             self._json(200, islem(json.loads(self.rfile.read(uzunluk) or b"{}")))
-        except (SenaryoHatasi, CozumYok) as hata:
-            self._json(400, {"hata": ekran_dili(str(hata))})
+        except (SenaryoHatasi, CozumYok, Iptal) as hata:
+            tur = {SenaryoHatasi: "girdi", CozumYok: "cozumsuz"}.get(type(hata), "durduruldu")
+            self._json(400, {"hata": ekran_dili(str(hata)), "tur": tur})
         except OSError as hata:
             self._json(400, {"hata": f"Dosya yazılamadı veya okunamadı: {hata}"})
         except Exception:  # noqa: BLE001 - hata ekranda ve günlükte görünsün

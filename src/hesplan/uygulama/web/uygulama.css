@@ -260,3 +260,7 @@ table.saatlik { font-size: 12.5px; } table.saatlik th, table.saatlik td { paddin
 .epias-form input { padding: 9px 11px; border: 1px solid #b9c8ce; border-radius: 6px; font: inherit; }
 .oynatici { width: 100%; height: auto; display: block; border-radius: 6px; background: #f1f6f8; margin-bottom: 8px; }
 .oynatici + .ust input[type="range"] { width: 100%; }
+#farkli-uniteler { grid-column: 1 / -1; } .unite { border: 1px solid var(--cizgi, #d5dee1); border-radius: 6px; padding: 8px 12px; margin: 8px 0; } .unite > summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; } .unite .izgara { margin-top: 6px; }
+.tablo.metin th, .tablo.metin td { white-space: normal; text-align: left; vertical-align: top; }
+#k-islemler { margin-bottom: 10px; }
+#k-islemler textarea { height: 38px; }

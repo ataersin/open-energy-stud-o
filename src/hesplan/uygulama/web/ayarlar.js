@@ -2,6 +2,7 @@
 import { ptfAyarlari } from "./ptf.js";
 import { h } from "./grafik.js";
 import { baslik, fiz, kart, not, secim, tesis } from "./ekranlar.js";
+import { kaynagi } from "./uniteler.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -17,7 +18,7 @@ export function ayarlarEkrani() {
     h("div", { class: "izgara ayarlar" },
       kart("Göl seviyesi ve düşü", kutu("Düşü göl seviyesine göre değişsin", "Göl dolunca aynı sudan daha çok enerji çıkar. Kapatılırsa düşü hep modeldeki değerde kalır ve hesap hızlanır.", !p.ayar?.sabit_dusu, (x) => { p.ayar = { ...p.ayar, sabit_dusu: !x }; }),
         alan(s.rezervuar, "son_min_hm3", "Dönem sonunda en az hacim", "hm³", s.rezervuar.baslangic_hm3), don(() => { delete p.ayar?.sabit_dusu; }, sil(s.rezervuar, "son_min_hm3"))),
-      m ? kart("Ünite açma kapama", alan(m, "en_az_calisma_saat", "Açılınca en az çalışma", "saat", 3), alan(m, "en_az_durus_saat", "Durunca en az bekleme", "saat", 1), alan(m, "start_gideri_tl", "Bir açılışın gideri", "TL", 0),
+      m?.uniteler ? kart("Ünite açma kapama", kaynagi(st)) : m ? kart("Ünite açma kapama", alan(m, "en_az_calisma_saat", "Açılınca en az çalışma", "saat", 3), alan(m, "en_az_durus_saat", "Durunca en az bekleme", "saat", 1), alan(m, "start_gideri_tl", "Bir açılışın gideri", "TL", 0),
         alan(m, "en_az_debi_orani", "En az yük", "%", null, { ...yuzde, ipucu: "Boş bırakılırsa türbin tipinin değeri kullanılır." }), alan(m, "bastaki_unite", "Dönem başında çalışan", "ünite", null, { ust: m.unite_sayisi ?? 1, tam: true }), don(sil(m, "en_az_calisma_saat", "en_az_durus_saat", "start_gideri_tl", "en_az_debi_orani", "bastaki_unite")))
         : kart("Ünite açma kapama", not("Türbin tipi seçilince açılır."), h("button", { onclick: () => u.git("turbin") }, "Türbin seç")),
       m?.boru_capi_m ? kart("Boru akışı ve su darbesi", alan(m, "boru_puruzlulugu_mm", "Pürüzlülük", "mm", 0.1, { alt: 0.001, ust: 50 }), alan(m, "yerel_kayip_k", "Yerel kayıp katsayısı K", "", 0, { ust: 100 }), alan(m, "su_sicakligi_c", "Su sıcaklığı", "°C", 15, { ust: 40 }), alan(b, "kapanma_s", "Vananın kapanma süresi", "s", 6, { ust: 600 }), alan(b, "kalinlik_mm", "Boru et kalınlığı", "mm", null, { alt: 1, ust: 500, ipucu: "Boş bırakılırsa basınca göre hesaplanır." }),

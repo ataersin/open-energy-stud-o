@@ -5,6 +5,7 @@ import { ikon } from "./ikon.js";
 import { neden } from "./neden.js";
 import { aylar, cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { sayiUyarisi } from "./sayioku.js";
+import { saatTablosu } from "./uniteler.js";
 
 const GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"], KISA_GUN = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"], UFUK = [[1, "Günlük"], [3, "3 günlük"], [7, "Haftalık"], [30, "Aylık"]];
 const sonuclar = new Map();
@@ -15,9 +16,10 @@ const haftaGunu = (iso) => (new Date(iso + "T00:00Z").getUTCDay() + 6) % 7, kisa
 const debiBasamak = (g) => Math.max(...g.map((x) => x.gelen_m3s)) < 10 ? 2 : 1;
 const para = (x) => Math.abs(x) >= 1e6 ? `${sayi(x / 1e6, 1)} mn` : `${sayi(x / 1e3)} bin`;
 
+const yarinki = () => ekle(u.acilis().bugun, 1);  // gün öncesi piyasasında yarın satılır
+export const varsayilan = () => (tesis().isletme ??= { gun: 7, baslangic: yarinki(), hacim_hm3: u.proje().santraller[u.secili()].rezervuar.baslangic_hm3, gunluk: [] });
 function ayar() {
-  const s = u.proje().santraller[u.secili()], t = tesis();
-  const yarin = ekle(u.acilis().bugun, 1), i = (t.isletme ??= { gun: 7, baslangic: yarin, hacim_hm3: s.rezervuar.baslangic_hm3, gunluk: [] });  // gün öncesi piyasasında yarın satılır
+  const yarin = yarinki(), i = varsayilan();
   if (acilan !== u.projeNo()) { acilan = u.projeNo(); if (i.baslangic < u.acilis().bugun) i.baslangic = yarin; }  // eski proje geçmiş günde açılmasın
   return i;
 }
@@ -38,10 +40,10 @@ let sonGosterilen = null;  // girdi değişince "güncelliğini yitirdi" denebil
 const planYeri = () => `${u.projeNo()}|${u.secili()}`, planAdi = (v) => `${v.gunler.length === 1 ? "24 saatlik plan" : `${v.gunler.length} günlük plan`}, ilk gün ${kisa(v.gunler[0].tarih)}`;
 export function durum() {
   const k = anahtar(), v = sonuclar.get(k);
-  if (v) { sonGosterilen = { yer: planYeri(), plan: v }; return { durum: "guncel", ad: planAdi(v), veri: v.sonuc, kaynaklar: v.kaynaklar }; }
+  if (v) { sonGosterilen = { yer: planYeri(), plan: v }; return { durum: "guncel", ad: planAdi(v), veri: v.sonuc, proje: v.proje, kaynaklar: v.kaynaklar }; }
   if (hesapliyor) return { durum: "suruyor" };
   if (hata?.k === k) return { durum: "hata", hata: hata.metin };
-  if (sonGosterilen?.yer === planYeri()) return { durum: "eski", ad: planAdi(sonGosterilen.plan), veri: sonGosterilen.plan.sonuc, kaynaklar: sonGosterilen.plan.kaynaklar };
+  if (sonGosterilen?.yer === planYeri()) return { durum: "eski", ad: planAdi(sonGosterilen.plan), veri: sonGosterilen.plan.sonuc, proje: sonGosterilen.plan.proje, kaynaklar: sonGosterilen.plan.kaynaklar };
   return { durum: "yok" };
 }
 export function veriKaynaklari() {
@@ -118,7 +120,7 @@ function plan(v, s, a, degis) {
       h("span", { class: "serit", "aria-hidden": "true" }, Array.from({ length: 24 }, (_, k) => h("i", { class: x.araliklar.some(([b, c]) => k >= b && k < c) ? "acik" : null }))), h("small", {}, `PTF ${sayi(x.fiyat_tl_mwh)}`), h("small", {}, `Su ${debiYaz(x.gelen_m3s)} m³/s`));
   });
   const gunluk = h("div", {}), saatlik = h("div", { class: "saat-tablolari" }), aciklama = h("div", { class: "neden", "aria-live": "polite" });
-  const acikla = (k) => { saat = k; saatlik.querySelectorAll("tbody tr").forEach((e, j) => e.classList.toggle("secili", j === k)); const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` })); };
+  const acikla = (k) => { saat = k; saatlik.querySelectorAll("tbody tr").forEach((e, j) => e.classList.toggle("secili", j === k)); const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` }), saatTablosu(sn, 24 * secili + k) ?? ""); };
   function sec(i) {
     secili = i; kutular.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
     const x = g[i], d = (dizi) => dizi.slice(24 * i, 24 * i + 24);

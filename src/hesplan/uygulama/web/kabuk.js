@@ -2,8 +2,10 @@
 // Ekranların içini çizmez, sonuç üretmez. Kurallar: docs/kararlar/0028-uc-panelli-arayuz.md
 import { YOLLAR, EKRANLAR, yol } from "./baslangic.js";
 import { akisiYaz, bilgi, guc, netGuc, not, tesis } from "./ekranlar.js";
+import { formulSekmesi } from "./formul.js";
 import { h, sayi } from "./grafik.js";
 import { ikon } from "./ikon.js";
+import { kaynagi } from "./uniteler.js";
 
 let u;
 const $ = (secici) => document.querySelector(secici);
@@ -13,11 +15,11 @@ const DAR = matchMedia("(max-width: 1399px)");  // bu genişliğin altında sağ
 export const AGAC = [
   { id: "proje", ad: "Proje", simge: "genel", ozet: "yer", ekranlar: ["genel", "harita", "izin", "ayarlar"] },
   { id: "model", ad: "Santral modeli", simge: "baraj", ozet: "santral", ekranlar: ["baraj", "kotlar", "govde", "taskin", "suyolu", "denge", "turbin", "turbinici", "dinamik", "sebeke"] },
-  { id: "su", ad: "Su ve hidroloji", simge: "hidroloji", ozet: "su", ekranlar: ["hidroloji", "suozellik", "sudegeri"] },
+  { id: "su", ad: "Su ve hidroloji", simge: "hidroloji", ozet: "su", ekranlar: ["hidroloji", "yagisakis", "suozellik", "sudegeri"] },
   { id: "plan", ad: "Üretim planı", simge: "takvim", ozet: "plan", ekranlar: ["takvim", "gunici", "veri", "sonuc"] },
   { id: "piyasa", ad: "Piyasa", simge: "piyasa", ozet: "fiyat", ekranlar: ["piyasa", "ptf", "karne", "teklif", "gip", "takip"] },
   { id: "ekonomi", ad: "Ekonomi", simge: "finans", ozet: "karar", ekranlar: ["fizibilite", "tasarim", "finans", "ekonomi"] },
-  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["kiyas"] },
+  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama"] },
   { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bakim", "scada"] },
 ];
 const grupBul = (ekran) => AGAC.find((g) => g.ekranlar.includes(ekran === "sihirbaz" ? "genel" : ekran));
@@ -28,7 +30,7 @@ export function bagla(uygulama) {
   u = uygulama;
   $("#yol-sec").addEventListener("change", (o) => { const y = o.target.value; u.degistir((p) => { p.yol = y; }); u.git("genel"); });
   $("#santral-sec").addEventListener("change", (o) => u.santralSec(+o.target.value));
-  $("#senaryo-sec").addEventListener("change", (o) => u.calismaSec(o.target.value === "" ? null : +o.target.value));
+  $("#senaryo-sec").addEventListener("change", (o) => { try { u.senaryoyaGec(o.target.value); } catch (e) { u.bildir(e.message, true); } });
   $("#panel-dugme").addEventListener("click", () => { panelAcik = !panelGorunur(); panelCiz(); if (panelAcik) $("#panel [role=tab][aria-selected=true]")?.focus(); });
   DAR.addEventListener("change", () => { panelAcik = null; panelCiz(); });
   addEventListener("keydown", (o) => { if (o.key === "Escape" && DAR.matches && panelGorunur() && !$("dialog").open) { panelAcik = false; panelCiz(); $("#panel-dugme").focus(); } });
@@ -56,7 +58,7 @@ export function agacCiz() {
     if (!ekranlar.length) return null;
     const acikMi = !!aranan || acik.has(g.id), [metin, tamam] = adimlar.find((a) => a.id === g.ozet)?.ozet() ?? [];
     const yapraklar = () => {
-      if (g.id !== "model") return ekranlar.map((e) => yaprak(e, simdi, e === "sonuc" && !p.calismalar.length ? { disabled: true, title: "Önce Saatlik model ekranında çözün" } : e === "kiyas" && p.calismalar.length < 2 ? { disabled: true, title: "En az iki simülasyon gerekir" } : {}));
+      if (g.id !== "model") return ekranlar.map((e) => yaprak(e, simdi, e === "sonuc" && !p.calismalar.some((c) => c.senaryo === p.senaryo) ? { disabled: true, title: "Önce Saatlik model ekranında çözün" } : e === "kiyas" && p.calismalar.length < 2 ? { disabled: true, title: "En az iki simülasyon gerekir" } : {}));
       // Her santral bir daldır; ekranlar yalnız seçili santralin altında açılır
       return [...p.santraller.map((s, i) => h("li", {}, h("button", { class: "dal", "aria-expanded": String(i === u.secili()), onclick: () => u.santralSec(i) }, s.ad), i === u.secili() && h("ul", {}, ekranlar.map((e) => yaprak(e, simdi))))),
         !aranan && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralEkle() }, "Aşağıya santral ekle")), !aranan && p.santraller.length > 1 && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralSil() }, "Bu santrali sil"))];
@@ -87,8 +89,7 @@ function cubukCiz(p) {
   secenekler($("#yol-sec"), Object.entries(YOLLAR).map(([k, y]) => [k, y.ad]), yol());
   secenekler($("#santral-sec"), p.santraller.map((s, i) => [i, `${i + 1}. ${s.ad}`]), u.secili());
   $("#santral-kutu").hidden = p.santraller.length < 2;
-  const c = u.gorunum() === "sonuc" ? u.calisma() : null;
-  secenekler($("#senaryo-sec"), [["", "Güncel model"], ...p.calismalar.toReversed().map((x) => [x.id, x.ad + (u.guncelMi(x) ? "" : " (eski model)")])], c?.id ?? "");
+  secenekler($("#senaryo-sec"), p.senaryolar.map((s) => { const l = p.calismalar.filter((c) => c.senaryo === s.id); return [s.id, s.ad + (l.length && !l.some(u.guncelMi) ? " (eski sonuç)" : "")]; }), p.senaryo);
 }
 
 // ---- Sağ panel ----
@@ -103,11 +104,12 @@ function denetimSekmesi() {
   const satir = (m) => h("li", { class: m.durum === "bilgi" ? "notr" : m.durum }, h("i", { "aria-hidden": "true" }, DURUM[m.durum][0]), h("div", {}, h("b", {}, m.ad), h("span", { class: "sonuc" }, DURUM[m.durum][1]), h("small", {}, m.aciklama + (m.deger === null ? "" : `. En büyük fark ${olculen(m.deger)}${m.birim === "%" ? "%" : ` ${m.birim}`}${m.tolerans ? `, sınır ${m.tolerans < 0.001 ? "0,000001" : sayi(m.tolerans)} ${m.birim}` : ""}`) + ".")));
   return [h("div", { class: "ust" }, h("h2", {}, "Model denetimi"), h("span", { class: `rozet ${sinif}`, id: "sonuc-durumu" }, ad)),
     s.ad && not(s.ad),
-    s.durum === "hata" && h("p", { class: "bilgi hata" }, s.hata), s.durum === "eski" && bilgi("Girdiler bu sonuçtan sonra değişti. Aşağıdaki denetim eski girdiler içindir."),
+    s.durum === "hata" && h("p", { class: "bilgi hata" }, s.hata), s.durum === "eski" && bilgi(!s.neden || s.neden === "girdiler değişti" ? "Girdiler bu sonuçtan sonra değişti. Aşağıdaki denetim eski girdiler içindir." : `Bu sonuç güncel değil: ${s.neden}. Yeniden çözün.`),
+    s.durum === "guncel" && s.degisen?.length > 0 && bilgi(`Çözümden sonra değişti: ${s.degisen.join(", ")}. Plan aynı kalır; yeni kayıt için yeniden çözün.`),
     s.durum === "yok" && not("Plan hesaplanınca su dengesi ve sınırlar burada denetlenir."),
     d && h("ul", { class: "denetim" }, d.maddeler.map(satir)), s.veri && !d && bilgi("Bu sonuç eski bir sürümle hesaplandı, denetimi yok. Yeniden çözün."),
     d && not("Bu denetim planın modele uyduğunu gösterir. Modelin gerçek santrale uyduğunu göstermez."),
-    s.veri && kaynakListesi("Kullanılan veri", s.kaynaklar), s.durum !== "guncel" && kaynakListesi("Sonraki hesabın verisi", u.veriKaynaklari())];
+    s.veri && kaynakListesi("Kullanılan veri", s.kaynaklar), (s.durum !== "guncel" || s.degisen?.includes("veri kaynağı")) && kaynakListesi("Sonraki hesabın verisi", u.veriKaynaklari()), s.veri && kunyeListesi(s)];
 }
 const kaynakListesi = (baslik, liste) => [h("h2", {}, baslik), h("ul", { class: "veri-kaynagi" }, liste.map(([tur, ad2, metin]) => h("li", {}, h("b", {}, ad2), h("span", { class: `etiket ${tur}` }, { olcum: "Ölçüm", tahmin: "Tahmin", varsayim: "Varsayım", sentetik: "Sentetik", girdi: "Girdi" }[tur]), h("small", {}, metin))))];
 function ozellikSekmesi() {
@@ -116,17 +118,14 @@ function ozellikSekmesi() {
   const alan = (o, k, ek, sonra) => u.sayiAlani({ alt: 0, onEk: "p", ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; sonra?.(); setTimeout(u.ciz, 0); } });
   const oku = (ad, deger, ekran) => h("div", { class: "alan oku" }, h("span", {}, ad), h("b", {}, deger), h("button", { class: "sade", onclick: () => u.git(ekran) }, "Ekranı aç"));
   return [h("h2", {}, s.ad), not("Değer burada değişince modelde ve kendi ekranında da değişir."),
-    alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }),
+    ...(m?.uniteler ? [kaynagi(st)] : [alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })]),
     alan(r, "min_hm3", { ad: "En az göl hacmi", birim: "hm³", ust: r.maks_hm3 }), alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, ust: 100 }, () => akisiYaz(i)),
-    m && alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), m && alan(m, "start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", bos: true }),
+    ...(!m || m.uniteler ? [] : [alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), alan(m, "start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", bos: true })]),
     h("h2", {}, "Hesaplanan"), oku("Hesaplanan en büyük güç", `${sayi(guc(s), 1)} MW`, "turbin"), oku("Hesaplanan en büyük net güç", `${sayi(netGuc(s), 1)} MW`, "sebeke"), t.etiket_mw && oku("Etiket gücü", `${sayi(t.etiket_mw, 1)} MW`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${sayi(r.maks_hm3, 2)} hm³`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];
 }
-function formulSekmesi() {
-  const f = (ad, formul, aciklama, kaynak) => h("section", { class: "formul" }, h("b", {}, ad), h("code", {}, formul), h("small", {}, aciklama), h("small", { class: "yer" }, kaynak));
-  return [h("h2", {}, "Planın formülleri"), f("Güç", "P = ρ · g · Q · H · η / 10⁶", "P MW, Q m³/s, H boru kaybı düşülmüş düşü m, η türbin, jeneratör ve iletim verimi. ρ = 1000 kg/m³, g = 9,81 m/s².", "fizik.guc_mw, makine.santral_gucu_mw"),
-    f("Su dengesi", "V₂ = V₁ + 0,0036 · Δt · (giren − türbin − savak − can suyu)", "V hm³, debiler m³/s, Δt saat. Buharlaşma ve sızma sayılmaz. Can suyu türbinden geçiyorsa ayrıca düşülmez.", "simulator.simule_et"),
-    f("Gelir", "Gelir = Σ P · Δt · PTF − açılış gideri", "PTF TL/MWh. Dengesizlik bedeli ve vergi bu gelirde yoktur.", "simulator.simule_et"),
-    not("Yalnız hesap motorunun gerçekten kullandığı formüller yazılır. Öbür konuların formülleri kendi ekranlarındadır; ortak kütüphane hazırlanıyor.")];
+function kunyeListesi(s) {
+  const k = s.veri.kunye, satirlar = [["Çözüm yöntemi", s.veri.denetim?.yontem], ["Çözüldüğü zaman", s.zaman && new Date(s.zaman).toLocaleString("tr-TR")], ["Hesap motoru", k?.motor && `Sürüm ${k.motor.surum}, ${k.motor.cozucu}, kod izi ${k.motor.parmak_izi}`], ["Kaydın parmak izi", k?.ozet]].filter(([, x]) => x);
+  return [h("h2", {}, "Hesabın künyesi"), h("ul", { class: "kunye", id: "kunye" }, satirlar.map(([ad, x]) => h("li", {}, h("b", {}, ad), h("small", {}, x))))];
 }
 const SEKMELER = { denetim: ["Denetim", denetimSekmesi], ozellik: ["Özellikler", ozellikSekmesi], formul: ["Formüller", formulSekmesi] };
 export function panelCiz() {

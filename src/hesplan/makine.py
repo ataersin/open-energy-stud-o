@@ -6,22 +6,20 @@ Kurallar ve kaynaklar: docs/kararlar/0005-makine.md
 import math
 from dataclasses import dataclass, fields, replace
 from functools import lru_cache
-from itertools import pairwise
 
 from hesplan.denetim import SenaryoHatasi, _alanlar, _sayi
 from hesplan.fizik import guc_mw
 from hesplan.su_yolu import kayiplar
-
-# tip: (ekrandaki ad, en az debi oranı, önerilen düşü aralığı m)
-TIPLER = {
-    "francis": ("Francis", 0.40, (25, 350)),
-    "kaplan": ("Kaplan", 0.15, (2, 40)),
-    "uskur": ("Sabit kanatlı pervane", 0.75, (2, 40)),
-    "pelton": ("Pelton", 0.10, (50, 1300)),
-    "capraz": ("Çapraz akışlı (Banki)", 0.15, (5, 200)),
-    "ozel": ("Kendi eğrim", 0.40, None),
-    "sabit": ("Sabit verim", 0.0, None),
-}
+from hesplan.uniteler import (
+    Unite,
+    anma_gucleri,
+    en_buyuk_guc,
+    ortalama_verim,
+    paylastir,
+    toplam_debi_m3s,
+    uniteleri_denetle,
+)
+from hesplan.verim import TIPLER, egri_denetle, goreli_verim
 
 
 @dataclass(frozen=True)
@@ -51,6 +49,9 @@ class Makine:
     su_sicakligi_c: float = 15
     asinma_kaybi_orani: float = 0  # kumun en iyi noktadaki verimden götürdüğü pay
     su_agirligi_orani: float = 1  # suyun gerçek ağırlığının 1000 x 9,81 N/m3 değerine oranı
+    uniteler: tuple[Unite, ...] | None = (
+        None  # farklı üniteler; varsa yukarıdaki ünite alanlarının yerine
+    )
 
     @classmethod
     def sozlukten(cls, veri: dict) -> "Makine":
@@ -58,6 +59,11 @@ class Makine:
         return cls(**veri)
 
     def __post_init__(self):
+        if self.uniteler is not None:
+            object.__setattr__(self, "uniteler", uniteleri_denetle(self.uniteler))
+            object.__setattr__(self, "unite_sayisi", len(self.uniteler))
+            baslayan = sum(u.baslangicta_calisiyor for u in self.uniteler)
+            object.__setattr__(self, "bastaki_unite", baslayan)
         if self.turbin_tipi not in TIPLER:
             raise SenaryoHatasi(
                 f"turbin_tipi şunlardan biri olmalı: {', '.join(TIPLER)}. "
@@ -110,7 +116,7 @@ class Makine:
                 if getattr(self, ad) <= 0:
                     raise SenaryoHatasi(f"{ad} pozitif olmalı: {getattr(self, ad)}")
         if self.turbin_tipi == "ozel":
-            object.__setattr__(self, "verim_egrisi", _egri_denetle(self.verim_egrisi))
+            object.__setattr__(self, "verim_egrisi", egri_denetle(self.verim_egrisi))
 
     def boru_kaybi(self, debi_m3s: float, tam_debi_m3s: float | None = None) -> float:
         """Borudan geçen debide kayıp (m). Elle yazılan kayıp tam debidedir, debinin karesiyle azalır."""
@@ -130,67 +136,23 @@ class Makine:
         oran = min(1.0, oran)
         # Aşınmış kanat kısmi yükte daha çok kaybettirir: %25 yükte tam yüktekinin iki katı
         asinma = self.asinma_kaybi_orani * (1 + (1 - oran) / 0.75)
-        return _goreli_verim(self, oran, dusu_m) * (1 - asinma)
+        return goreli_verim(self, oran, dusu_m) * (1 - asinma)
 
     def adim_sayisi(self, saat: float, adim_saat: float) -> int:
         """En az sürenin adım karşılığı; adıma sığmazsa yukarı yuvarlanır."""
         return max(1, math.ceil(saat / adim_saat - 1e-9))
 
 
-def _egri_denetle(egri) -> tuple[tuple[float, float], ...]:
-    if not isinstance(egri, (list, tuple)) or len(egri) < 2:
-        raise SenaryoHatasi("verim_egrisi en az iki [debi oranı, verim] noktası içermeli")
-    noktalar = []
-    for nokta in egri:
-        if not isinstance(nokta, (list, tuple)) or len(nokta) != 2:
-            raise SenaryoHatasi("verim_egrisi [[debi oranı, verim], ...] biçiminde olmalı")
-        for x in nokta:
-            _sayi("verim_egrisi", x)
-            if not 0 <= x <= 1:
-                raise SenaryoHatasi(f"verim_egrisi değerleri 0 ile 1 arasında olmalı: {x}")
-        noktalar.append(tuple(nokta))
-    if any(b[0] <= a[0] for a, b in pairwise(noktalar)):
-        raise SenaryoHatasi("verim_egrisi debi oranına göre artarak sıralanmalı")
-    if max(v for _, v in noktalar) <= 0:
-        raise SenaryoHatasi("verim_egrisi içinde pozitif verim olmalı")
-    return tuple(noktalar)
+FARKLI_UNITE_MESAJI = (
+    "Bu hesap henüz yalnız eş ünitelerle çalışıyor. Farklı üniteler Çalıştır, senaryo ve kaskat "
+    "hesabında kullanılabilir"
+)
 
 
-def _goreli_verim(makine: Makine, x: float, dusu_m: float) -> float:
-    tip = makine.turbin_tipi
-    if tip == "sabit":
-        return 1.0
-    if tip == "ozel":
-        return _ara_deger(makine.verim_egrisi, x) / max(v for _, v in makine.verim_egrisi)
-    if tip == "francis":
-        # Özgül hız bağıntısı önerilen düşü aralığının dışında anlamını yitirir.
-        alt, ust = TIPLER["francis"][2]
-        nq = 600 / math.sqrt(min(ust, max(alt, dusu_m)))
-        tepe = 0.65 * nq**0.05
-        if x < tepe:
-            eta = 1 - 1.25 * ((tepe - x) / tepe) ** (3.94 - 0.0195 * nq)
-        else:
-            eta = 1 - ((x - tepe) / (1 - tepe)) ** 2 * 0.0072 * nq**0.4
-    elif tip == "kaplan":
-        eta = 1 - 3.5 * ((0.75 - x) / 0.75) ** 6
-    elif tip == "uskur":
-        eta = 1 - 1.25 * (1 - x) ** 1.13
-    elif tip == "pelton":
-        j = makine.jet_sayisi
-        tepe = 0.662 + 0.001 * j
-        eta = 1 - (1.31 + 0.025 * j) * abs((tepe - x) / tepe) ** (5.6 + 0.4 * j)
-    else:  # çapraz akışlı; bağıntı mutlak verim verir, en yükseği 0,79
-        eta = (0.79 - 0.15 * (1 - x) - 1.37 * (1 - x) ** 14) / 0.79
-    return max(0.0, eta)
-
-
-def _ara_deger(noktalar, x: float) -> float:
-    if x <= noktalar[0][0]:
-        return noktalar[0][1]
-    for (x0, y0), (x1, y1) in pairwise(noktalar):
-        if x <= x1:
-            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
-    return noktalar[-1][1]
+def es_unite_iste(santral: dict) -> None:
+    """Eş ünite varsayan hesapların başında; farklı ünitelerde sessizce yanlış sonuç çıkmasın."""
+    if (santral.get("makine") or {}).get("uniteler"):
+        raise SenaryoHatasi(FARKLI_UNITE_MESAJI)
 
 
 def boru_kaybi_m(
@@ -210,20 +172,43 @@ def santral_gucu_mw(santral, debi_m3s: float, unite: int, dusu_m: float | None =
     """Santralin gücü (MW). Çalışan üniteler debiyi eşit paylaşır, boru ortaktır.
 
     `dusu_m`: göl seviyesinden gelen düşü, boru kaybından önce; yoksa net_dusu_m. Güç, çalışan
-    ünitelerin net_dusu_m düşüsünde ve tam debideki gücünü geçmez (jeneratör sınırı)."""
+    ünitelerin jeneratör sınırını geçmez (`guc_siniri_mw`)."""
+    if santral.makine and santral.makine.uniteler:
+        raise SenaryoHatasi(FARKLI_UNITE_MESAJI)
     if santral.makine and (unite <= 0 or debi_m3s <= 0):
         return 0.0
     dusu, verim = dusu_ve_verim(santral, debi_m3s, unite, dusu_m)
     guc = guc_mw(debi_m3s, dusu, verim) if dusu > 0 and verim > 0 else 0.0
     if dusu_m is None or dusu_m <= santral.net_dusu_m:
         return guc
-    pay = unite / santral.makine.unite_sayisi if santral.makine else 1
-    # Verim tepesi tam yükün altında olabilir; sınır, anma düşüsünde ulaşılabilen en büyük güçtür
-    return min(guc, pay * _anma_gucu(santral))
+    return min(guc, guc_siniri_mw(santral, unite))
+
+
+def guc_siniri_mw(santral, unite: int = 1) -> float:
+    """Çalışan ünitelerin jeneratör sınırı (MW): `unite` x bir ünitenin tek başına anma düşüsünde
+    ulaştığı en büyük güç. Tek ünitede ortak borunun kaybı en azdır; bu yüzden anma düşüsündeki
+    hiçbir çalışma bu sınırı aşmaz ve düşü anma değerini geçince güç aşağı sıçramaz."""
+    return unite * _tek_unite_gucu(santral) if santral.makine else _anma_gucu(santral)
+
+
+@lru_cache(maxsize=64)
+def _tek_unite_gucu(santral) -> float:
+    m = santral.makine
+    birim = santral.turbin_maks_m3s / m.unite_sayisi
+    return en_buyuk_guc(
+        lambda x: santral_gucu_mw(santral, birim * x, 1),
+        max(m.en_az_debi_orani, 0.01),
+        [x for x, _ in m.verim_egrisi or ()],
+    )
 
 
 @lru_cache(maxsize=64)
 def _anma_gucu(santral) -> float:
+    if santral.makine and santral.makine.uniteler:
+        hepsi = tuple(range(len(santral.makine.uniteler)))
+        debi = [santral.turbin_maks_m3s * k / 50 for k in range(1, 51)]
+        en_cok = max(paylastir(santral, hepsi, debi)[1])
+        return float(max(0.0, en_cok))
     n = santral.makine.unite_sayisi if santral.makine else 1
     q = santral.turbin_maks_m3s
     return max(santral_gucu_mw(santral, q * k / 50, n) for k in range(25, 51))
@@ -231,7 +216,30 @@ def _anma_gucu(santral) -> float:
 
 def kurulu_guc_mw(santral) -> float:
     """Santralin net_dusu_m düşüsünde üretebileceği en büyük güç (MW), iletim kaybından önce."""
-    return _anma_gucu(replace(santral, iletim_kaybi_orani=0.0))
+    m = santral.makine
+    if m and m.uniteler:
+        m = replace(m, uniteler=tuple(replace(u, iletim_kaybi_orani=None) for u in m.uniteler))
+    return _anma_gucu(replace(santral, iletim_kaybi_orani=0.0, makine=m))
+
+
+def etiket_gucu_mw(santral) -> float:
+    """Ünite etiketlerinin toplamı (MW); etiketsiz ünite anma düşüsündeki gücüyle sayılır."""
+    if santral.makine and santral.makine.uniteler:
+        return math.fsum(anma_gucleri(santral))
+    return kurulu_guc_mw(santral)
+
+
+def unite_toplami_denetle(santral) -> None:
+    """Farklı ünitelerde santral debisi ve verimi ünitelerden gelir; ayrı bir değer çelişkidir."""
+    uniteler = santral.makine.uniteler
+    for ad, ad_tr, deger in (
+        ("turbin_maks_m3s", "en çok debilerinin toplamı", toplam_debi_m3s(uniteler)),
+        ("verim", "debiyle ağırlıklı verim ortalaması", ortalama_verim(uniteler)),
+    ):
+        if abs(getattr(santral, ad) - deger) > 1e-6 * deger:
+            raise SenaryoHatasi(
+                f"{ad}, ünitelerin {ad_tr} olmalı: {deger:.10g} (yazılan {getattr(santral, ad):g})"
+            )
 
 
 def net_guc_mw(santral) -> float:

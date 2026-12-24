@@ -9,7 +9,10 @@ kullanır. Fizibilite ve tasarımın yıllık planı: `0011-piyasa-fikirleri.md`
   Haritadan gelen kot-hacim eğrisinden, yoksa V vadi kabulünden (hacim, derinliğin 2,5 üssü) üretilir.
 - Bir adımın düşüsü, adım başındaki ve sonundaki hacmin ortalamasındaki değerdir.
 - Kuyruk suyu seviyesi sabittir. Türbinin geçirebildiği en büyük debi düşüyle değişmez. Gerçekte ikisi de değişir.
-- Güç, ünitelerin modeldeki düşüde ulaştığı en büyük gücü geçmez (jeneratör sınırı).
+- Güç jeneratör sınırını geçmez. Bir ünitenin sınırı, tek başına çalışırken modeldeki düşüde ulaştığı en büyük güçtür;
+  çalışan ünite sayısıyla çarpılır. Tek ünitede ortak borunun kaybı en azdır; bu yüzden modeldeki düşüde hiçbir çalışma
+  sınırı aşmaz ve debi sabitken düşü artınca güç azalmaz (#54, 2026-12-24). Eskiden sınır bütün santralin gücünden pay
+  olarak alınıyordu. Göl yüksekken bütün üniteler birlikte, "hesaplanan en büyük güç"ü boru kaybı farkı kadar geçebilir.
 
 ## Plan
 

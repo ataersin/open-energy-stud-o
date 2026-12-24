@@ -10,11 +10,42 @@ from dataclasses import replace
 
 import numpy as np
 
-from hesplan.kaskat import Kaskat, KaskatSonucu, simule_kaskat
+from hesplan.denetim import PlanBulunamadi
+from hesplan.kaskat import Kaskat, KaskatSonucu, yurut
+from hesplan.makine import guc_siniri_mw, santral_gucu_mw
+from hesplan.simulator import paylasimi_duzelt, simule_et
 
 EN_AZ_FIYAT_ORANI = 0.05  # düzeltilmiş fiyat bunun altına inmez; yoksa plan boşa su bırakabilir
 UZUN_DONEM_ADIM = 240
 TUR_BUTCESI_S = 12  # ünite planı zor çözülen santralde bu süreden sonra yeni tur açılmaz
+
+
+def _farkli(s) -> bool:
+    """Düşüsü göl seviyesiyle değişen, üniteleri farklı santral."""
+    m = s.santral.makine
+    return bool(m and m.uniteler and s.rezervuar.dusu_egrisi)
+
+
+def _yuvarla(dusu: float) -> float:
+    """Yakın düşülerde aynı güç eğrisi yeniden kullanılsın diye santimetreye yuvarlanır."""
+    return round(dusu, 2)
+
+
+def _debi_tavani(santral, dusu: np.ndarray) -> np.ndarray:
+    """Jeneratör sınırına ulaşılan debi (m3/s). Fazlası güç vermez; geçmesi zorunluysa geçebilir."""
+    q_maks, m = santral.turbin_maks_m3s, santral.makine
+    if m is None:
+        return q_maks * np.minimum(1, santral.net_dusu_m / dusu)
+    if dusu.max() <= santral.net_dusu_m:
+        return np.full(len(dusu), q_maks)
+    sinir, oranlar = guc_siniri_mw(santral, m.unite_sayisi), np.linspace(m.en_az_debi_orani, 1, 201)
+    dusuler, tavan = np.linspace(santral.net_dusu_m, dusu.max(), 25), []
+    for h in dusuler:
+        yeten = (
+            x for x in oranlar if santral_gucu_mw(santral, q_maks * x, m.unite_sayisi, h) >= sinir
+        )
+        tavan.append(q_maks * next(yeten, 1.0))
+    return np.interp(dusu, dusuler, tavan)
 
 
 def planla_degisken(
@@ -36,17 +67,31 @@ def planla_degisken(
         santraller=tuple(replace(x, rezervuar=replace(x.rezervuar, dusu_egrisi=None)) for x in s),
     )
 
-    def gercek(plan: KaskatSonucu) -> KaskatSonucu:
-        return simule_kaskat(
-            kaskat,
-            [
-                (r.turbin_m3s, r.savak_m3s) + (() if r.unite is None else (r.unite,))
-                for r in plan.santraller
-            ],
+    if any(map(_farkli, s)):
+        sabit = replace(
+            sabit, plan_egrisi=tuple(x.rezervuar.dusu_egrisi if _farkli(x) else None for x in s)
         )
 
+    def gercek(plan: KaskatSonucu) -> KaskatSonucu:
+        # Farklı ünitelerde debi paylaşımı, göl seviyesinin verdiği düşüyle yeniden yapılır
+        return yurut(
+            kaskat,
+            lambda i, x: paylasimi_duzelt(x, simule_et(x, *plan.santraller[i].plan)).plan,
+        )
+
+    def iyi_mi(yeni: KaskatSonucu, eski: KaskatSonucu) -> bool:
+        """Göl seviyesi düşüyü ünitenin sınırı dışına çıkarabilir; sınıra uyan plan önce gelir."""
+        ihlal = [sum(len(r.ihlaller) for r in k.santraller) for k in (yeni, eski)]
+        return (-ihlal[0], yeni.gelir_tl) > (-ihlal[1], eski.gelir_tl)
+
+    # Farklı ünitelerin eğrisi, düşü sınırları ve performans tablosu planın kendi düşüsünden okunur:
+    # önce başlangıç seviyesi, sonra bir önceki turun ortalaması. Hangi ünitenin hangi adımda
+    # çalışabileceğini göl hacmi belirler; anma düşüsünde çalışamayan ünite plandan düşmez.
+    plan_dusu = [
+        _yuvarla(x.rezervuar.dusu(x.rezervuar.baslangic_hm3)) if _farkli(x) else None for x in s
+    ]
     basla = time.monotonic()
-    ilk = en_iyi = son = gercek(planla(sabit))
+    ilk = en_iyi = son = gercek(planla(replace(sabit, plan_dusu_m=tuple(plan_dusu))))
     fiyat = np.tile(p, (m, 1))
     for _ in range(tur):
         if time.monotonic() - basla > TUR_BUTCESI_S:
@@ -69,26 +114,38 @@ def planla_degisken(
             deger = p * np.array(r.guc_mw) * dt * egim / dusu
             su_degeri[i] = np.cumsum(deger[::-1])[::-1] - deger / 2  # TL/hm3
             oranlar[i] = dusu / x.santral.net_dusu_m
-            en_az = x.santral.makine.en_az_debi_orani if x.santral.makine else 0.0
+            if _farkli(x):  # güç sınırı ünite paylaşımında uygulanır
+                plan_dusu[i] = _yuvarla(float(dusu.mean()))
+                oranlar[i] = dusu / plan_dusu[i]
+                tavanlar.append((q_maks,) * n)
+                continue
             # Anma düşüsünün üstünde jeneratör sınırı suyu kısar
-            tavanlar.append(tuple((q_maks * np.clip(1 / oranlar[i], en_az, 1)).tolist()))
+            tavanlar.append(tuple(_debi_tavani(x.santral, dusu).tolist()))
         for i, x in enumerate(s):
             alttaki = np.zeros(n)
             if i < m - 1:
                 k = len(kaskat.baglantilar[i].gecmis_birakilan_m3s)
                 alttaki[: n - k] = su_degeri[i + 1][k:]
-            mwh_hm3 = 9.81 * x.santral.net_dusu_m * x.santral.satis_verimi / 3.6
+            mwh_hm3 = 9.81 * (plan_dusu[i] or x.santral.net_dusu_m) * x.santral.satis_verimi / 3.6
             aday = p * oranlar[i] - (su_degeri[i] - alttaki) / mwh_hm3
             yeni[i] = np.maximum(aday, np.where(p > 0, EN_AZ_FIYAT_ORANI * p, p))
         fiyat = (fiyat + np.array(yeni)) / 2
-        plan = planla(
-            replace(
-                sabit,
-                plan_fiyati=tuple(map(tuple, fiyat.tolist())),
-                turbin_tavani_m3s=tuple(tavanlar),
-            )
+        aday = replace(
+            sabit,
+            plan_fiyati=tuple(map(tuple, fiyat.tolist())),
+            turbin_tavani_m3s=tuple(tavanlar),
+            plan_dusu_m=tuple(plan_dusu),
         )
+        # Tavan yalnız kazanç içindir; geçmesi zorunlu su varsa kaldırılır
+        for deneme in (aday, replace(aday, turbin_tavani_m3s=None)):
+            try:
+                plan = planla(deneme)
+                break
+            except PlanBulunamadi:
+                plan = None
+        if plan is None:  # önceki turların planı geçerlidir
+            break
         son = gercek(plan)
-        if son.gelir_tl > en_iyi.gelir_tl:
+        if iyi_mi(son, en_iyi):
             en_iyi = son
     return replace(en_iyi, sabit_dusu_plani_tl=ilk.gelir_tl)

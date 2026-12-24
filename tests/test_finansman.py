@@ -60,6 +60,35 @@ def test_kredi_elle():
     assert r[1]["dscr"] == pytest.approx(91 / 30)
 
 
+def test_dolar_kredisi_yil_yil_elle():
+    """İki yıl inşaat, her yıl %20 enflasyon ve kur artışı; tablo elle hesaplandı.
+
+    Kur 10; 12; 14,4; 17,28. Yatırım 100 ve 120 TL, yarısı kredi: 5 + 5 dolar. İnşaat faiziyle borç
+    10,5 dolar = 126 TL; çekilen 110 TL. Aktif 220 + 16 = 236 TL (6 TL faiz, 10 TL kur farkı)."""
+    p = Proje("k", (100.0, 100.0), 2, 1.0, 200.0, 0.1, 0.0)
+    k = replace(
+        SADE,
+        kur_tl_usd=10,
+        enflasyon_1=0.2,
+        enflasyon_2=0.2,
+        enflasyon_5=0.2,
+        enflasyon_uzun=0.2,
+        kredi_orani=0.5,
+        faiz=0.1,
+        vade_yil=2,
+        amortisman_yil=2,
+        vergi_orani=0.25,
+    )
+    r = nakit(p, 1, k, False)
+    # Faiz 15,12 ve 9,072; ana para 75,6 ve 90,72; matrah 129,68 ve 203,408
+    assert [s["borc_odeme"] for s in r["yillar"]] == pytest.approx([0, 0, 90.72, 99.792])
+    assert [s["vergi"] for s in r["yillar"]] == pytest.approx([0, 0, 32.42, 50.852])
+    assert [s["ozkaynak"] for s in r["yillar"]] == pytest.approx([-50, -60, 164.86, 194.956])
+    assert r["en_dusuk_dscr"] == pytest.approx(255.58 / 90.72)
+    # Bugünün parası: -50; -50; 114,486; 112,822 ve %10 iskonto
+    assert r["npv_tl"] == pytest.approx(83.926733, abs=1e-5)
+
+
 def test_yekdem_on_yil_ve_dolar_siniri():
     k = replace(SADE, enflasyon_1=0.4, enflasyon_2=0.4, enflasyon_5=0.4, enflasyon_uzun=0.4)
     r = nakit(P, 20, replace(k, reel_kur_degisimi=-0.2), True)

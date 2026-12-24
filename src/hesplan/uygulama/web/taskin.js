@@ -21,6 +21,7 @@ function ayar() {
   const t = tesis(), A = yagisAlani().alan_km2;
   return (t.taskin ??= { cn: 78, boy_km: r3(1.27 * A ** 0.6), egim: 0.02, savak_genisligi_m: 20, tepe_payi_m: 4, hava_payi_m: 1, tekerrur: 1000, yagis_100_mm: 100, yagis_carpani: 1.5 });
 }
+export const varsayilan = ayar;
 async function gecmisAl() {
   const yer = konum(), t = tesis();
   if (!yer) throw new Error("Geçmiş yağış için yer gerekli. Haritadan bir yer seçin veya Üretim planı ekranında enlem ve boylamı yazın.");

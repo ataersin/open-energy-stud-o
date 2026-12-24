@@ -7,6 +7,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.optimize import linprog
 
+from hesplan import iptal
 from hesplan.kaskat import Kaskat
 from hesplan.senaryo import Senaryo
 
@@ -144,6 +145,7 @@ class _KaskatModeli:
         return x
 
     def _coz(self, maliyet, A_ub, b_ub):
+        iptal.denetle()
         return linprog(
             maliyet,
             A_ub=A_ub,
