@@ -55,10 +55,16 @@ def ay_serisi(aylik) -> np.ndarray:
     a = np.asarray(aylik, float)
     if a.shape != (12,) or not np.isfinite(a).all() or a.min() < 0:
         raise SenaryoHatasi("Aylık akış 12 tane negatif olmayan sayı olmalı")
+    return _aydan_gune(a)
+
+
+def _aydan_gune(a: np.ndarray) -> np.ndarray:
     orta = np.array([(b + s) / 2 for b, s in zip((0, *AY_SON[:-1]), AY_SON, strict=True)])
     x = np.concatenate([[orta[-1] - 365], orta, [orta[0] + 365]])
     y = np.interp(np.arange(365) + 0.5, x, np.concatenate([a[-1:], a, a[:1]]))
     toplam = np.bincount(AY, y, 12) / np.bincount(AY)
+    if a.min() < 0:  # eksi fiyat: işaret değişirken oran anlamsızdır, ay ortalaması farkla korunur
+        return y + (a - toplam)[AY]
     return y * np.divide(a, toplam, out=np.zeros(12), where=toplam > 0)[AY]
 
 
@@ -88,7 +94,7 @@ def yil_fiyati(ptf: dict | None, ortalama_tl_mwh: float | None) -> tuple[np.ndar
             ay_saat = ay_saat * ortalama_tl_mwh / ort
         kaynak += ", yazılan ortalamaya ölçeklenmiş"
     # Aydan aya sıçramasın: her saatin fiyatı ay ortaları arasında yumuşak geçer
-    return np.column_stack([ay_serisi(np.maximum(0, ay_saat[:, s])) for s in range(24)]), kaynak
+    return np.column_stack([_aydan_gune(ay_saat[:, s]) for s in range(24)]), kaynak
 
 
 def govde_hacmi_m3(
@@ -239,6 +245,16 @@ def _yil_plani(
         if az:
             egim[: len(dq2), kapali] = (np.diff(az.guc) / birim_mw / dq2)[:, None]
             genislik[: len(dq2), kapali] = dq2[:, None]
+    # Ucuz saatte az güçle su geçirmek kazandırır: fiyat eksiyken eğri değil, 0 ile tam yük arasındaki
+    # kiriş geçerlidir (`_Guc.anlik`). İçbükey eğride parçalar eksi fiyatla ters sırada dolardı.
+    eksi = f < 0
+    if eksi.any():
+        tam_debi = genislik[:, eksi].sum(axis=0)
+        tam_guc = (egim * genislik)[:, eksi].sum(axis=0)
+        egim[:, eksi] = genislik[:, eksi] = 0
+        egim[0, eksi] = tam_guc / np.maximum(tam_debi, 1e-9)
+        genislik[0, eksi] = tam_debi
+    tepe = int(np.argmax(mw))
     taban = np.vstack([np.zeros(n), np.cumsum(genislik, axis=0)[:-1]])
     parca = len(egim)
     esitlik = sparse.hstack([hm3 * birim] * (parca + 1) + [birim - onceki], format="csc")
@@ -294,17 +310,17 @@ def _yil_plani(
 
         def gelir(x):
             # Anma düşüsünün üstünde jeneratör sınırı gücü keser
-            guc = np.interp(x[:n], egri.debi, mw) * dusu_orani(x[:n], orta(x))[0]
-            return float((f * np.minimum(guc, mw[-1])).sum())
+            guc = egri.anlik(x[:n], f) / birim_mw * dusu_orani(x[:n], orta(x))[0]
+            return float((f * np.minimum(guc, mw[tepe])).sum())
 
         def dogrusal(q0, v0):
             oran, net = dusu_orani(q0, v0)
-            guc = np.interp(q0, egri.debi, mw)
+            guc = egri.anlik(q0, f) / birim_mw
             artis = np.interp(v0 + fark, v, h) - np.interp(v0 - fark, v, h)
             artis /= (np.minimum(v0 + fark, v[-1]) - np.maximum(v0 - fark, v[0])) * net
-            kisik = guc * oran >= mw[-1] * (1 - 1e-9)  # güç tavanında düşü artışı güç vermez
+            kisik = guc * oran >= mw[tepe] * (1 - 1e-9)  # güç tavanında düşü artışı güç vermez
             pay = np.where(kisik, 0.0, f * guc * artis) / 2
-            tavan = np.interp(mw[-1] / np.maximum(oran, 1), mw, egri.debi)
+            tavan = np.interp(mw[tepe] / np.maximum(oran, 1), mw[: tepe + 1], egri.debi[: tepe + 1])
             if savak_maks is not None:  # fazla su güç vermese de türbinden geçebilmeli
                 tavan = tam
             return coz(ADIM_SAAT * f * oran, ADIM_SAAT * (pay + np.roll(pay, -1)), tavan)
@@ -423,7 +439,8 @@ def _girdi(g: dict):
 
 @dataclass(frozen=True)
 class _Guc:
-    """Türbin debisinden (m3/s) satış noktasındaki güç (MW); artan ve içbükey."""
+    """Türbin debisinden (m3/s) satış noktasındaki güç (MW); içbükey. Verim tam yüke doğru hızla
+    düşüyorsa tepeden sonra azalır, ama eğri türbinin geçirebildiği son debiye kadar sürer."""
 
     mw: float  # en büyük güç, iletim kaybından önce
     net: float  # tam debide net düşü, m
@@ -432,16 +449,22 @@ class _Guc:
     guc: np.ndarray
     dusu: np.ndarray  # o debideki net düşü, m
 
+    def anlik(self, debi: np.ndarray, fiyat: np.ndarray) -> np.ndarray:
+        """Anma düşüsündeki güç, MW. Fiyat eksiyse aynı su, dur-tam yük dönüşümüyle en az üretimle
+        geçirilir."""
+        kiris = debi * self.guc[-1] / self.debi[-1]
+        return np.where(fiyat < 0, kiris, np.interp(debi, self.debi, self.guc))
+
     def uret(self, plan: dict, bakim=None) -> np.ndarray:
         """Planın her üç saatteki gücü, MW. Göl seviyesi değişiyorsa net düşüyle orantılanır."""
-        guc = np.interp(plan["debi"], self.debi, self.guc)
+        guc = self.anlik(plan["debi"], plan["fiyat"])
         if bakim is not None:
             kapali, az = bakim
-            guc[kapali] = np.interp(plan["debi"][kapali], az.debi, az.guc) if az else 0.0
+            guc[kapali] = az.anlik(plan["debi"][kapali], plan["fiyat"][kapali]) if az else 0.0
         if plan["brut"] is None:
             return guc
         net = np.interp(plan["debi"], self.debi, self.dusu)
-        return np.minimum(guc * (net + plan["brut"] - self.brut) / net, self.guc[-1])
+        return np.minimum(guc * (net + plan["brut"] - self.brut) / net, self.guc.max())
 
 
 def _guc(
@@ -502,8 +525,7 @@ def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
             kuyruk = _kuyruk_yukselmesi(o, q)
             hq = o["brut"] - _boru_kaybi(o, q, cap)
             noktalar.append((q, max(guc) * (hq - kuyruk) / hq))
-    son = max(range(len(noktalar)), key=lambda i: noktalar[i][1])  # sonrasında fazla su güç katmaz
-    q, p = np.array(_zarf(noktalar[: son + 1])).T
+    q, p = np.array(_zarf(noktalar)).T
     q, p = _seyrelt(q, p)
     net = [o["brut"] - _kayip(o, float(x), cap) for x in q[1:]]
     return q, p, np.array([net[0], *net])  # ilk noktanın altında o noktada aralıklı çalışılır
@@ -526,7 +548,7 @@ def _seyrelt(q, p):
     secilen = [0, len(q) - 1]
     while True:
         hata = p - np.interp(q, q[secilen], p[secilen])
-        if hata.max() <= EGRI_HATASI * p[-1]:
+        if hata.max() <= EGRI_HATASI * p.max():
             return q[secilen], p[secilen]
         secilen = sorted([*secilen, int(np.argmax(hata))])
 

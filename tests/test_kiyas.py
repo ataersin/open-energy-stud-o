@@ -468,6 +468,58 @@ def test_yillik_planda_savak_siniri():
         plan(0)
 
 
+def test_verimi_dusen_turbin_yine_de_tam_debiyi_gecirir():
+    # Güç %62,5 yükte tepe yapar; savak yoksa gelen 10 m3/s'nin hepsi yine türbinden geçmelidir
+    makine = {"turbin_tipi": "ozel", "verim_egrisi": [[0.4, 0.9], [0.5, 0.9], [1, 0.3]]}
+    s = {"net_dusu_m": 100, "verim": 0.9, "turbin_maks_m3s": 10, "savak_maks_m3s": 0}
+    g = {"santral": s | {"makine": makine}, "rezervuar": {"min_hm3": 5, "maks_hm3": 5}}
+    yil = yillik(g, 10, 0, 2000)[0]
+    # 9,81 x 10 x 100 x 0,3 / 1000 = 2,943 MW; yılda 25780,68 MWh
+    assert 8760 * yil == pytest.approx(25780.68)
+    saat = planla(senaryo(Santral(**s, makine=Makine(**makine)), 10))
+    assert saat.enerji_mwh / 24 == pytest.approx(2.943)
+    # Savak serbestken fazla su güç düşürmesin diye savaklanır; tepe 9,81 x 6,25 x 100 x 0,75 / 1000
+    g["santral"] = g["santral"] | {"savak_maks_m3s": None}
+    assert yillik(g, 10, 0, 2000)[0] == pytest.approx(4.5984375, rel=1e-3)
+
+
+def test_eksi_fiyatta_yillik_plan_saatlikle_ayni():
+    # Göl sabit, savak yok: su zorunlu olarak türbinden geçer. 8,829 MW x -100 = -882,9 TL/sa
+    s = {"net_dusu_m": 100, "verim": 0.9, "turbin_maks_m3s": 10, "savak_maks_m3s": 0}
+    g = {"santral": s, "rezervuar": {"min_hm3": 5, "maks_hm3": 5}}
+    saat = planla(senaryo(Santral(**s), 10, fiyat=-100))
+    assert saat.gelir_tl / 24 == pytest.approx(-882.9)
+    assert yillik(g, 10, 0, -100) == pytest.approx((8.829, -882.9))
+    g["santral"] = s | {"savak_maks_m3s": None}  # savak serbestse üretilmez
+    assert yillik(g, 10, 0, -100) == pytest.approx((0, 0), abs=1e-6)
+    gecmis = {"ilk_gun": "2026-01-01T00:00+03:00", "fiyat_tl_mwh": [-100.0] * 24 * 14}
+    assert fizibilite.yil_fiyati(gecmis, None)[0] == pytest.approx(-100)
+    aylik = np.array([-50, 100, 30, -80, 0, 10, 20, 30, 40, 50, 60, 70.0])  # ay ortalaması korunur
+    gunluk = fizibilite._aydan_gune(aylik)
+    assert [gunluk[fizibilite.AY == ay].mean() for ay in range(12)] == pytest.approx(aylik)
+
+
+@pytest.mark.parametrize("dusu", [None, [[0, 100], [1, 100]]])
+def test_eksi_fiyatta_su_az_enerjiyle_gecirilir(dusu):
+    # Eğri (0,0), (5,5), (10,6); üç saatlik fiyatlar -100 ve -200, her blokta 5 m3/s gelir. En iyisi
+    # bütün suyu -100'de tam yükte geçirmek: 6 MW x 3 saat x -100 = -1800 TL
+    egri = fizibilite._Guc(
+        6, 100, 100, np.array([0, 5, 10.0]), np.array([0, 5, 6.0]), np.full(3, 100.0)
+    )
+    plan = fizibilite._yil_plani(
+        10,
+        {"min_hm3": 0, "maks_hm3": 1},
+        np.full(365, 5.0),
+        np.zeros(365),
+        np.tile([-100.0] * 3 + [-200.0] * 3, (365, 4)),
+        dusu,
+        egri=egri,
+        santral={"savak_maks_m3s": 0},
+    )
+    assert plan["debi"][:2] == pytest.approx([10, 0], abs=1e-6)
+    assert fizibilite._aylik(plan, egri.uret(plan))[1].sum() == pytest.approx(-1800 * 4 * 365)
+
+
 def test_bakimda_kapali_unitenin_verimi_kullanilmaz():
     # İki eş 10 m3/s ünite, verim %50 yükte 0,9, %100 yükte 0,6; toplam 10 m3/s, düşü 100 m
     makine = {
