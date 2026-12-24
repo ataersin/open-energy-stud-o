@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,7 @@ from hesplan.kaskat import Kaskat, kaskat_oku
 from hesplan.kaskat_rapor import kaskat_html
 from hesplan.rapor import html, plan_csv
 from hesplan.senaryo import SenaryoHatasi, senaryo_oku
+from hesplan.uygulama import senaryolar
 from hesplan.uygulama.model import (
     coz,
     ekonomi_girdisi,
@@ -66,8 +68,22 @@ def kaydet(proje: dict, uzerine_yaz: bool) -> dict:
     if yol.exists() and not uzerine_yaz:
         return {"var": True, "ad": yol.name.removesuffix(UZANTI)}
     yol.parent.mkdir(parents=True, exist_ok=True)
+    _eskiyi_sakla(yol)
     _yaz(yol, proje)
     return {"var": False, "ad": yol.name.removesuffix(UZANTI), "yol": str(yol)}
+
+
+def _eskiyi_sakla(yol: Path) -> None:
+    """Eski sürümle yazılmış dosyanın ilk hâli, üzerine yazılmadan önce bir kez kopyalanır."""
+    yedek = yol.with_name(yol.name.removesuffix(UZANTI) + ".surum1.json")
+    if not yol.exists() or yedek.exists():
+        return
+    try:
+        eski = json.loads(yol.read_text(encoding="utf-8-sig")).get("surum") == 1
+    except (ValueError, AttributeError):
+        return
+    if eski:
+        shutil.copy2(yol, yedek)
 
 
 def ac(ad: str) -> dict:
@@ -88,10 +104,15 @@ def denetle(proje) -> dict:
         raise SenaryoHatasi(
             "Proje dosyasındaki alanlar okunamadı, dosya bozulmuş olabilir"
         ) from None
-    if proje.get("surum") != 1:
-        raise SenaryoHatasi("Bu proje dosyası uygulamanın başka bir sürümüyle yazılmış")
     proje.setdefault("ekonomi", None)
-    proje.setdefault("calismalar", [])
+    try:
+        senaryolar.yukselt(proje)
+        senaryolar.denetle(proje)
+        for s in proje["senaryolar"]:
+            if "girdi" in s:
+                kaskata_cevir({**s["girdi"], "ad": proje["ad"]})
+    except (TypeError, AttributeError, KeyError):
+        raise SenaryoHatasi("Proje dosyasındaki senaryolar okunamadı") from None
     return proje
 
 

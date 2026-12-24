@@ -72,3 +72,10 @@ body.acilis #cubuk, body.acilis #govde > nav { display: none; }
 .saat-tablolari button { all: unset; } .saat-tablolari button:focus-visible { outline: 3px solid #e8893f; }
 @media (max-width: 1399px) { #panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 5; max-width: 90vw; box-shadow: -8px 0 28px #14233a2e; } #govde > nav { width: 222px; } #cubuk { gap: 8px 11px; } #cubuk input, #cubuk select { width: 138px; } }
 @media (max-width: 1000px) { #govde > nav { width: 200px; } footer .mod { display: none; } }
+/* Senaryolar */
+#durdur { margin-left: auto; } #durdur + #calistir { margin-left: 0 !important; } #durdur[hidden] + #calistir { margin-left: auto !important; }
+.senaryolar td { vertical-align: top; } .senaryolar tr.secili td { background: #e6effa; } .senaryolar td small { display: block; color: var(--soluk); } .senaryolar .rozet { margin-left: 8px; } .senaryolar td > .rozet:first-child { margin-left: 0; white-space: normal; } .senaryolar .islemler > * { margin: 0 0 4px 8px; }
+progress { width: 160px; accent-color: #2b659c; }
+#kiyas-tablosu td small { color: var(--soluk); margin-left: 4px; }
+.senaryolar td:nth-child(-n+3), .senaryolar th:nth-child(-n+3), #farklar td:nth-child(2), #farklar th:nth-child(2) { text-align: left; }
+#kiyas-tablosu th { white-space: normal; max-width: 170px; vertical-align: bottom; }

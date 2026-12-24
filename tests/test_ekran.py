@@ -379,7 +379,7 @@ def test_girdi_degisince_sonuc_eski_gorunur(sayfa):
     kutu.press("Tab")
     sayfa.locator("#ps-denetim").click()
     expect(sayfa.locator("#sonuc-durumu")).to_have_text("Güncelliğini yitirdi")
-    expect(sayfa.locator("#senaryo-sec")).to_contain_text("(eski model)")
+    expect(sayfa.locator("#senaryo-sec")).to_contain_text("(eski sonuç)")
     # Paneldeki alan ayrı bir kopya değildir: kendi ekranında da aynı değer görünür
     ekrana_git(sayfa, "proje", "genel")
     expect(sayfa.locator("main").get_by_label("En yüksek verim")).to_have_value("50")
@@ -477,3 +477,125 @@ def test_iki_yol_korunur(sayfa):
     expect(sayfa.locator("#calistir")).to_have_text("Mantıklı mı? Hesapla")
     sayfa.locator("#yol-sec").select_option(label="Santralimi işlet")
     expect(sayfa.locator("#calistir")).to_have_text("Planı hesapla")
+
+
+def verim_yaz(p, deger):
+    ekrana_git(p, "proje", "genel")
+    kutu = p.locator("main").get_by_label("En yüksek verim")
+    kutu.fill(deger)
+    kutu.press("Tab")
+
+
+def senaryo_kopyala(p, ad):
+    ekrana_git(p, "senaryo", "senaryolar")
+    p.get_by_role("button", name="Açık senaryoyu kopyala").click()
+    p.locator("dialog").get_by_label("Ad", exact=True).fill(ad)
+    p.get_by_role("button", name="Kopyala ve aç").click()
+    expect(p.locator("#senaryo-sec option:checked")).to_have_text(ad)
+
+
+def senaryo_satiri(p, ad):
+    return p.locator(f'tr[data-senaryo="{ad}"]')
+
+
+def test_senaryolar_birbirini_degistirmez(sayfa):
+    main = sayfa.locator("main")
+    senaryo_kopyala(sayfa, "Düşük verim")
+    verim_yaz(sayfa, "70")
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    fark = sayfa.locator("#farklar tbody tr").filter(has_text="1. santral")
+    expect(fark).to_have_count(1)
+    expect(fark.locator("td")).to_have_text(["1. santral", "En yüksek verim", "90", "70", "%"])
+    sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
+    ekrana_git(sayfa, "proje", "genel")
+    expect(main.get_by_label("En yüksek verim")).to_have_value("90")
+    # Geri al, yalnız açık senaryonun değişikliklerini geri alır
+    verim_yaz(sayfa, "85")
+    sayfa.get_by_role("button", name="Geri al").click()
+    expect(main.get_by_label("En yüksek verim")).to_have_value("90")
+    sayfa.locator("#senaryo-sec").select_option(label="Düşük verim")
+    expect(main.get_by_label("En yüksek verim")).to_have_value("70")
+    # Kaydedip açınca iki senaryo da aynı kalır
+    sayfa.get_by_role("button", name="Kaydet", exact=True).click()
+    expect(sayfa.locator("footer")).to_contain_text("Kaydedildi")
+    sayfa.get_by_role("button", name="Aç", exact=True).click()
+    sayfa.locator("dialog .liste button").first.click()
+    expect(sayfa.locator("dialog")).to_be_hidden()
+    expect(sayfa.locator("#senaryo-sec option:checked")).to_have_text("Düşük verim")
+    expect(main.get_by_label("En yüksek verim")).to_have_value("70")
+    sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
+    expect(main.get_by_label("En yüksek verim")).to_have_value("90")
+
+
+def test_toplu_cozum_hata_ve_kiyas(sayfa):
+    senaryo_kopyala(sayfa, "Düşük verim")
+    verim_yaz(sayfa, "70")
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    for ad in ("Baz senaryo", "Düşük verim"):
+        expect(senaryo_satiri(sayfa, ad)).to_contain_text("Güncel", timeout=30_000)
+    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü")
+    # Çözülemeyen değişiklik yeni bir sonuç gibi görünmez, eskisi silinmez
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.locator('.veri [data-i="0"][data-j="2"]').fill("900")  # sudan çok can suyu
+    sayfa.keyboard.press("Tab")
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    expect(senaryo_satiri(sayfa, "Düşük verim")).to_contain_text("Eski sonuç: girdiler değişti")
+    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    expect(senaryo_satiri(sayfa, "Düşük verim")).to_contain_text("Çözülemedi", timeout=30_000)
+    expect(sayfa.locator("footer")).to_contain_text("1 senaryo çözülemedi")
+    ekrana_git(sayfa, "senaryo", "kiyas")
+    tablo = sayfa.locator("#kiyas-tablosu")
+    expect(tablo.locator("thead th")).to_have_text(
+        ["Sonuç", "Baz senaryo, Simülasyon 1", "Düşük verim, Simülasyon 2"]
+    )
+    expect(tablo.locator("tr", has_text="Enerji (MWh)")).to_contain_text("−%")
+    expect(sayfa.locator("main .bilgi")).to_contain_text(
+        ["Güncel olmayan sonuç: Düşük verim, Simülasyon 2"]
+    )
+    sayfa.get_by_role("button", name="Excel dosyası (CSV)").click()
+    expect(sayfa.locator("footer")).to_contain_text("senaryo-karsilastirma.csv")
+    dosya = Path(sayfa.locator("#durum").inner_text().split(": ", 1)[1])
+    metin = dosya.read_text(encoding="utf-8-sig")
+    assert "Enerji" in metin and "Hesap motoru" in metin and "NaN" not in metin
+    # Silinen senaryonun sonucu da gider
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    senaryo_satiri(sayfa, "Düşük verim").get_by_role("button", name="Sil").click()
+    sayfa.get_by_role("button", name="Senaryoyu sil").click()
+    expect(sayfa.locator(".senaryolar tbody tr")).to_have_count(1)
+    expect(yaprak(sayfa, "kiyas")).to_be_disabled()
+
+
+def test_farkli_donem_uyarisi(sayfa):
+    senaryo_kopyala(sayfa, "Kısa")
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.get_by_role("button", name="Dönemi değiştir").click()
+    sayfa.get_by_label("Adım sayısı").fill("12")
+    sayfa.get_by_role("button", name="Uygula").click()
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=30_000)
+    ekrana_git(sayfa, "senaryo", "kiyas")
+    expect(sayfa.locator("main .bilgi").first).to_contain_text("Dönem aynı değil")
+
+
+def test_suren_hesap_durdurulur(sayfa, monkeypatch):
+    birak, durdurulan = threading.Event(), []
+    asil = sunucu_modulu.ISLEMLER["calistir"]
+
+    def yavas(istek):
+        birak.wait(10)
+        return asil(istek)
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "calistir", yavas)
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "iptal", lambda i: durdurulan.append(i["is"]))
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.locator("#calistir").click()
+    sayfa.get_by_role("button", name="Durdur").click()
+    expect(sayfa.locator("footer")).to_contain_text("Hesap durduruldu")
+    expect(sayfa.locator("#durdur")).to_be_hidden()
+    birak.set()
+    sayfa.wait_for_timeout(500)
+    expect(yaprak(sayfa, "sonuc")).to_be_disabled()  # geciken yanıt sonuç olmaz
+    assert len(durdurulan) == 1
+    saatlik_coz(sayfa)
