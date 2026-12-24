@@ -66,8 +66,13 @@ def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
     p.set_default_timeout(10_000)
     hatalar = []
     p.on("pageerror", lambda e: hatalar.append(str(e)))
+    alinamayan = []
+    p.on("requestfailed", lambda i: alinamayan.append(f"{i.url.split('?')[0]}: {i.failure}"))
     p.goto(s.adres)
-    p.wait_for_selector("body[data-hazir]")
+    try:
+        p.wait_for_selector("body[data-hazir]")
+    except Error as e:
+        pytest.fail(f"Ekran açılmadı. Alınamayan: {alinamayan}, sayfa hatası: {hatalar}\n{e}")
     p.get_by_text("Örnek projeyle dene").click()
     p.get_by_role("button", name="Tek santral, 24 saat").click()
     expect(p.locator("#santral-sec")).to_have_value("0")
