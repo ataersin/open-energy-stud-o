@@ -83,7 +83,7 @@ def _kendini_dene(pencere, dosya: Path) -> None:
         pencere.run_js(BAS)
         durum = "günlük plan hesaplanmadı"
         if bekle(lambda: planlar):
-            pencere.run_js("document.querySelectorAll('.uzman .satir')[1].click()")  # Saatlik veri
+            pencere.run_js("document.querySelector('[data-ekran=veri]').click()")
             pencere.run_js(BAS)
             durum = "tamam" if bekle(calismalar) else "saatlik plan kaydedilmedi"
     dosya.write_text(durum, encoding="utf-8")

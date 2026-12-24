@@ -58,7 +58,7 @@ function boyutla(i, { yukseklik, oran, maks } = {}) {
   r.min_hm3 = yuv(depo(i).hacim(b.yukseklik_m * b.en_az_oran)); r.baslangic_hm3 = yuv((r.min_hm3 + r.maks_hm3) / 2); delete r.son_min_hm3;
   s.santral.net_dusu_m = yuv(Math.max(0.5, ortaSeviye(i) + b.ek_dusu_m));
 }
-function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve can suyu serileri
+export function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve can suyu serileri
   const pr = p(), t = tesis(i), a = t.akis_m3s, o = ort(a), ust = i ? tesis(i - 1).akis_m3s : null;
   pr.santraller[i].giris_m3s = aylikSeri(pr, a.map((q, k) => Math.max(0, q - (ust ? ust[k] : 0))));
   pr.santraller[i].can_suyu_m3s = aylikSeri(pr, a.map((q) => Math.min(t.can_orani * o, 0.9 * q)));

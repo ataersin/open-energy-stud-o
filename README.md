@@ -14,8 +14,9 @@ gerekmez. İnternet yalnız harita, hava tahmini ve EPİAŞ verisi için gerekir
 [Deneme sürümünün kurulum dosyasını indirin](https://github.com/ataersin/open-energy-stud-o/releases/download/deneme/HES-Planlayici-Kurulum.exe)
 ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
 
-- **Başlangıç ekranı:** "Hazır santralimi simüle et" veya "Yeni santral mantıklı mı?" yolunu seçin. Sol menü o yolun
-  numaralı adımlarıdır; ayrıntılar üstteki sekmelerdedir.
+- **Başlangıç ekranı:** "Hazır santralimi simüle et" veya "Yeni santral mantıklı mı?" yolunu seçin. Solda
+  bütün ekranların bulunduğu proje ağacı, ortada seçilen ekran, sağda model denetimi, santralin özellikleri ve formüller
+  vardır. [Kurallar](docs/kararlar/0028-uc-panelli-arayuz.md)
 - **Piyasa fiyatları:** ücretsiz EPİAŞ hesabınızla PTF, GİP, SMF ve eşleşme miktarları; bugün ve yarın, 3 gün, 1 hafta, 1 ay,
   1 yıl. Yarının fiyatı açıklanmadıysa tahmin edilir. [Kurallar](docs/kararlar/0017-epias-ve-arayuz.md)
 - **Harita:** yer arayın, akarsuya baraj kurun. Yağış alanı, göl hacmi, düşü ve yaklaşık akış bulunur, model

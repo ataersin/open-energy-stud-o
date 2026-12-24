@@ -1,6 +1,7 @@
 // İşletme takvimi: hava ve PTF tahminiyle günlük, haftalık veya aylık plan. Kurallar: docs/kararlar/0009-isletme-takvimi.md
 import { kuralAyari } from "./kotlar.js";
 import { baslik, bilgi, debiYaz, dusuEgrisi, hesapGirdisi, kart, not, olcu, seviye, tesis } from "./ekranlar.js";
+import { ikon } from "./ikon.js";
 import { neden } from "./neden.js";
 import { aylar, cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { sayiUyarisi } from "./sayioku.js";
@@ -33,6 +34,22 @@ export function ortakGirdi() {
 const anahtar = () => u.projeNo() + JSON.stringify(girdi());
 
 export const sonPlan = () => sonuclar.get(anahtar());
+let sonGosterilen = null;  // girdi değişince "güncelliğini yitirdi" denebilsin: {yer, plan}
+const planYeri = () => `${u.projeNo()}|${u.secili()}`, planAdi = (v) => `${v.gunler.length === 1 ? "24 saatlik plan" : `${v.gunler.length} günlük plan`}, ilk gün ${kisa(v.gunler[0].tarih)}`;
+export function durum() {
+  const k = anahtar(), v = sonuclar.get(k);
+  if (v) { sonGosterilen = { yer: planYeri(), plan: v }; return { durum: "guncel", ad: planAdi(v), veri: v.sonuc }; }
+  if (hesapliyor) return { durum: "suruyor" };
+  if (hata?.k === k) return { durum: "hata", hata: hata.metin };
+  if (sonGosterilen?.yer === planYeri()) return { durum: "eski", ad: planAdi(sonGosterilen.plan), veri: sonGosterilen.plan.sonuc };
+  return { durum: "yok" };
+}
+export function veriKaynaklari() {
+  const p = u.proje().ptf, a = ayar(), t = tesis();
+  return [!p ? ["varsayim", "PTF", "Örnek günlük biçim, gerçek fiyat değil"] : p.sentetik ? ["sentetik", "PTF", "Uydurma fiyat geçmişinden tahmin"] : ["tahmin", "PTF", p.kaynak === "epias" ? "EPİAŞ geçmişinden tahmin; açıklanmış günler gerçek değerdir" : "Yüklediğiniz fiyat geçmişinden tahmin"],
+    a.hava || a.nehir ? ["tahmin", "Gelen su", [a.hava?.kaynak, a.nehir?.kaynak].filter(Boolean).join("; ")] : t.varsayim ? ["varsayim", "Gelen su", "Aylık akış yazılmadı, modeldeki değerden varsayıldı"] : ["varsayim", "Gelen su", "Yazdığınız aylık ortalamalar, mevsim normali sayıldı"],
+    ...(a.bugunku_akis != null ? [["olcum", "Bugünkü akış", "Elle yazılan ölçüm"]] : []), ["girdi", "Göldeki su", "Elle yazılan başlangıç hacmi"]];
+}
 const denenen = new Set();  // hata veren girdi kendiliğinden yeniden denenmez
 async function hesapla(k) {
   if (hesapliyor) return;
@@ -76,11 +93,14 @@ export function takvimEkrani() {
         not(a.hava || a.nehir ? `Kaynak: ${[a.hava?.kaynak, a.nehir?.kaynak].filter(Boolean).join("; ")}.` : "Tahmin yoksa gelen su mevsim normalinde sayılır. Hava tahmini 16, akarsu tahmini 30 gün ileriyi görür.")),
       a.hava && h("div", { class: "tablo hava uzun" }, h("table", {}, h("thead", {}, h("tr", {}, ["Gün", "Yağış mm", "Sıcaklık °C"].map((x) => h("th", {}, x)))), h("tbody", {}, a.hava.tarih.map((g, i) => g < a.baslangic ? null : h("tr", {}, h("td", {}, `${kisa(g)} ${GUNLER[haftaGunu(g)]}`), [["yagis_mm", false], ["sicaklik", true]].map(([k2, eksi]) => { const e = h("input", { value: a.hava[k2][i] == null ? "" : String(a.hava[k2][i]).replace(".", ","), "aria-label": `${kisa(g)} ${eksi ? "sıcaklık" : "yağış"}`, onchange: () => { const x = u.sayiOku(e.value); if (Number.isNaN(x) || (!eksi && x < 0)) return u.bildir("Değer değişmedi. " + sayiUyarisi(e.value, "Geçerli bir sayı yazın."), true); degis(() => { a.hava[k2][i] = x; if (!eksi) for (const k3 of ["yagis_az_mm", "yagis_cok_mm"]) if (a.hava[k3]) a.hava[k3][i] = null; a.hava.kaynak = "elle düzeltildi"; }); } }); return h("td", {}, e); }))))))));
   hava.addEventListener("toggle", () => { acik = hava.open; });
-  return [baslik("takvim", "Simülasyon", h("div", { role: "group", "aria-label": "Süre", class: "secmeli" }, UFUK.map(([g, ad]) => h("button", { "aria-pressed": String(a.gun === g), onclick: () => hesaplat(g) }, ad)))),
+  const etiket = !ptf ? ["varsayim", "Örnek fiyat"] : ptf.sentetik ? ["sentetik", "Sentetik fiyat"] : ["tahmin", "Fiyat tahmini"];
+  const ust = baslik("takvim", `Üretim planı · ${a.gun === 1 ? "24 saat" : `${a.gun} gün`}`, h("div", { role: "group", "aria-label": "Süre", class: "secmeli" }, UFUK.map(([g, ad]) => h("button", { "aria-pressed": String(a.gun === g), onclick: () => hesaplat(g) }, ad))));
+  ust.querySelector("h1").after(h("span", { class: `etiket ${etiket[0]}` }, etiket[1]));
+  return [ust,
     h("section", { class: "kart kosullar" }, h("div", { class: "kosul-alanlari" }, h("div", { class: "alan genis" }, h("label", { for: "t-bas" }, "İlk gün"), tarih), doluluk, alan(a, "bugunku_akis", { ad: "Ölçülen akış", birim: "m³/s", alt: 0, bos: true, ipucu: "Boşsa mevsim normali. Yazarsanız tahmin bu değerden başlar ve on günde normale yaklaşır." }), h("div", { class: "alan genis" }, h("label", { for: "t-son" }, "Dönem sonunda göl"), amac)),
       kaynak("Fiyat", !ptf ? "örnek biçim, gerçek PTF değil" : ptf.sentetik ? "uydurma geçmişten tahmin" : ptf.kaynak === "epias" ? "EPİAŞ geçmişinden; açıklanan günler gerçek, kalanı tahmin" : "yüklediğiniz PTF geçmişinden", ptf && !ptf.sentetik, h("button", { class: "sade", onclick: () => u.git("piyasa") }, ptf && !ptf.sentetik ? "Piyasa ekranı" : "Gerçek fiyatı al")),
       kaynak("Su", a.hava || a.nehir ? "hava ve akarsu tahmini" : "mevsim normali", a.hava || a.nehir, h("button", { class: "sade", onclick: havaAl }, a.hava || a.nehir ? "Tahmini yenile" : "Hava tahminini al"))),
-    hesapliyor ? h("p", { class: "bilgi suruyor" }, a.gun > 7 ? "Hesaplanıyor. Aylık plan bir dakikayı bulabilir." : "Hesaplanıyor…") : sonuc ? null : hata?.k === k ? h("p", { class: "bilgi hata" }, hata.metin) : h("div", { class: "ust", style: "margin-top:14px" }, h("button", { class: "ana", onclick: () => hesaplat() }, `${UFUK.find(([g]) => g === a.gun)[1]} simüle et`)),
+    hesapliyor ? h("p", { class: "bilgi suruyor" }, a.gun > 7 ? "Hesaplanıyor. Aylık plan bir dakikayı bulabilir." : "Hesaplanıyor…") : sonuc ? null : hata?.k === k ? h("p", { class: "bilgi hata" }, hata.metin) : h("div", { class: "ust", style: "margin-top:14px" }, h("button", { class: "ana", onclick: () => hesaplat() }, "Planı hesapla")),
     ...(sonuc ? plan(sonuc, s, a, degis) : []), hava,
     a.gunluk.length > 0 && kart("Onaylanan günler", h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Gün", "Üretim MWh", "Gelir TL", "Gün sonu hacim hm³"].map((x) => h("th", {}, x)))), h("tbody", {}, a.gunluk.toReversed().map((g) => h("tr", {}, h("td", {}, kisa(g.tarih)), h("td", {}, sayi(g.enerji_mwh, 1)), h("td", {}, sayi(g.gelir_tl)), h("td", {}, sayi(g.son_hacim_hm3, 2)))))),
       not(`Toplam gelir ${sayi(a.gunluk.reduce((x, g) => x + g.gelir_tl, 0))} TL.`)))];
@@ -96,18 +116,25 @@ function plan(v, s, a, degis) {
       h("span", { class: "ustsatir" }, h("span", {}, kisa(x.tarih)), h("span", {}, x.yagis_mm != null ? `${sayi(x.yagis_mm, x.yagis_mm < 10 ? 1 : 0)} mm` : "")), h("b", {}, x.gelir_tl ? `${para(x.gelir_tl)} TL` : "0 TL"),
       h("span", { class: "serit", "aria-hidden": "true" }, Array.from({ length: 24 }, (_, k) => h("i", { class: x.araliklar.some(([b, c]) => k >= b && k < c) ? "acik" : null }))), h("small", {}, `PTF ${sayi(x.fiyat_tl_mwh)}`), h("small", {}, `Su ${debiYaz(x.gelen_m3s)} m³/s`));
   });
-  const gunluk = h("div", {}), aciklama = h("div", { class: "neden", "aria-live": "polite" });
-  const acikla = (k) => { saat = k; const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` })); };
+  const gunluk = h("div", {}), saatlik = h("div", { class: "saat-tablolari" }), aciklama = h("div", { class: "neden", "aria-live": "polite" });
+  const acikla = (k) => { saat = k; saatlik.querySelectorAll("tbody tr").forEach((e, j) => e.classList.toggle("secili", j === k)); const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` })); };
   function sec(i) {
     secili = i; kutular.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
     const x = g[i], d = (dizi) => dizi.slice(24 * i, 24 * i + 24);
+    const satir = [d(sn.turbin), d(sn.guc), d(v.sonuc.fiyat), d(sn.hacim)], ss = (k) => `${String(k).padStart(2, "0")}:00`;
+    const grafik = zamanGrafikleri(Array.from({ length: 24 }, (_, k) => ss(k)), [{ ad: "Güç", birim: "MW", boy: 140, seriler: [{ ad: "Güç", renk: RENK.mavi, dolgu: true, veri: satir[1] }] }, { ad: "PTF", birim: "TL/MWh", basamak: 0, boy: 120, seriler: [{ ad: "PTF", renk: RENK.turuncu, veri: satir[2] }] }, { ad: "Gelen su", birim: "m³/s", basamak: 1, boy: 95, seriler: [{ ad: "Gelen su", renk: "#2b8f8a", dolgu: true, veri: d(sn.giris) }] }, { ad: "Göl seviyesi", birim: "m", basamak: 1, boy: 110, seriler: [{ ad: "Göl seviyesi", renk: "#17635f", veri: satir[3].map((y) => seviye(u.secili(), y)) }] }], { secili: saat, secim: acikla });
     gunluk.replaceChildren(h("h2", {}, `${kisa(x.tarih)} ${GUNLER[haftaGunu(x.tarih)]}, saat saat`), h("p", {}, `Çalışma saatleri: ${saatler(x)}. Üretim ${sayi(x.enerji_mwh, 1)} MWh, gün sonunda göl ${sayi(x.son_hacim_hm3, 2)} hm³ (dereden ${sayi(seviye(u.secili(), x.son_hacim_hm3), 1)} m).`),
-      zamanGrafikleri(Array.from({ length: 24 }, (_, k) => `${String(k).padStart(2, "0")}:00`), [{ ad: "PTF", birim: "TL/MWh", basamak: 0, boy: 120, seriler: [{ ad: "PTF", renk: RENK.koyu, veri: d(v.sonuc.fiyat) }] }, { ad: "Güç", birim: "MW", boy: 130, seriler: [{ ad: "Güç", renk: RENK.mavi, veri: d(sn.guc) }] }, { ad: "Göl seviyesi", birim: "m", basamak: 1, boy: 110, seriler: [{ ad: "Göl seviyesi", renk: RENK.mavi, veri: d(sn.hacim).map((x) => seviye(u.secili(), x)) }] }], { secili: saat, secim: acikla }).el, aciklama);
+      grafik.el, aciklama, saatlik);
+    saatlik.replaceChildren(...[0, 12].map((b) => h("table", {}, h("thead", {}, h("tr", {}, ["Saat", "Debi m³/s", "Güç MW", "PTF TL/MWh", "Göl hm³"].map((y) => h("th", {}, y)))), h("tbody", {}, Array.from({ length: 12 }, (_, k) => b + k).map((k) => h("tr", { onclick: () => { grafik.imlec(k); acikla(k); } }, h("td", {}, h("button", { "aria-label": `${ss(k)} saatini seç` }, ss(k))), [debiYaz(satir[0][k]), sayi(satir[1][k], 1), sayi(satir[2][k]), sayi(satir[3][k], 2)].map((y) => h("td", {}, y))))))));
     acikla(saat);
   }
   sec(secili);
   const bos = g.length > 1 ? haftaGunu(g[0].tarih) : 0;
-  kap.append(kart(null, h("div", { class: "olculer" }, olcu("Beklenen gelir", sayi(o.gelir_tl), "TL"), olcu("Üretim", sayi(o.enerji_mwh, 1), "MWh"), olcu("Depolamanın kazandırdığı", v.sonuc.duz.ihlal ? "yok" : sayi(o.gelir_tl - v.sonuc.duz.gelir_tl), v.sonuc.duz.ihlal ? "" : "TL"), olcu("Dönem sonu göl", sayi(g.at(-1).son_hacim_hm3, 2), "hm³")),
+  const kpi = (simge, ad, deger, birim, alt) => h("div", {}, ikon(simge), h("span", {}, ad), h("b", {}, deger, " ", h("small", {}, birim)), alt && h("em", {}, alt));
+  const sonHacim = g.at(-1).son_hacim_hm3, can = v.proje.santraller[0].can_suyu_m3s, canSonuc = v.sonuc.denetim.maddeler.find((m) => m.ad === "Can suyu").durum === "gecti";
+  kap.append(h("div", { class: "kpi" }, kpi("enerji", "Üretim", sayi(o.enerji_mwh, 1), "MWh", `En yüksek ${sayi(Math.max(...sn.guc), 1)} MW`), kpi("finans", "Beklenen gelir", o.gelir_tl >= 1e6 ? sayi(o.gelir_tl / 1e6, 2) : sayi(o.gelir_tl), o.gelir_tl >= 1e6 ? "mn TL" : "TL", v.sonuc.duz.ihlal ? null : `Depolama ${sayi(o.gelir_tl - v.sonuc.duz.gelir_tl)} TL kazandırdı`),
+      kpi("gol", "Dönem sonu göl", `%${sayi(100 * sonHacim / s.rezervuar.maks_hm3)}`, "dolu", `${sayi(sonHacim, 2)} / ${sayi(s.rezervuar.maks_hm3, 2)} hm³`), kpi("damla", "Can suyu", canSonuc ? "✓" : "✕", canSonuc ? "bırakılıyor" : "eksik", `Her saat en az ${debiYaz(Math.min(...can))} m³/s`)),
+    kart(null,
     v.sonuc.sabit_dusu_plani_tl != null && not(`Düşü göl seviyesiyle değişir (${sayi(Math.min(...sn.dusu), 1)} - ${sayi(Math.max(...sn.dusu), 1)} m). ` + (o.gelir_tl - v.sonuc.sabit_dusu_plani_tl > 1 ? `Gölü yüksek tutmayı da hesaba katmak ${sayi(o.gelir_tl - v.sonuc.sabit_dusu_plani_tl)} TL kazandırdı.` : "Bu dönemde seviye farkı planı değiştirmedi.")),
     v.aralik && h("div", { class: "aralik" }, h("b", {}, "Su tahmini şaşarsa"), h("span", {}, `Az su: ${sayi(v.aralik.az.gelir_tl)} TL, ${sayi(v.aralik.az.enerji_mwh, 1)} MWh`), h("span", {}, `Çok su: ${sayi(v.aralik.cok.gelir_tl)} TL, ${sayi(v.aralik.cok.enerji_mwh, 1)} MWh`)),
     v.uyari && bilgi(v.uyari),

@@ -40,9 +40,11 @@ gunluk = logging.getLogger(__name__)
 DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
+    "/kabuk.js": "text/javascript",
     "/olcumkural.js": "text/javascript",
     "/grafik.js": "text/javascript",
     "/uygulama.css": "text/css",
+    "/kabuk.css": "text/css",
     "/arazi.js": "text/javascript",
     "/arazi-isci.js": "text/javascript",
     "/harita.js": "text/javascript",

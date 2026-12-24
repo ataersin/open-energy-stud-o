@@ -1,0 +1,145 @@
+// Üç panelli kabuk: solda proje ağacı, üstte proje ve hesap çubuğu, sağda model denetimi.
+// Ekranların içini çizmez, sonuç üretmez. Kurallar: docs/kararlar/0028-uc-panelli-arayuz.md
+import { YOLLAR, EKRANLAR, yol } from "./baslangic.js";
+import { akisiYaz, bilgi, guc, not, tesis } from "./ekranlar.js";
+import { h, sayi } from "./grafik.js";
+import { ikon } from "./ikon.js";
+
+let u;
+const $ = (secici) => document.querySelector(secici);
+const DAR = matchMedia("(max-width: 1399px)");  // bu genişliğin altında sağ panel çekmece olur
+
+// Bütün ekranlar buradadır. ozet: başlığın altındaki değerin geldiği adım (YOLLAR)
+export const AGAC = [
+  { id: "proje", ad: "Proje", simge: "genel", ozet: "yer", ekranlar: ["genel", "harita", "izin", "ayarlar"] },
+  { id: "model", ad: "Santral modeli", simge: "baraj", ozet: "santral", ekranlar: ["baraj", "kotlar", "govde", "taskin", "suyolu", "denge", "turbin", "turbinici", "dinamik", "sebeke"] },
+  { id: "su", ad: "Su ve hidroloji", simge: "hidroloji", ozet: "su", ekranlar: ["hidroloji", "suozellik", "sudegeri"] },
+  { id: "plan", ad: "Üretim planı", simge: "takvim", ozet: "plan", ekranlar: ["takvim", "gunici", "veri", "sonuc"] },
+  { id: "piyasa", ad: "Piyasa", simge: "piyasa", ozet: "fiyat", ekranlar: ["piyasa", "ptf", "karne", "teklif", "gip", "takip"] },
+  { id: "ekonomi", ad: "Ekonomi", simge: "finans", ozet: "karar", ekranlar: ["fizibilite", "tasarim", "finans", "ekonomi"] },
+  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["kiyas"] },
+  { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bakim", "scada"] },
+];
+const grupBul = (ekran) => AGAC.find((g) => g.ekranlar.includes(ekran === "sihirbaz" ? "genel" : ekran));
+const acik = new Set(["proje", "model", "plan"]);
+let sonGorunum = null, arama = "", panelAcik = null, panelEni = 330, sekme = "denetim";
+
+export function bagla(uygulama) {
+  u = uygulama;
+  $("#yol-sec").addEventListener("change", (o) => { const y = o.target.value; u.degistir((p) => { p.yol = y; }); u.git("genel"); });
+  $("#santral-sec").addEventListener("change", (o) => u.santralSec(+o.target.value));
+  $("#senaryo-sec").addEventListener("change", (o) => u.calismaSec(o.target.value === "" ? null : +o.target.value));
+  $("#panel-dugme").addEventListener("click", () => { panelAcik = !panelGorunur(); panelCiz(); if (panelAcik) $("#panel [role=tab][aria-selected=true]")?.focus(); });
+  DAR.addEventListener("change", () => { panelAcik = null; panelCiz(); });
+  addEventListener("keydown", (o) => { if (o.key === "Escape" && DAR.matches && panelGorunur() && !$("dialog").open) { panelAcik = false; panelCiz(); $("#panel-dugme").focus(); } });
+  const kulp = $("#panel-kulp"), en = (x) => { panelEni = Math.round(Math.min(520, Math.max(270, x))); enYaz(); };
+  kulp.addEventListener("keydown", (o) => { const d = { ArrowLeft: 20, ArrowRight: -20 }[o.key]; if (d) { o.preventDefault(); en(panelEni + d); } });
+  kulp.addEventListener("pointerdown", (o) => { kulp.setPointerCapture(o.pointerId); o.preventDefault(); });
+  kulp.addEventListener("pointermove", (o) => { if (kulp.hasPointerCapture(o.pointerId)) en(innerWidth - o.clientX); });
+}
+function enYaz() {
+  $("#panel").style.width = `${panelEni}px`;
+  for (const [k, v] of [["valuenow", panelEni], ["valuemin", 270], ["valuemax", 520]]) $("#panel-kulp").setAttribute("aria-" + k, v);
+}
+
+// ---- Sol ağaç ----
+function yaprak(ekran, simdi, ek = {}) {
+  return h("li", {}, h("button", { class: "yaprak", "data-ekran": ekran, "aria-current": ekran === simdi ? "page" : null, onclick: () => u.git(ekran), ...ek }, ek.ad ?? EKRANLAR[ekran]));
+}
+export function agacCiz() {
+  const simdi = u.gorunum(), p = u.proje(), aktif = grupBul(simdi), nav = $("#govde > nav");
+  if (sonGorunum !== simdi) { sonGorunum = simdi; if (aktif) acik.add(aktif.id); }
+  const kucuk = (x) => x.toLocaleLowerCase("tr"), aranan = kucuk(arama.trim()), uygun = (g, ad) => !aranan || kucuk(ad).includes(aranan) || kucuk(g.ad).includes(aranan);
+  const adimlar = YOLLAR[yol()].adimlar;
+  const gruplar = AGAC.map((g) => {
+    const ekranlar = g.ekranlar.filter((e) => uygun(g, EKRANLAR[e]));
+    if (!ekranlar.length) return null;
+    const acikMi = !!aranan || acik.has(g.id), [metin, tamam] = adimlar.find((a) => a.id === g.ozet)?.ozet() ?? [];
+    const yapraklar = () => {
+      if (g.id !== "model") return ekranlar.map((e) => yaprak(e, simdi, e === "sonuc" && !p.calismalar.length ? { disabled: true, title: "Önce Saatlik model ekranında çözün" } : e === "kiyas" && p.calismalar.length < 2 ? { disabled: true, title: "En az iki simülasyon gerekir" } : {}));
+      // Her santral bir daldır; ekranlar yalnız seçili santralin altında açılır
+      return [...p.santraller.map((s, i) => h("li", {}, h("button", { class: "dal", "aria-expanded": String(i === u.secili()), onclick: () => u.santralSec(i) }, s.ad), i === u.secili() && h("ul", {}, ekranlar.map((e) => yaprak(e, simdi))))),
+        !aranan && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralEkle() }, "Aşağıya santral ekle")), !aranan && p.santraller.length > 1 && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralSil() }, "Bu santrali sil"))];
+    };
+    return h("li", { class: "grup" + (g === aktif ? " aktif" : "") }, h("button", { class: "grup-adi", "aria-expanded": String(acikMi), onclick: () => { if (acik.has(g.id)) acik.delete(g.id); else acik.add(g.id); agacCiz(); $(`[data-grup=${g.id}]`)?.focus(); }, "data-grup": g.id }, ikon(g.simge), h("span", {}, h("b", {}, g.ad), metin && h("small", { class: tamam === false ? "eksik" : null }, metin))),
+      acikMi && h("ul", {}, yapraklar()));
+  }).filter(Boolean);
+  let kutu = $("#agac-ara");
+  if (!kutu) {
+    kutu = h("input", { id: "agac-ara", type: "search", placeholder: "Ekran ara", "aria-label": "Ekran ara", oninput: () => { arama = kutu.value; agacCiz(); } });
+    nav.replaceChildren(kutu, h("ul", { class: "agac" }));
+    nav.addEventListener("keydown", (o) => {  // oklarla satırlar arasında gezinme
+      const yon = { ArrowDown: 1, ArrowUp: -1 }[o.key]; if (!yon) return;
+      const l = [kutu, ...nav.querySelectorAll(".agac button:not(:disabled)")], k = l[l.indexOf(document.activeElement) + yon];
+      if (k) { o.preventDefault(); k.focus(); }
+    });
+  }
+  if (document.activeElement !== kutu) kutu.value = arama;
+  const kaydir = nav.scrollTop;
+  nav.querySelector(".agac").replaceChildren(...(gruplar.length ? gruplar : [h("li", { class: "not" }, "Bu adda ekran yok.")]));
+  nav.scrollTop = kaydir;
+  cubukCiz(p);
+}
+
+// ---- Üst çubuk ----
+const secenekler = (sec, liste, deger) => { sec.replaceChildren(...liste.map(([v, ad]) => h("option", { value: v }, ad))); sec.value = deger; };
+function cubukCiz(p) {
+  secenekler($("#yol-sec"), Object.entries(YOLLAR).map(([k, y]) => [k, y.ad]), yol());
+  secenekler($("#santral-sec"), p.santraller.map((s, i) => [i, `${i + 1}. ${s.ad}`]), u.secili());
+  $("#santral-kutu").hidden = p.santraller.length < 2;
+  const c = u.gorunum() === "sonuc" ? u.calisma() : null;
+  secenekler($("#senaryo-sec"), [["", "Güncel model"], ...p.calismalar.toReversed().map((x) => [x.id, x.ad + (u.guncelMi(x) ? "" : " (eski model)")])], c?.id ?? "");
+}
+
+// ---- Sağ panel ----
+const panelGorunur = () => u.gorunum() !== "baslangic" && (panelAcik ?? (!DAR.matches && u.gorunum() !== "harita"));
+const DURUM = { gecti: ["✓", "Geçti"], kaldi: ["✕", "Kaldı"], belirsiz: ["?", "Belirsiz"] };
+const SONUC = { yok: ["Hesaplanmadı", ""], suruyor: ["Hesaplanıyor", "mavi"], hata: ["Çözülemedi", "kotu"], eski: ["Güncelliğini yitirdi", ""], guncel: ["Güncel", "iyi"] };
+// Çok küçük farklar sıfır gibi görünmesin
+const olculen = (x) => x === 0 ? "0" : Math.abs(x) < 0.001 ? "0,001'den küçük" : sayi(x, x < 1 ? 3 : 2);
+
+function denetimSekmesi() {
+  const s = u.sonuc(), [ad, sinif] = SONUC[s.durum], d = s.veri?.denetim;
+  const satir = (m) => h("li", { class: m.durum }, h("i", { "aria-hidden": "true" }, DURUM[m.durum][0]), h("div", {}, h("b", {}, m.ad), h("span", { class: "sonuc" }, DURUM[m.durum][1]), h("small", {}, m.aciklama + (m.deger === null ? "" : `. En büyük fark ${olculen(m.deger)}${m.birim === "%" ? "%" : ` ${m.birim}`}${m.tolerans ? `, sınır ${m.tolerans < 0.001 ? "0,000001" : sayi(m.tolerans)} ${m.birim}` : ""}`) + ".")));
+  return [h("div", { class: "ust" }, h("h2", {}, "Model denetimi"), h("span", { class: `rozet ${sinif}`, id: "sonuc-durumu" }, ad)),
+    s.ad && not(s.ad),
+    s.durum === "hata" && h("p", { class: "bilgi hata" }, s.hata), s.durum === "eski" && bilgi("Girdiler bu sonuçtan sonra değişti. Aşağıdaki denetim eski girdiler içindir."),
+    s.durum === "yok" && not("Plan hesaplanınca su dengesi ve sınırlar burada denetlenir."),
+    d && h("ul", { class: "denetim" }, d.maddeler.map(satir)), s.veri && !d && bilgi("Bu sonuç eski bir sürümle hesaplandı, denetimi yok. Yeniden çözün."),
+    d && not("Bu denetim planın modele uyduğunu gösterir. Modelin gerçek santrale uyduğunu göstermez."),
+    h("h2", {}, "Kullanılan veri"), h("ul", { class: "veri-kaynagi" }, u.veriKaynaklari().map(([tur, ad2, metin]) => h("li", {}, h("b", {}, ad2), h("span", { class: `etiket ${tur}` }, { olcum: "Ölçüm", tahmin: "Tahmin", varsayim: "Varsayım", sentetik: "Sentetik", girdi: "Girdi" }[tur]), h("small", {}, metin))))];
+}
+function ozellikSekmesi() {
+  const p = u.proje(), i = u.secili(), s = p.santraller[i], st = s.santral, r = s.rezervuar, t = tesis(i), m = st.makine;
+  // Alanlar projedeki değeri doğrudan değiştirir, ayrı kopya tutulmaz
+  const alan = (o, k, ek, sonra) => u.sayiAlani({ alt: 0, onEk: "p", ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; sonra?.(); setTimeout(u.ciz, 0); } });
+  const oku = (ad, deger, ekran) => h("div", { class: "alan oku" }, h("span", {}, ad), h("b", {}, deger), h("button", { class: "sade", onclick: () => u.git(ekran) }, "Ekranı aç"));
+  return [h("h2", {}, s.ad), not("Değer burada değişince modelde ve kendi ekranında da değişir."),
+    alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }),
+    alan(r, "min_hm3", { ad: "En az göl hacmi", birim: "hm³", ust: r.maks_hm3 }), alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, ust: 100 }, () => akisiYaz(i)),
+    m && alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), m && alan(m, "start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", bos: true }),
+    h("h2", {}, "Hesaplanan"), oku("Modelin bulduğu en büyük güç", `${sayi(guc(s), 1)} MW`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${sayi(r.maks_hm3, 2)} hm³`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];
+}
+function formulSekmesi() {
+  const f = (ad, formul, aciklama, kaynak) => h("section", { class: "formul" }, h("b", {}, ad), h("code", {}, formul), h("small", {}, aciklama), h("small", { class: "yer" }, kaynak));
+  return [h("h2", {}, "Planın formülleri"), f("Güç", "P = ρ · g · Q · H · η / 10⁶", "P MW, Q m³/s, H boru kaybı düşülmüş düşü m, η türbin, jeneratör ve iletim verimi. ρ = 1000 kg/m³, g = 9,81 m/s².", "fizik.guc_mw, makine.santral_gucu_mw"),
+    f("Su dengesi", "V₂ = V₁ + 0,0036 · Δt · (giren − türbin − savak − can suyu)", "V hm³, debiler m³/s, Δt saat. Buharlaşma ve sızma sayılmaz. Can suyu türbinden geçiyorsa ayrıca düşülmez.", "simulator.simule_et"),
+    f("Gelir", "Gelir = Σ P · Δt · PTF − açılış gideri", "PTF TL/MWh. Dengesizlik bedeli ve vergi bu gelirde yoktur.", "simulator.simule_et"),
+    not("Yalnız hesap motorunun gerçekten kullandığı formüller yazılır. Öbür konuların formülleri kendi ekranlarındadır; ortak kütüphane hazırlanıyor.")];
+}
+const SEKMELER = { denetim: ["Denetim", denetimSekmesi], ozellik: ["Özellikler", ozellikSekmesi], formul: ["Formüller", formulSekmesi] };
+export function panelCiz() {
+  const panel = $("#panel"), gorunur = panelGorunur(), dugme = $("#panel-dugme");
+  panel.hidden = !gorunur; $("#panel-kulp").hidden = !gorunur || DAR.matches;
+  dugme.setAttribute("aria-expanded", String(gorunur)); enYaz();
+  const s = u.gorunum() === "baslangic" ? null : u.sonuc();
+  $("#cozucu").textContent = s?.durum === "guncel" && s.veri.denetim ? `${s.veri.denetim.yontem}, ${sayi(s.veri.sure_s, 1)} sn` : "";
+  dugme.dataset.durum = s?.veri?.denetim?.maddeler.some((m) => m.durum === "kaldi") || s?.durum === "hata" ? "kaldi" : s?.durum ?? "";
+  if (!gorunur) return panel.replaceChildren();
+  const odak = panel.contains(document.activeElement) && document.activeElement.id, kaydir = panel.scrollTop;
+  const sec = (k, odakla) => { sekme = k; panelCiz(); if (odakla) $(`#ps-${k}`).focus(); }, adlar = Object.keys(SEKMELER);
+  panel.replaceChildren(h("div", { role: "tablist", "aria-label": "Sağ panel" }, adlar.map((k, j) => h("button", { id: `ps-${k}`, role: "tab", "aria-selected": String(k === sekme), "aria-controls": "panel-ic", tabindex: k === sekme ? 0 : -1, onclick: () => sec(k), onkeydown: (o) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[o.key]; if (d) sec(adlar[(j + d + adlar.length) % adlar.length], true); } }, SEKMELER[k][0])),
+    h("button", { class: "kapat", "aria-label": "Sağ paneli kapat", onclick: () => { panelAcik = false; panelCiz(); dugme.focus(); } }, "✕")),
+    h("div", { id: "panel-ic", role: "tabpanel", "aria-labelledby": `ps-${sekme}` }, ...SEKMELER[sekme][1]().flat().filter(Boolean)));
+  panel.scrollTop = kaydir; if (odak) document.getElementById(odak)?.focus({ preventScroll: true });
+}

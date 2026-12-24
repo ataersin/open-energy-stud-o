@@ -88,7 +88,7 @@ export function zamanGrafikleri(zaman, grafikler, { secili = 0, secim = () => {}
         if (d.ilk === undefined) nokta.push(`${x(i).toFixed(1)},${v}`);
         nokta.push(`${x(i + 1).toFixed(1)},${v}`);
       }
-      for (const n of parcalar) if (n.length) parca.push(s("polyline", { points: n.join(" "), fill: "none", stroke: d.renk, "stroke-width": 2, "stroke-linejoin": "round" }));
+      for (const n of parcalar) if (n.length) parca.push(...(d.dolgu ? [s("polygon", { points: `${n[0].split(",")[0]},${y(Math.max(0, alt)).toFixed(1)} ${n.join(" ")} ${n.at(-1).split(",")[0]},${y(Math.max(0, alt)).toFixed(1)}`, fill: d.renk, opacity: 0.2 })] : []), s("polyline", { points: n.join(" "), fill: "none", stroke: d.renk, "stroke-width": 2, "stroke-linejoin": "round" }));
     });
     c.secimKutusu = s("rect", { class: "secim", y: UST, height: c.boy - UST - ALT, width: 0 });
     c.imlec = s("line", { class: "imlec", y1: UST, y2: c.boy - ALT });
