@@ -31,6 +31,7 @@ Su %25, fiyat %15 belirsizlik ve sıfır korelasyon varsayımdır, ölçüme day
 - Yatırım tutarı girdiyle birlikte değişmez. Boyut seçimi için "En kârlı boyut" ekranı kullanılır.
 - Denemeler proje dosyasına yazılmaz. CSV'de tohum, varsayımlar, NumPy ve motor sürümü, çözücü ayarları, temel modelin
   parmak izi ve her denemenin katsayısı ile durumu bulunur; temel modelin kendisi yanındaki JSON dosyasına yazılır.
+  Santral, adıyla birlikte modeldeki sırasıyla yazılır. Dosya adında santral sırası ve parmak izi vardır.
 - Sonuç vermeyen denemeler üçe ayrılır: sınırlara uyan plan yok, geçersiz girdi, teknik hata. Hiçbiri çözülmese de CSV
   yazılabilir.
 - Yazılan korelasyon logaritmalar arasındadır. Katsayıların kendi korelasyonu (e^(ρσ₁σ₂) − 1) / (CV₁·CV₂) olur ve

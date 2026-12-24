@@ -767,7 +767,7 @@ def test_tarama_ve_belirsizlik(sayfa):
     yaz("Tohum", "1")
     expect(satir.first).to_have_text(ilk, use_inner_text=True)
     sayfa.get_by_role("button", name="Excel dosyası (CSV)").click()
-    expect(sayfa.locator("footer")).to_contain_text("belirsizlik.csv")
+    expect(sayfa.locator("footer")).to_contain_text("belirsizlik-1-")
     metin = Path(sayfa.locator("#durum").inner_text().split(": ", 1)[1]).read_text("utf-8-sig")
     assert '"Tohum";1' in metin and metin.count('"çözüldü"') == 10
     # Tarama ayarları projeyi değiştirmez
@@ -805,7 +805,7 @@ def test_taramanin_sonucsuz_denemeleri_ve_kunyesi(sayfa):
     yol, satirlar = csv()
     assert sum('"geçersiz girdi"' in x for x in satirlar) == 3
     assert not any('"çözüldü"' in x or "plan yok" in x for x in satirlar)
-    temel = json.loads(yol.with_name("tarama-model.json").read_text("utf-8"))
+    temel = json.loads(yol.with_name(f"{yol.stem}-model.json").read_text("utf-8"))
     assert temel["santraller"][0]["santral"]["verim"] == 0.9
 
     # Sunucu hatası çözümsüzlük sayılmaz
@@ -848,3 +848,23 @@ def test_taramanin_sonucsuz_denemeleri_ve_kunyesi(sayfa):
     _, satirlar = csv()
     assert f'"Santral";"{ad}"' in satirlar
     assert '"Senaryo";"Baz senaryo"' in satirlar
+
+    # Aynı adlı iki santral dosyada sırasıyla ayrılır
+    ekrana_git(sayfa, "proje", "genel")
+    sayfa.locator("#santral-sec").select_option("1")
+    kutu = sayfa.locator("#g-ad")
+    kutu.fill(ad)
+    kutu.press("Tab")
+    ekrana_git(sayfa, "senaryo", "tarama")
+    sayfa.get_by_label("Değişen girdi").select_option("verim")
+    yaz("Taramanın başı", "120")
+    dosyalar = []
+    for sira in ("0", "1"):
+        sayfa.locator("#santral-sec").select_option(sira)
+        coz.click()
+        expect(sayfa.locator("main")).to_contain_text("3 geçersiz girdi", timeout=60_000)
+        yol, satirlar = csv()
+        assert f'"Santral";"{ad}"' in satirlar
+        assert f'"Santralin temel modeldeki sırası";{int(sira) + 1}' in satirlar
+        dosyalar.append(yol)
+    assert dosyalar[0] != dosyalar[1] and all(x.exists() for x in dosyalar)

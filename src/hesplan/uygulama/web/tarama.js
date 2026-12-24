@@ -21,7 +21,7 @@ async function hesapla() {
   // Santral adı, temel model ve künye başta alınır; hesap sürerken başka senaryo açılabilir
   const kunye = await u.istek("tarama_kunyesi", { model }), santralAdi = model.santraller[santral].ad;
   const satirlar = [], durdu = await u.denemeler(katlar.map((x) => ({ model, katlar: x, santral })), (i, deger, hata) => satirlar.push({ katlar: katlar[i], deger, hata }));
-  const r = { a, satirlar, durdu, istenen: katlar.length, senaryo, santral: santralAdi, motor, model, kunye, proje };
+  const r = { a, satirlar, durdu, istenen: katlar.length, senaryo, santral: santralAdi, sira: santral + 1, motor, model, kunye, proje };
   const iyi = satirlar.filter((s) => s.deger);
   if (a.tur === "belirsizlik" && iyi.length > 1) { r.gelir = await u.istek("tarama_dagilim", { degerler: iyi.map((s) => s.deger.gelir_tl) }); r.enerji = await u.istek("tarama_dagilim", { degerler: iyi.map((s) => s.deger.enerji_mwh) }); }
   if (satirlar.length) { if (sonuclar.size > 20) sonuclar.clear(); sonuclar.set(k, r); }
@@ -77,11 +77,11 @@ function belirsizlikSonucu(r) {
     kart(null, cubuk({ baslik: "Gelirin dağılımı", birim: "deneme", etiketler: g.sayi.map((_, i) => sayi((g.sinir[i] + g.sinir[i + 1]) / 2e3)), seriler: [{ ad: "Deneme", renk: RENK.mavi, veri: g.sayi }], not: "Yatay eksen gelirdir, bin TL." }))];
 }
 async function csv(r) {
-  const s = (x) => typeof x === "number" ? String(+x.toPrecision(12)).replace(".", ",") : `"${String(x ?? "").replaceAll('"', '""')}"`, adlar = [...new Set(r.satirlar.flatMap((x) => Object.keys(x.katlar)))], modelDosyasi = `${r.a.tur}-model.json`;
+  const s = (x) => typeof x === "number" ? String(+x.toPrecision(12)).replace(".", ",") : `"${String(x ?? "").replaceAll('"', '""')}"`, adlar = [...new Set(r.satirlar.flatMap((x) => Object.keys(x.katlar)))], kok = `${r.a.tur}-${r.sira}-${r.kunye.model.slice(0, 8)}`, modelDosyasi = `${kok}-model.json`;
   const kosul = { tarama: [["Değişen girdi", PARAMETRE(r.a.parametre)[0]]], hassasiyet: [["Değişim %", r.a.pay]], belirsizlik: [["Tohum", r.a.tohum], ["Su belirsizliği %", r.a.akis], ["Fiyat belirsizliği %", r.a.fiyat], ["Katsayı logaritmalarının korelasyonu", r.a.korelasyon], ["Dağılım", "ortalaması 1 olan lognormal"], ["Sayı üreteci", r.kunye.uretec]] }[r.a.tur];
-  const satirlar = [["Senaryo", r.senaryo], ["Santral", r.santral], ...kosul, ["Hesap motoru", `${r.motor.surum} (${r.motor.parmak_izi}), ${r.motor.cozucu}`], ["Çözücü ayarları", Object.entries(r.kunye.ayarlar).map((x) => x.join(" = ")).join(", ")], ["Temel modelin parmak izi", r.kunye.model], ["Temel model dosyası", modelDosyasi], ["İstenen deneme", r.istenen], [], ["Deneme", ...adlar.map((k) => `${PARAMETRE(k)[0]}, kat`), "Gelir TL", "Enerji MWh", "Savak hm³", "Durum", "Neden"],
+  const satirlar = [["Senaryo", r.senaryo], ["Santral", r.santral], ["Santralin temel modeldeki sırası", r.sira], ...kosul, ["Hesap motoru", `${r.motor.surum} (${r.motor.parmak_izi}), ${r.motor.cozucu}`], ["Çözücü ayarları", Object.entries(r.kunye.ayarlar).map((x) => x.join(" = ")).join(", ")], ["Temel modelin parmak izi", r.kunye.model], ["Temel model dosyası", modelDosyasi], ["İstenen deneme", r.istenen], [], ["Deneme", ...adlar.map((k) => `${PARAMETRE(k)[0]}, kat`), "Gelir TL", "Enerji MWh", "Savak hm³", "Durum", "Neden"],
     ...r.satirlar.map((x, i) => [i + 1, ...adlar.map((k) => x.katlar[k] ?? 1), ...(x.deger ? [x.deger.gelir_tl, x.deger.enerji_mwh, x.deger.savak_hm3, "çözüldü", ""] : ["", "", "", HATA[x.hata.tur], x.hata.metin])])];
   await u.istek("belge_yaz", { proje_adi: r.proje, ad: modelDosyasi, metin: JSON.stringify(r.model) });
-  const dosya = await u.istek("belge_yaz", { proje_adi: r.proje, ad: `${r.a.tur}.csv`, metin: satirlar.map((x) => x.map(s).join(";")).join("\r\n") + "\r\n", goster: true });
+  const dosya = await u.istek("belge_yaz", { proje_adi: r.proje, ad: `${kok}.csv`, metin: satirlar.map((x) => x.map(s).join(";")).join("\r\n") + "\r\n", goster: true });
   u.bildir(`Tablo yazıldı: ${dosya.dosya}`);
 }
