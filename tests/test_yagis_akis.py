@@ -155,13 +155,88 @@ def test_sinama_donemi_ayari_etkilemez(ayar):
     assert r2["olculer"]["model"]["sinama"]["kge"] < 0.5 and r2["karar"] != "iyi"
 
 
+@pytest.mark.parametrize(("onceki", "sonraki"), [("ayar", "dogrulama"), ("dogrulama", "sinama")])
+def test_bos_sicaklik_sonraki_donemden_doldurulmaz(onceki, sonraki):
+    """Dönemin son beş günü boş, sonraki dönemin ilk günü çok sıcak ya da çok soğuk."""
+    v = veri(4)
+    bas = ya._donemler(len(v["sicaklik"]))[sonraki].start
+    assert bas == ya._donemler(len(v["sicaklik"]))[onceki].stop
+    t = [*v["sicaklik"][: bas - 5], *[None] * 5, 0.0, *v["sicaklik"][bas + 1 :]]
+    dizi, sonuc = [], []
+    for sicak in (40.0, -40.0):
+        t[bas] = sicak
+        g = v | {"sicaklik": list(t)}
+        dizi.append(ya._hazirla(g)[2])
+        sonuc.append(ya.ayarla(g))
+    assert (dizi[0][:bas] == dizi[1][:bas]).all()
+    assert dizi[0][bas - 5 : bas] == pytest.approx([v["sicaklik"][bas - 6]] * 5)
+    assert sonuc[0]["parametreler"] == sonuc[1]["parametreler"]
+    if sonraki == "sinama":
+        assert sonuc[0]["adaylar"] == sonuc[1]["adaylar"]
+
+
+def test_sifir_tahminde_aralik_olcumdeki_hatayi_tasir():
+    # Doğrulamada model 100 gün 0 derken ölçüm 2; 200 gün 10-29 derken ölçüm onun %10 fazlası
+    t = np.r_[np.zeros(100), np.repeat(np.arange(10.0, 30), 10)]
+    o = np.r_[np.full(100, 2.0), 1.1 * t[100:]]
+    tahmin = np.r_[t, 0, 0.5, 20]
+    az, cok = ya._bant(tahmin, np.r_[o, [np.nan] * 3], slice(0, 300))
+    assert (az[-3], cok[-3]) == pytest.approx((2, 2))
+    assert (az[-1], cok[-1]) == pytest.approx((22, 22))
+    # Ölçüm 0 ile 4 arasında değişirse sıfır tahminin aralığı [0,4; 3,6]
+    az, cok = ya._bant(np.zeros(101), np.r_[np.linspace(0, 4, 101)], slice(0, 101))
+    assert (az[0], cok[0]) == pytest.approx((0.4, 3.6))
+
+
+def test_kullanilmamasi_gereken_model_aylik_akisa_karismaz():
+    v = veri(4)
+    gun = np.arange(
+        len(v["debi_m3s"])
+    )  # her yıl aynı, yağışla ilgisiz akış: mevsim normali kusursuz
+    q = (5 + 3 * np.sin(2 * np.pi * gun / 365)).tolist()
+    for i in range(365, len(q)):  # hiçbir ocakta ölçüm yok
+        if (ILK + timedelta(days=i)).month == 1:
+            q[i] = None
+    s = ya.ayarla(v | {"debi_m3s": q})
+    assert s["karar"] == "kullanma" and s["aylik_m3s"][0] is None and s["aylik_model_gunu"] == 0
+    subat = [x for i, x in enumerate(q) if i >= 365 and (ILK + timedelta(days=i)).month == 2]
+    assert s["aylik_m3s"][1] == pytest.approx(np.mean(subat))
+
+
+@pytest.mark.parametrize(
+    ("yagis", "sicaklik", "debi", "olur"),
+    [
+        ("Yağış (mm/gün)", "Sıcaklık [°C]", "Debi (m³/s)", True),
+        ("precip_mm", "temp_c", "flow_m3_s", True),
+        ("Rain mm/day", "Temp (C)", "Discharge in m3 s-1", True),
+        ("Yağış (mm/h)", "Sıcaklık °C", "Debi (m³/s)", False),
+        ("Yağış mm h⁻¹", "Sıcaklık °C", "Debi (m³/s)", False),
+        ("Saatlik yağış mm", "Sıcaklık °C", "Debi (m³/s)", False),
+        ("Yağış mm", "Sıcaklık (K)", "Debi m³/s", False),
+        ("Yağış mm", "Sıcaklık °F", "Debi m³/s", False),
+        ("Yağış mm", "Sıcaklık °C", "Debi (m³/gün)", False),
+        ("Yağış mm", "Sıcaklık °C", "Debi m3 / h", False),
+        ("Yağış mm", "Sıcaklık °C", "Debi hm³", False),
+        ("Yağış inch", "Sıcaklık °C", "Debi m3/s", False),
+    ],
+)
+def test_birimler(yagis, sicaklik, debi, olur):
+    metin = f"Tarih;{yagis};{sicaklik};{debi}\n2020-01-01;2;15;86400"
+    if olur:
+        assert ya.tablo_oku(metin)["birimsiz"] == []
+    else:
+        with pytest.raises(SenaryoHatasi, match="Birim uygun değil"):
+            ya.tablo_oku(metin)
+
+
 def test_tablo_oku():
     m = "Tarih;Yağış (mm);Sıcaklık °C;Debi m³/s\n01.02.2020;3,5;-1,2;0,8\n03.02.2020;0;2;\n"
     v = ya.tablo_oku(m)
     assert v["ilk_gun"] == "2020-02-01"
     assert v["yagis_mm"] == [3.5, None, 0] and v["sicaklik"] == [-1.2, None, 2]
     assert v["debi_m3s"] == [0.8, None, None]
-    assert ya.tablo_oku("DATE;PRECIP;TEMP;FLOW\n2020-02-01;1;2;3")["yagis_mm"] == [1]
+    v = ya.tablo_oku("DATE;PRECIP;TEMP;FLOW\n2020-02-01;1;2;3")
+    assert v["yagis_mm"] == [1] and v["birimsiz"] == ["Yağış", "Sıcaklık", "Debi"]
     assert ya.tablo_oku("TARİH;YAĞIŞ;SICAKLIK;DEBİ\n1.2.2020;1;2;3")["sicaklik"] == [2]
 
 

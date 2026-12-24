@@ -34,10 +34,36 @@ _SUTUN = {
     "sicaklik": r"sıcaklık|sicaklik|temp|t2m",
     "debi_m3s": r"debi|akım|akim|akış|akis|flow|discharge",
 }
-_YANLIS_BIRIM = r"\bcm\b|inch|\bin\b|°f|fahrenheit|l/s|lt/s|ft3|cfs|\bkelvin\b"
+_ADLAR = {"yagis_mm": "Yağış", "sicaklik": "Sıcaklık", "debi_m3s": "Debi"}
+_BIRIM = {
+    "yagis_mm": {"mm", "mm/gün", "mm/gun", "mm/day", "mm/d", "mm/24h", "kg/m2"},
+    "sicaklik": {"°c", "c", "ºc", "celsius"},
+    "debi_m3s": {"m3/s", "m3/sn", "m3/sec", "m3s", "cms"},
+}
+# Birime benzeyen her sözcük; izinli değilse sütun reddedilir
+_BIRIM_GIBI = (
+    r".*/.*|[°º].*|mm.*|cm|inch|inches|m3.*|hm3.*|dm3.*|l|lt|litre|ft3?|cfs|cms|mcm|h|saat.*|hour.*|"
+    r"kelvin|fahrenheit|celsius"
+)
 
 
 # ---- Veri ----
+def _birim_yazili(baslik: str, ad: str) -> bool:
+    """Başlıkta doğru birim yazılı mı? Hiç birim yoksa False; başka bir birim yazılıysa hata."""
+    b = baslik.replace("İ", "i").lower().replace("³", "3").replace("²", "2").replace("^", "")
+    b = re.sub(r"[\s·.]*\b([a-zçğıöşü]+)\s*(?:-1\b|⁻¹)", r"/\1", b)  # m3 s-1 -> m3/s
+    b = re.sub(r"\s*/\s*", "/", re.sub(r"\bm3[_ ]s\b", "m3/s", b.replace("_", " ")))
+    sozcukler = [x.strip(".:") for x in re.split(r"[\s()\[\]{},;]+", b) if x]
+    desen = _BIRIM_GIBI + ("|[cfk]" if ad == "sicaklik" else "")
+    birimler = [x for x in sozcukler if re.fullmatch(desen, x)]
+    uygun = [x in _BIRIM[ad] for x in birimler]
+    if not all(uygun) or (not uygun and "in" in sozcukler):
+        raise SenaryoHatasi(
+            f"Birim uygun değil: {baslik!r}. Yağış mm/gün, sıcaklık °C, debi m³/s olmalı"
+        )
+    return bool(uygun)
+
+
 def tablo_oku(metin: str) -> dict:
     """Tarih, yağış (mm), sıcaklık (°C) ve debi (m3/s) sütunları olan günlük tablo."""
     satirlar = [x for x in metin.lstrip("\ufeff").splitlines() if x.strip()]
@@ -54,18 +80,15 @@ def tablo_oku(metin: str) -> dict:
         f"{b.replace('İ', 'i').replace('I', 'ı').lower()} {b.replace('İ', 'i').lower()}"
         for b in (x.strip(" \"'") for x in satirlar[bas].split(ayrac))
     ]
-    sutun = {}
+    sutun, birimsiz = {}, []
     for ad, desen in _SUTUN.items():
         uyan = [i for i, b in enumerate(basliklar) if re.search(desen, b)]
         if len(uyan) != 1:
             raise SenaryoHatasi(
-                f"{ {'yagis_mm': 'Yağış', 'sicaklik': 'Sıcaklık', 'debi_m3s': 'Debi'}[ad] } için "
-                f"{'sütun bulunamadı' if not uyan else 'birden çok sütun var'}"
+                f"{_ADLAR[ad]} için {'sütun bulunamadı' if not uyan else 'birden çok sütun var'}"
             )
-        if re.search(_YANLIS_BIRIM, basliklar[uyan[0]]):
-            raise SenaryoHatasi(
-                f"Birim uygun değil: {satirlar[bas].split(ayrac)[uyan[0]].strip()!r}. mm, °C ve m³/s gerekli"
-            )
+        if not _birim_yazili(satirlar[bas].split(ayrac)[uyan[0]].strip(" \"'"), ad):
+            birimsiz.append(_ADLAR[ad])
         sutun[ad] = uyan[0]
     tarih_sutunu = next(i for i, b in enumerate(basliklar) if re.search(r"tarih|date", b))
     gunler: dict[date, dict] = {}
@@ -95,7 +118,19 @@ def tablo_oku(metin: str) -> dict:
         raise SenaryoHatasi("Tablo en çok 60 yıl olabilir")
     bos = dict.fromkeys(_SUTUN)
     dizi = [gunler.get(ilk + timedelta(days=i), bos) for i in range(adet)]
-    return {"ilk_gun": ilk.isoformat()} | {ad: [x[ad] for x in dizi] for ad in _SUTUN}
+    return {"ilk_gun": ilk.isoformat(), "birimsiz": birimsiz} | {
+        ad: [x[ad] for x in dizi] for ad in _SUTUN
+    }
+
+
+def _doldur(d: np.ndarray) -> None:
+    """Boş günler yalnız kendi döneminin günlerinden doldurulur: sonraki dönemin havası öncekine sızmaz."""
+    donem = _donemler(len(d))
+    for parca in (slice(0, donem["ayar"].stop), donem["dogrulama"], donem["sinama"]):
+        x = d[parca]  # görünüm: d değişir
+        bos = np.isnan(x)
+        if bos.any():
+            x[bos] = np.interp(np.flatnonzero(bos), np.flatnonzero(~bos), x[~bos])
 
 
 def _hazirla(v: dict) -> tuple[date, np.ndarray, np.ndarray, np.ndarray, list[str]]:
@@ -126,12 +161,13 @@ def _hazirla(v: dict) -> tuple[date, np.ndarray, np.ndarray, np.ndarray, list[st
                 raise SenaryoHatasi(
                     f"{ad} serisinin %{100 * bos.mean():.0f}'i boş; en çok %{100 * EN_COK_BOSLUK:.0f} olabilir"
                 )
-            d[bos] = (
-                0
-                if ad == "Yağış"
-                else np.interp(*(np.flatnonzero(x) for x in (bos, ~bos)), d[~bos])
+            if ad == "Yağış":
+                d[bos] = 0
+            else:
+                _doldur(d)
+            nasil = (
+                "yağışsız sayıldı" if ad == "Yağış" else "aynı dönemin komşu günlerinden dolduruldu"
             )
-            nasil = "yağışsız sayıldı" if ad == "Yağış" else "komşu günlerden dolduruldu"
             uyari.append(f"{ad}: {int(bos.sum())} boş gün {nasil}.")
         elif k == "debi_m3s" and bos.any():
             uyari.append(f"Debi: {int(bos.sum())} boş gün ayara ve ölçülere girmedi.")
@@ -326,20 +362,29 @@ def _mevsim_normali(ilk, gozlem, bitis) -> np.ndarray:
     return normal[gun]
 
 
-def _bant(tahmin, gozlem, dogrulama: slice) -> tuple[list[float], np.ndarray]:
-    """Doğrulama dönemindeki gözlem / tahmin oranının %10 ve %90'ı, üç debi sınıfında ayrı."""
+def _bant(tahmin, gozlem, dogrulama: slice) -> tuple[np.ndarray, np.ndarray]:
+    """Doğrulama dönemindeki hatanın %10 ve %90'ından alt ve üst sınır, m3/s; üç debi sınıfında ayrı.
+
+    En düşük sınıfta hata farktır (gözlem - tahmin): tahmin sıfırken oran bir şey anlatmaz. Öbür
+    sınıflarda orandır; onların alt sınırı da sıfıra yakınsa (ortalamanın %1'i) yine fark kullanılır."""
     t, o = tahmin[dogrulama], gozlem[dogrulama]
     dolu = ~np.isnan(o)
-    t, o = np.maximum(t[dolu], 1e-9), o[dolu]
+    t, o = t[dolu], o[dolu]
     sinir = np.quantile(t, [1 / 3, 2 / 3])
-    sinif = np.searchsorted(sinir, t)
-    oran = np.array(
-        [
-            np.quantile(o[sinif == k] / t[sinif == k], [0.1, 0.9]) if (sinif == k).any() else (1, 1)
-            for k in range(3)
-        ]
-    )
-    return sinir.tolist(), oran
+    sinif, hepsi = np.searchsorted(sinir, t), np.searchsorted(sinir, tahmin)
+    kucuk = sinir[0] < 0.01 * o.mean()
+    az, cok = np.zeros(len(tahmin)), np.zeros(len(tahmin))
+    for k in range(3):
+        icinde, hedef = sinif == k, hepsi == k
+        if not icinde.any():  # tahminlerin çoğu eşitse sınıf boş kalabilir
+            icinde = np.ones(len(t), bool)
+        if k == 0 or kucuk or not (sinif == k).any():
+            a, b = np.quantile(o[icinde] - t[icinde], [0.1, 0.9])
+            az[hedef], cok[hedef] = tahmin[hedef] + a, tahmin[hedef] + b
+        else:
+            a, b = np.quantile(o[icinde] / t[icinde], [0.1, 0.9])
+            az[hedef], cok[hedef] = tahmin[hedef] * a, tahmin[hedef] * b
+    return np.maximum(0, az), np.maximum(0, cok)
 
 
 def ayarla(g: dict) -> dict:
@@ -369,6 +414,11 @@ def ayarla(g: dict) -> dict:
             "yağış istasyonu yanlış olabilir."
         )
 
+    if birimsiz := g.get("birimsiz"):
+        uyarilar.append(
+            f"Birimi yazılmamış sütun: {', '.join(birimsiz)}. Yağış mm/gün, sıcaklık °C, debi m³/s sayıldı."
+        )
+
     adaylar = []
     for kar in (False, True):
         if kar and not (sicaklik[:son] < KAR_SINIRI[1]).any():
@@ -386,9 +436,7 @@ def ayarla(g: dict) -> dict:
     if (eski := _mevcut_yontem(ilk, yagis, sicaklik, gozlem, son)) is not None:
         kiyas["mevcut"] = eski
     olcu = {ad: {d: olculer(gozlem[s], x[s]) for d, s in donem.items()} for ad, x in kiyas.items()}
-    sinir, oran = _bant(q, gozlem, donem["dogrulama"])
-    sinif = np.searchsorted(sinir, q)
-    az, cok = q * oran[sinif, 0], q * oran[sinif, 1]
+    az, cok = _bant(q, gozlem, donem["dogrulama"])
     s = donem["sinama"]
     ic = (gozlem[s] >= az[s]) & (gozlem[s] <= cok[s])
     son_olcu = {ad: x["sinama"]["kge"] for ad, x in olcu.items()}
@@ -449,16 +497,19 @@ def ayarla(g: dict) -> dict:
         "tahmin": q[s].tolist(),
         "az": az[s].tolist(),
         "cok": cok[s].tolist(),
-        "aylik_m3s": _aylik(ilk, np.where(dolu, gozlem, q)[ISINMA:], ISINMA),
+        # Kullanılmaması gereken modelin değeri aylık ortalamaya karışmaz
+        "aylik_m3s": _aylik(ilk, gozlem if karar == "kullanma" else np.where(dolu, gozlem, q)),
+        "aylik_model_gunu": 0 if karar == "kullanma" else int((~dolu[ISINMA:]).sum()),
         "senaryolar": _kuraklik(p, yagis, sicaklik, ilk, enlem, m3s),
         "uyarilar": uyarilar,
     }
 
 
-def _aylik(ilk: date, q: np.ndarray, kaydir: int) -> list[float]:
-    """Aylık ortalama; ölçüm varsa ölçüm, yoksa model."""
-    ay = np.array([(ilk + timedelta(days=kaydir + i)).month for i in range(len(q))])
-    return [float(q[ay == a].mean()) for a in range(1, 13)]
+def _aylik(ilk: date, q: np.ndarray) -> list[float | None]:
+    """Isınma yılından sonraki günlerin aylık ortalaması; hiç değeri olmayan ay None."""
+    ay = np.array([(ilk + timedelta(days=i)).month for i in range(ISINMA, len(q))])
+    aylar = [q[ISINMA:][ay == a] for a in range(1, 13)]
+    return [None if np.isnan(x).all() else float(np.nanmean(x)) for x in aylar]
 
 
 def _kuraklik(p, yagis, sicaklik, ilk, enlem, m3s) -> list[dict]:

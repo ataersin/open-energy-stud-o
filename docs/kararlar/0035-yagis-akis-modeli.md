@@ -17,9 +17,11 @@ yeniden yazıldı, kod alınmadı.
 
 ## Veri
 
-- Günlük tablo: tarih, yağış mm, sıcaklık °C, debi m³/s. En az 4 yıl. İnç, l/s gibi birimler, tekrar eden gün ve okunamayan
-  tarih reddedilir.
-- Yağış ve sıcaklıkta en çok %5 boş gün kabul edilir: yağış sıfır, sıcaklık komşu günlerden alınır ve ekranda yazılır. Boş debi
+- Günlük tablo: tarih, yağış mm, sıcaklık °C, debi m³/s. En az 4 yıl. Başlıkta mm/saat, inç, K, m³/gün, l/s gibi başka
+  bir birim yazıyorsa dosya reddedilir; dönüştürülmez. Birim hiç yazılmamışsa mm/gün, °C ve m³/s sayılır ve ekranda söylenir.
+  Tekrar eden gün ve okunamayan tarih de reddedilir.
+- Yağış ve sıcaklıkta en çok %5 boş gün kabul edilir: yağış sıfır, sıcaklık komşu günlerden alınır ve ekranda yazılır.
+  Sıcaklık yalnız kendi döneminin (ayar, model seçimi, sınama) günlerinden doldurulur; sonraki dönemin havası öncekine sızmaz. Boş debi
   doldurulmaz, hiçbir ölçüye girmez.
 - Ölçülen akış yağışın %2'sinden az veya tamamından çoksa alan ya da birim uyarısı çıkar.
 - Ölçümler proje dosyasına yazılmaz; yalnız parametreler, dönemler ve sınama sonucu yazılır.
@@ -35,9 +37,14 @@ yeniden yazıldı, kod alınmadı.
 - Karar: model sınamada iki basit yöntemi geçemezse "kullanmayın". KGE en az 0,6 ve toplam su hatası en çok %15 ise
   "kullanılabilir". Bu iki sınır bizim kabulümüzdür.
 
+- "Kullanmayın" kararında santrale aktarılan aylık akış yalnız ölçülen günlerden bulunur; ölçümü olmayan ay varsa aktarılamaz.
+  Öbür kararlarda boş günler modelden gelir ve kaç gün olduğu yazılır.
+- Verinin kaynağı, istasyonu ve lisansı ekranda yazılabilir ve sonuçla birlikte projeye kaydedilir.
+
 ## Belirsizlik
 
-- Aralık, ikinci dönemdeki ölçüm / model oranının %10 ve %90'ıdır; düşük, orta ve yüksek debide ayrı bulunur. Sınama döneminde
+- Aralık, ikinci dönemdeki hatanın %10 ve %90'ıdır; düşük, orta ve yüksek debide ayrı bulunur. Orta ve yüksek debide hata
+  ölçüm / model oranıdır. Düşük debide farktır (m³/s), çünkü model sıfır derken oran bir şey anlatmaz. Sınama döneminde
   ölçümlerin gerçekten kaçının içeride kaldığı yazılır.
 - Bu, modelin hatasıdır. Hava tahmininin belirsizliği ayrıdır ve takvimde hava modellerinin farkından gelir.
 - Kurak hava denemesi aynı yağış günlerini %10 ve %20 azaltır veya havayı 2 °C ısıtır. İklim tahmini değildir.
