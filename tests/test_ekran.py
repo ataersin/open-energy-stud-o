@@ -17,7 +17,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 from hesplan.denetim import SenaryoHatasi
 from hesplan.makine import kurulu_guc_mw
 from hesplan.senaryo import Santral
-from hesplan.uygulama import model
+from hesplan.uygulama import epias, model
 from hesplan.uygulama import sunucu as sunucu_modulu
 from hesplan.uygulama.sunucu import Sunucu
 
@@ -1037,3 +1037,24 @@ def test_gun_sonunda_paranin_kalemleri(sayfa):
     ekrana_git(sayfa, "ekonomi", "finans")
     sayfa.locator("#finans-kurallari summary").click(timeout=30_000)
     expect(sayfa.locator("#finans-kurallari")).to_contain_text("YEKDEM")
+
+
+def test_yalniz_gip_verisi_varken_kalite_tablosu(sayfa):
+    """GİP miktarının zamanı, fiyat ve hacimden eski olanın zamanıdır."""
+    gun = datetime.now(epias.TR).date().isoformat()
+    epias._yaz(
+        {
+            "gip": {gun: [2000.0] * 24},
+            "gip_tl": {gun: [10_000.0] * 20 + [None] * 4},
+            "alindi": {"gip": "2026-01-03T10:00+03:00", "gip_tl": "2026-01-02T09:30+03:00"},
+            "denendi": {"gip": "2026-01-03T10:00+03:00", "gip_tl": "2026-01-02T09:30+03:00"},
+        }
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.get_by_role("button", name="3 gün").click()
+    sayfa.locator("#piyasa-kalite summary").click()
+    satir = sayfa.locator("#piyasa-kalite tr", has_text="GİP miktarı")
+    expect(satir).to_contain_text("MWh")
+    expect(satir).to_contain_text("2026-01-02 09:30")
+    expect(satir.locator("td").nth(3)).to_have_text("52")  # iki boş gün ve bugünün dört saati
+    expect(satir.locator("td").nth(4)).to_have_text("0")

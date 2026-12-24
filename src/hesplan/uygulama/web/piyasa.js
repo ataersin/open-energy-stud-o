@@ -77,7 +77,7 @@ async function ikiGun(v) {
 }
 
 function kaliteKarti(v) {
-  const satir = SERI.filter(([k]) => v.kalite[k] && sayilar(v.seriler[k]).length).map(([k, ad]) => { const q = v.kalite[k], bos = v.seriler[k].filter((x) => x == null).length; return h("tr", {}, [ad, k.endsWith("mwh") ? "MWh" : k === "yuk" ? "MW" : "TL/MWh", q.alindi ? `EPİAŞ, ${q.alindi.slice(0, 16).replace("T", " ")}${q.denendi > q.alindi ? `; son deneme ${q.denendi.slice(0, 16).replace("T", " ")}, yeni veri gelmedi` : ""}` : "Dosya veya eski kayıt", sayi(bos), sayi(q.supheli)].map((x) => h("td", {}, x))); });
+  const satir = SERI.map((x) => x[0] === "gip_tl" ? ["gip_mwh", "GİP miktarı"] : x).filter(([k]) => v.kalite[k] && sayilar(v.seriler[k]).length).map(([k, ad]) => { const q = v.kalite[k], bos = v.seriler[k].filter((x) => x == null).length; return h("tr", {}, [ad, k.endsWith("mwh") ? "MWh" : k === "yuk" ? "MW" : "TL/MWh", q.alindi ? `EPİAŞ, ${q.alindi.slice(0, 16).replace("T", " ")}${q.denendi > q.alindi ? `; son deneme ${q.denendi.slice(0, 16).replace("T", " ")}, yeni veri gelmedi` : ""}` : "Dosya veya eski kayıt", sayi(bos), sayi(q.supheli)].map((x) => h("td", {}, x))); });
   return h("details", { class: "kart", id: "piyasa-kalite" }, h("summary", {}, "Verinin kaynağı ve eksikleri"), h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Seri", "Birim", "Kaynak ve alınma zamanı", "Boş saat", "Şüpheli değer"].map((x) => h("th", {}, x)))), h("tbody", {}, satir))),
     not(`${tarihYaz(v.gunler[0])} ile ${tarihYaz(v.gunler.at(-1))} arası, Türkiye saati (UTC+3). Şüpheli: eksi değer veya azami fiyatı aşan PTF. Boş saatler doldurulmaz.`));
 }
@@ -100,6 +100,6 @@ export async function piyasaEkrani() {
       zamanGrafikleri(zaman, [{ ad: gunler2 ? "Günlük ortalama fiyat" : "Saatlik fiyat", birim: "TL/MWh", basamak: 0, boy: 250, seriler: fiyatlar.map(([k, ad, renk]) => ({ ad, renk, veri: veri(k) })) }, ...miktar.map(([k, ad]) => ({ ad: `${ad} eşleşen miktar`, birim: gunler2 ? "MWh, saatlik ortalama" : "MWh", basamak: 0, boy: 120, seriler: [{ ad, renk: RENK.mavi, veri: veri(k) }] }))]).el)
       : (p?.sentetik || !p) && bilgi(p ? "Şu an uydurma fiyat geçmişi kullanılıyor. Gerçek fiyat için EPİAŞ'a bağlanın veya dosya seçin." : "Henüz gerçek fiyat yok. Simülasyon, örnek bir fiyat biçimiyle çalışır."),
     dolu("ptf") && kart(null, cubuk({ baslik: "Günün saatlerine göre ortalama", birim: "TL/MWh", etiketler: Array.from({ length: 24 }, (_, i) => String(i)), seriler: fiyatlar.map(([k, ad, renk]) => ({ ad, renk, veri: Array.from({ length: 24 }, (_, s) => ortalama(S[k].filter((_, i) => i % 24 === s)) ?? 0) })) })),
-    dolu("ptf") && v.kalite && kaliteKarti(v),
+    v.kalite && Object.keys(v.kalite).some(dolu) && kaliteKarti(v),
     oturum.giris && h("p", { class: "not" }, `EPİAŞ hesabı: ${oturum.kullanici}. `, h("button", { class: "sade", onclick: u.dene(async () => { oturum = await u.istek("epias_cikis"); u.ciz(); }) }, "Çıkış yap"))];
 }

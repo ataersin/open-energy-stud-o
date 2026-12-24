@@ -48,6 +48,7 @@ def test_butun_kalemler_elle():
     assert r["toplam_tl"] == pytest.approx(80_000 + 10_500 - 15_200 + 15_000 - 5300 - 268.75)
     assert len(r["uyarilar"]) == 2  # çeyrek SMF ve yön; arıza sayısı
     tam = g | {"smf": [2500.0] * 4 + [0.0] * 92, "yon": [-1.0] + [0.0] * 23, "ariza_sayisi": 0}
+    tam["smf_saatlik"] = g["smf"]
     assert uzlastir(tam)["uyarilar"] == []
     assert uzlastir(tam)["toplam_tl"] == pytest.approx(r["toplam_tl"])
 
@@ -116,7 +117,8 @@ def test_ceyrek_smf_ve_gercek_yon():
     g["smf"] = [1500.0, 2000.0, 2000.0, 2500.0] + [0.0] * 92
     g["yon"] = [-1.0] + [0.0] * 23
     r = uzlastir(g)
-    assert kalem(r)["dengesizlik"][1] == pytest.approx(-26_500) and r["uyarilar"] == []
+    assert kalem(r)["dengesizlik"][1] == pytest.approx(-26_500)
+    assert len(r["uyarilar"]) == 1 and "KGÜP" in r["uyarilar"][0]
     # Aynı saatte 10 MWh fazla: en düşük çeyrek, l = 0,03
     r = uzlastir(g | {"gercek_mw": [20.0] + [0.0] * 23})
     assert kalem(r)["dengesizlik"][1] == pytest.approx(10 * 1500 * 0.97)
@@ -124,6 +126,34 @@ def test_ceyrek_smf_ve_gercek_yon():
     r = uzlastir(g | {"smf": [2000.0] + [0.0] * 23, "yon": None})
     assert kalem(r)["dengesizlik"][1] == pytest.approx(-20_600)
     assert any("çeyrek saatlik" in x and "yön" in x for x in r["uyarilar"])
+
+
+def test_plandan_sapmada_saatlik_smf():
+    # 8 MWh ücretli, n = 0,05. Çeyreklerin ortalaması 2000: 800 TL; resmî saatlik SMF 2300: 920 TL
+    g = saat0(gercek_mw=30, gop_mwh=40, ptf=2000, kgup_mwh=40) | {"ariza_sayisi": 0}
+    g["smf"] = [1500.0, 2000.0, 2000.0, 2500.0] + [0.0] * 92
+    g["yon"] = [-1.0] + [0.0] * 23
+    r = uzlastir(g)
+    assert r["kupst_tl"] == pytest.approx(800) and any("ortalaması" in x for x in r["uyarilar"])
+    s = uzlastir(g | {"smf_saatlik": [2300.0] + [0.0] * 23})
+    assert s["kupst_tl"] == pytest.approx(920) and s["uyarilar"] == []
+    assert kalem(s)["dengesizlik"] == kalem(r)["dengesizlik"]
+
+
+def test_plan_yazilmadiysa_sapma_sifir_gibi_gosterilmez():
+    g = saat0(gercek_mw=30, gop_mwh=40, ptf=2000, smf=2500)
+    assert any("toplam bu kalemi içermiyor" in x for x in uzlastir(g)["uyarilar"])
+    # Yazılmış sıfır plan geçerlidir: 30 MWh x 2500 x 0,05
+    r = uzlastir(g | {"kgup_mwh": [0.0] * 24, "ariza_sayisi": 0})
+    assert r["kupst_tl"] == pytest.approx(3750)
+    assert not any("KGÜP" in x for x in r["uyarilar"])
+
+
+def test_azami_fiyati_asan_girdi_soylenir():
+    g = saat0(gercek_mw=0, gop_mwh=10, ptf=2000, smf=5000)
+    r = uzlastir(g)
+    assert kalem(r)["dengesizlik"][1] == pytest.approx(-10 * 5000 * 1.06)  # %5 ek yalnız eşitlikte
+    assert any("1 saatte fiyat" in x and "4500" in x for x in r["uyarilar"])
 
 
 def test_kalemlerin_toplami_plandan_gerceklesene_koprudur():
@@ -173,6 +203,8 @@ def test_bilinmeyen_donem_acikca_soylenir():
         {"gop_mwh": [1.0] * 23},
         {"tarih": "10.12.2026"},
         {"yon": [2.0] * 24},
+        {"azami_fiyat": 0},
+        {"azami_fiyat": -5},
         {"smf": [1.0] * 48},
         {"kgup_mwh": [1.0] * 24, "ariza_sayisi": 1.5},
         {"tarih": None},

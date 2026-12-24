@@ -82,7 +82,7 @@ KURALLAR = (
         "2026-12-31",
         {"tl_mwh": 100.0},
         "100 TL/MWh",
-        "EPDK 24.09.2026 tarihli 14911 sayılı karar, RG 19.10.2026 / 33405; ikincil kaynak",
+        "EPDK 24.09.2026 tarihli 14911 sayılı karar, RG 19.10.2026 / 33405",
         _GUNLUGU + "epdkdan-dengesizlik-hesabina-100-tlmwh-duzenlemesi-70251h.htm",
     ),
     Kural(
@@ -105,8 +105,8 @@ KURALLAR = (
         "2026-04-03",
         {"tl_mwh": 3400.0, "ek": 0.05},
         "3.400 TL/MWh; fiyat bu sınırdayken eksik üretim ayrıca %5 pahalıdır",
-        "Fiyat sınırı ikincil kaynaktan; %5 ek DUY madde 110",
-        _DUY,
+        "EPDK 13423 sayılı karar, RG 05.04.2025; %5 ek DUY madde 110",
+        "https://www.resmigazete.gov.tr/eskiler/2025/04/20250405-2.pdf",
     ),
     Kural(
         "azami",
@@ -116,8 +116,8 @@ KURALLAR = (
         "2026-12-31",
         {"tl_mwh": float(AZAMI_FIYAT_TL_MWH), "ek": 0.05},
         "4.500 TL/MWh; fiyat bu sınırdayken eksik üretim ayrıca %5 pahalıdır",
-        "EPDK 14459 sayılı karar; %5 ek DUY madde 110",
-        _DUY,
+        "EPDK 14459 sayılı karar, RG 03.04.2026; %5 ek DUY madde 110",
+        "https://www.resmigazete.gov.tr/eskiler/2026/04/20260403.pdf#page=110",
     ),
     Kural(
         "kupst",
@@ -277,7 +277,7 @@ def _yon(g: dict, ptf: np.ndarray, smf: np.ndarray, tavan: float) -> np.ndarray:
 def uzlastir(g: dict) -> dict:
     """Saatlik kalemler. Saatlik güç (MW) o saatin enerjisine (MWh) eşittir.
 
-    gercek_mw, gop_mwh, ptf zorunlu. İsteğe bağlı: smf (24 saat veya 96 çeyrek), yon (-1 açık,
+    gercek_mw, gop_mwh, ptf zorunlu. İsteğe bağlı: smf (24 saat veya 96 çeyrek), smf_saatlik (yalnız KÜPST), yon (-1 açık,
     0 denge, 1 fazla), azami_fiyat, ariza_sayisi (ay içinde bildirilen); gip_mwh ve gip_fiyat, ikili_mwh ve ikili_fiyat
     (artı satış, eksi alış); yal_mwh, yat_mwh (yerine getirilen talimat) ve fiyatları; kgup_mwh."""
     tarih = _gun(g.get("tarih"))
@@ -328,6 +328,13 @@ def uzlastir(g: dict) -> dict:
     if g.get("azami_fiyat") is not None:
         tavan = g["azami_fiyat"]
         _sayi("Azami fiyat", tavan)
+        if tavan <= 0:
+            raise SenaryoHatasi("Azami fiyat sıfırdan büyük olmalı")
+    if (asan := int(((ptf > tavan) | (smf_n > tavan)).sum())) > 0:
+        uyarilar.append(
+            f"{asan} saatte fiyat, kayıtlı azami fiyatı ({tavan:.0f} TL/MWh) aşıyor. Birimi ve kaynağı "
+            "denetleyin; bu saatlerin sonucu güvenilir değildir."
+        )
     yon = _yon(g, ptf, smf, tavan)
     if smf_var and fark.any():
         eksik = [
@@ -346,7 +353,7 @@ def uzlastir(g: dict) -> dict:
     durum = {-1: "acik", 0: "denge", 1: "fazla"}
     ek, kesinti = (np.array([kat[durum[int(y)]][i] for y in yon]) for i in (1, 0))
     yuksek, dusuk = np.maximum(ptf, smf_n), np.minimum(ptf, smf_p)
-    alis = np.maximum(yuksek, v) * (1 + ek) * np.where(yuksek >= tavan, 1 + azami["ek"], 1)
+    alis = np.maximum(yuksek, v) * (1 + ek) * np.where(yuksek == tavan, 1 + azami["ek"], 1)
     satis = np.where(dusuk < v, -b * (1 + kesinti), dusuk * (1 - kesinti))
     df = np.where(fark < 0, alis, satis)
 
@@ -365,9 +372,18 @@ def uzlastir(g: dict) -> dict:
                 raise SenaryoHatasi("Arıza sayısı sıfır veya pozitif tam sayı olmalı")
         n = k["arizali_katsayi" if (ariza or 0) >= k["ariza_esigi"] else "katsayi"]
         asim = np.maximum(0, np.abs(gercek - budup) - k["tolerans"] * budup)
-        kupst = asim * np.maximum(np.maximum(ptf, smf), k["taban"]) * n
-    elif yal.any() or yat.any():
-        uyarilar.append("KGÜP yazılmadığı için plandan sapma bedeli hesaplanmadı.")
+        smf_k = smf
+        if g.get("smf_saatlik"):
+            smf_k = _saatlik("Saatlik SMF", g["smf_saatlik"], eksi=True)
+        elif ceyrek and asim.any():
+            uyarilar.append(
+                "Plandan sapma bedelinde saatlik SMF yerine dört çeyreğin ortalaması kullanıldı; yaklaşıktır."
+            )
+        kupst = asim * np.maximum(np.maximum(ptf, smf_k), k["taban"]) * n
+    else:
+        uyarilar.append(
+            "KGÜP yazılmadığı için plandan sapma bedeli hesaplanmadı; toplam bu kalemi içermiyor."
+        )
 
     kalemler = [
         ("gop", "Gün öncesi piyasası satışı", gop, gop * ptf),
