@@ -67,7 +67,10 @@ class Gecmis:
 # ---- Okuma ----
 _TARIH = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _SAAT = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?(?:[+-]\d{2}:?\d{2})?")
-_SAYI = re.compile(r"[-−]?\d[\d.,]*(?:[eE][-+]?\d+)?")
+# Sayı hücresi bütün olarak alınır; bir parçası atlanmasın diye doğrulama sayi.oku'dadır
+_HUCRE = re.compile(r"""[^\s;|"']*\d[^\s;|"']*""")
+_PARA = re.compile(r"^(?:₺|TL)|(?:₺|TL(?:/MWh)?)$", re.IGNORECASE)
+_BINLIK_BOSLUK = re.compile(r"(?<=\d)[\u00a0\u202f](?=\d{3})")
 
 
 def metinden(metin: str, baslangic: str | None = None) -> dict:
@@ -83,10 +86,11 @@ def metinden(metin: str, baslangic: str | None = None) -> dict:
     tarihsiz = []
     for no, satir in enumerate(satirlar, 1):
         tarih = _TARIH.search(satir)
-        kalan = _TARIH.sub(" ", satir, count=1) if tarih else satir
+        # Tarihe ve saate bitişik virgül sütun ayırıcıdır; ayrı duran ",5" ise sayıdır
+        kalan = re.sub(_TARIH.pattern + ",?", " ", satir, count=1) if tarih else satir
         saat = _SAAT.search(kalan) if tarih else None
-        kalan = _SAAT.sub(" ", kalan) if tarih else kalan
-        sayilar = _SAYI.findall(kalan)
+        kalan = re.sub(_SAAT.pattern + ",?", " ", kalan) if tarih else kalan
+        sayilar = [_PARA.sub("", x) for x in _HUCRE.findall(_BINLIK_BOSLUK.sub("", kalan))]
         if not sayilar:
             if no == 1:
                 continue  # başlık

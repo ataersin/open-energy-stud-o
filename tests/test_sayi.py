@@ -89,9 +89,39 @@ def test_secilen_ondaliga_uymayan_okunmaz(metin, ondalik, deger):
 
 def test_yapistirilan_ustlu_sayi_bolunmez():
     satirlar = [f"01.03.2026 {s:02d}:00 2000" for s in range(24)]
-    satirlar[5] = "01.03.2026 05:00 1e999"
-    with pytest.raises(SenaryoHatasi, match=r"6\. satır"):
-        fiyat.metinden("\n".join(satirlar))
+    for bozuk in ("1e999", "1e+", "2100.50x", "12.34,5", "--5"):
+        satirlar[5] = f"01.03.2026 05:00 {bozuk}"
+        with pytest.raises(SenaryoHatasi, match=r"6\. satır"):
+            fiyat.metinden("\n".join(satirlar))
+        with pytest.raises(SenaryoHatasi, match=r"6\. satır"):  # yalnız fiyat sütunu
+            fiyat.metinden("\n".join([*["2000"] * 5, bozuk, *["2000"] * 18]), "2026-03-01")
+
+
+@pytest.mark.parametrize(
+    ("hucre", "deger"),
+    [
+        (".5", 0.5),
+        ("-.5", -0.5),
+        (",5", 0.5),
+        ("−3,25", -3.25),
+        ("2.100,50TL", 2100.5),
+        ("₺2100,50", 2100.5),
+        ('"2100,50"', 2100.5),
+        ("2\u00a0100,50", 2100.5),
+        ("2100,50 55,2", 2100.5),
+    ],
+)
+def test_yapistirilan_hucrenin_tamami_okunur(hucre, deger):
+    satirlar = [f"01.03.2026 {s:02d}:00 2000" for s in range(24)]
+    satirlar[5] = f"01.03.2026 05:00 {hucre}"
+    assert fiyat.metinden("\n".join(satirlar))["fiyat_tl_mwh"][5] == deger
+    yalniz = "\n".join([*["2000"] * 5, hucre, *["2000"] * 18])
+    assert fiyat.metinden(yalniz, "2026-03-01")["fiyat_tl_mwh"][5] == deger
+
+
+def test_virgullu_satirda_sutun_ayirici_sayi_sanilmaz():
+    satirlar = [f"2026-03-01T{s:02d}:00:00+03:00,2000.5" for s in range(24)]
+    assert fiyat.metinden("\n".join(satirlar))["fiyat_tl_mwh"] == [2000.5] * 24
 
 
 @pytest.mark.parametrize("metin", BELIRSIZ)

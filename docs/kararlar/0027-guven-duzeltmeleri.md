@@ -6,6 +6,7 @@
   yapıştırmada ve SCADA dosyasında kabul edilmez; iki yazılış da kullanıcıya gösterilir.
 - `1.234,5`, `1,234.5`, `1.234.567`, `1234.5` ve `0.500` belirsiz değildir. Tek virgül ondalıktır: `12,345`.
 - Gaz fiyatı ile MW cinsinden talep, yük, rüzgâr ve güneş sütunlarında nokta binliktir (`14.000` on dört bindir).
+- Yapıştırılan metinde fiyat hücresinin tamamı okunur; `.5` 0,5 olur, `1e+` satır numarasıyla reddedilir.
 - Binlik ayırıcı yalnız doğru yerdeyse kabul edilir. `12.34,5`, `1,2,3` ve sonsuza taşan `1e999` sayı değildir.
   Ekran (`sayioku.js`) ve Python (`sayi.py`) aynı örnek listesiyle sınanır.
 - SCADA dosyasında ondalık ayırıcı, sütundaki öbür değerlerden bulunur; `12.345` ve `12,345` kanıt sayılmaz. Virgülle
@@ -21,17 +22,19 @@
 - Uydurma (deneme) ölçüm ancak ayrıca onaylanırsa yazılır.
 - Dosyada zaman sütunu seçilirse ölçüm zamanı oradan okunur: gün önce gelir, tarih ve saat birlikte olmalıdır. Yazıda
   saat dilimi varsa o, yoksa ekranda seçilen (Türkiye veya UTC) geçerlidir. Okunamayan zaman tahmin edilmez, ölçüm alınmaz.
-- Zaman sütunu seçilmezse dosyanın yazıldığı an kullanılır ve ekran bunun ölçüm zamanı olmadığını yazar. Modbus'ta okuma
-  anı kullanılır.
+- Zaman sütunu seçilmezse dosyanın yazıldığı an kullanılır, Modbus'ta okuma anı kullanılır. İkisi de ölçüm zamanı
+  değildir; böyle bir ölçüm plana ancak her seferinde ayrıca onaylanırsa yazılır.
 - Kalite sütunu seçilirse yalnız iyi sayılan değerler (başlangıçta GOOD, OK, İYİ, 192) okunur.
+- Son okuma başarısızsa (kötü kalite dahil) önceki ölçüm ekranda kalır ama plana yazılamaz.
+- Plana yazılan ölçümün kaynağı, zamanı, zamanın doğrulanıp doğrulanmadığı ve kalitesi gün içi planda görünür.
 - Plana yazılan gün ve saat Türkiye saatidir (UTC+3); bilgisayarın saat dilimi sonucu değiştirmez.
 - Her okumanın sıra numarası vardır. Santral değişip geri dönülse bile önceki isteğin geciken yanıtı kullanılmaz.
 
 ## Ekrandaki güç
 
 - Üç güç ayrı yazılır. **Hesaplanan en büyük güç** motordan (`makine.kurulu_guc_mw`) gelir. **Etiket gücü** kullanıcının
-  yazdığı üretici değeridir ve hesaba girmez; ikisi %5'ten çok ayrılırsa uyarı çıkar. **Şebekeye verilen net güç**
-  hesaplanan güçten iletim kaybı düşülerek bulunur.
+  yazdığı üretici değeridir ve hesaba girmez; ikisi %5'ten çok ayrılırsa uyarı çıkar. **Hesaplanan en büyük
+  net güç** iletim kaybından sonradır ve o da motordan (`makine.net_guc_mw`) gelir.
 - Hesaplanan en büyük güç: anma düşüsünde, boru kaybı ve verim eğrisiyle
   ulaşılabilen en büyük güçtür, iletim kaybından öncedir. Ekranda ayrı güç formülü yoktur.
 - Hat kaybı ve "Suyun gücü nereye gidiyor?" grafiği de bu motorun değerlerini kullanır.

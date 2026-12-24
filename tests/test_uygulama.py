@@ -188,3 +188,15 @@ def test_ayni_anda_gelen_baglantilar_kuyruga_sigar():
             b.close()
         s.server_close()
     assert len(acik) == 40
+
+
+def test_net_guc_motordan_gelir():
+    # Q 10, H 100 m; verim 0,95, su ağırlığı 1,1, iletim 0,9. Motor çarpımı en çok 1 alır:
+    # önce 0,95 x 1,1 = 1,045 yerine 1 -> 9,81 MW; sonra 0,95 x 1,1 x 0,9 = 0,9405 -> 9,226305 MW
+    makine = {"turbin_tipi": "sabit", "su_agirligi_orani": 1.1}
+    s = {"net_dusu_m": 100, "verim": 0.95, "turbin_maks_m3s": 10, "makine": makine}
+    r = model.kurulu_guc(s | {"iletim_kaybi_orani": 0.1})
+    assert (r["mw"], r["net_mw"]) == pytest.approx((9.81, 9.226305))
+    # Olağan durumda net güç, yalnız iletim kaybı kadar azdır: 9,81 x 0,9 = 8,829
+    r = model.kurulu_guc(s | {"verim": 0.9, "makine": None, "iletim_kaybi_orani": 0.1})
+    assert (r["mw"], r["net_mw"]) == pytest.approx((8.829, 7.9461))

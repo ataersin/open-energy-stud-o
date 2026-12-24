@@ -109,7 +109,7 @@ def ondalik_bul(metinler) -> str | None:
 
 _ZAMAN = re.compile(
     r"(?:(?P<y>\d{4})-(?P<a>\d{1,2})-(?P<g>\d{1,2})|(?P<g2>\d{1,2})[./](?P<a2>\d{1,2})[./](?P<y2>\d{4}))"
-    r"[T ]+(?P<sa>\d{1,2}):(?P<dk>\d{2})(?::(?P<sn>\d{2})(?:[.,]\d+)?)?\s*(?P<dilim>Z|[+-]\d{2}:?\d{2})?"
+    r"[T ]+(?P<sa>\d{1,2}):(?P<dk>\d{2})(?::(?P<sn>\d{2})(?:[.,]\d+)?)?\s*(?P<dilim>Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?"
 )
 DILIM = {"tr": TR, "utc": UTC}
 

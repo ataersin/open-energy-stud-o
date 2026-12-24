@@ -180,7 +180,7 @@ function makineKarti(t, bildirGuc) {
     try {
       const b = await istek("makine", { santral: t });
       if (no !== sira) return;
-      bildirGuc(b.kurulu_guc_mw);
+      bildirGuc(b.kurulu_guc_mw, b.net_guc_mw);
       const [a, u] = b.dusu_araligi_m ?? [0, Infinity], uygun = t.net_dusu_m >= a && t.net_dusu_m <= u;
       sonuc.replaceChildren(h("p", { class: "not", style: "margin-top:10px" }, `Ünite yüküne göre toplam verim (%). Bir ünite %${sayi(100 * b.en_az_debi_orani)} yükün altında çalışmaz.`), verimCizimi(b),
         h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, tam debide şebekeye verilen güç ${sayi(b.guc_mw, 1)} MW.`),

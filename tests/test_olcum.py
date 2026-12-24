@@ -105,6 +105,7 @@ ANI = 20_543 * 86_400 + 75_480
         ("2026-03-31T23:58:00.000", "tr"),
         ("2026-03-31 20:58", "utc"),
         ("2026-03-31T20:58:00Z", "tr"),  # yazıdaki dilim seçilenden önce gelir
+        ("2026-03-31T23:58+03:00", "utc"),
         ("2026-03-31T16:58-04:00", "tr"),
     ],
 )
@@ -113,7 +114,9 @@ def test_zaman_sutunu(metin, dilim):
 
 
 @pytest.mark.parametrize(
-    "metin", ["23:58", "31.03.2026", "03/31/2026 10:00", "31.02.2026 10:00", ""]
+    "metin",
+    ["23:58", "31.03.2026", "03/31/2026 10:00", "31.02.2026 10:00", ""]
+    + [f"2026-03-31T20:58{x}" for x in ("+02:60", "-00:99", "+24:00", "+3")],
 )
 def test_eksik_veya_yanlis_zaman_tahmin_edilmez(metin):
     with pytest.raises(SenaryoHatasi, match="zamanı"):

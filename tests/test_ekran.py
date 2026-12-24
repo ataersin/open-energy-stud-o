@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 
+from hesplan.denetim import SenaryoHatasi
 from hesplan.makine import kurulu_guc_mw
 from hesplan.senaryo import Santral
 from hesplan.uygulama import model
@@ -106,7 +107,8 @@ def scada_dosyadan(p):
 
 
 def olcum(akis, yas_s=0):
-    return lambda: {"deger": {"akis": akis}, "hata": {}, "zaman": time.time() - yas_s}
+    dogru = {"zaman_kaynagi": "sutun", "kalite": "GOOD"}
+    return lambda: {"deger": {"akis": akis}, "hata": {}, "zaman": time.time() - yas_s} | dogru
 
 
 PLANA = "Gün içi plana yaz"
@@ -193,6 +195,48 @@ def test_geri_donulunce_geciken_yanit_atilir(sayfa, olcumler):
     assert len(istekler) == 2
 
 
+def kotu_kalite():
+    raise SenaryoHatasi("SCADA son ölçümü iyi saymıyor (kalite: BAD)")
+
+
+def test_son_okuma_basarisizsa_onceki_olcum_yazilmaz(sayfa, olcumler):
+    olcumler[0].extend([olcum(21.5), kotu_kalite, olcum(22.5)])
+    scada_dosyadan(sayfa)
+    oku = sayfa.get_by_role("button", name="Şimdi oku")
+    plana = sayfa.get_by_role("button", name=PLANA)
+    oku.click()
+    expect(plana).to_be_enabled()
+    oku.click()
+    expect(sayfa.locator("main")).to_contain_text("kalite: BAD")
+    expect(sayfa.locator(".olculer")).to_contain_text("21,5")  # son bilinen değer görünür
+    expect(sayfa.locator("main")).to_contain_text("son bilinen değerdir")
+    expect(plana).to_be_disabled()
+    plana.evaluate("e => { e.disabled = false; e.click(); }")  # düğme aşılsa da işlev yazmaz
+    expect(sayfa.locator("footer")).to_contain_text("Son okuma başarısız")
+    expect(yaprak(sayfa, "scada")).to_have_attribute("aria-current", "page")
+    oku.click()
+    expect(plana).to_be_enabled()
+    plana.click()
+    expect(sayfa.get_by_label("Ölçülen akış")).to_have_value("22,5")
+    main = sayfa.locator("main")
+    expect(main).to_contain_text("Ölçüm zamanı doğrulandı. Kalite: GOOD.")
+    sayfa.get_by_label("Ölçülen akış").fill("30")
+    sayfa.keyboard.press("Tab")
+    expect(main).to_contain_text("sonra elle değiştirildi")
+
+
+def test_zamani_dogrulanmamis_olcum_sorulur(sayfa, olcumler):
+    olcumler[0].append(lambda: olcum(21.5)() | {"zaman_kaynagi": "dosya", "kalite": None})
+    scada_dosyadan(sayfa)
+    sayfa.get_by_role("button", name="Şimdi oku").click()
+    sayfa.get_by_role("button", name=PLANA).click()
+    sayfa.get_by_role("button", name="Vazgeç").click()
+    expect(yaprak(sayfa, "scada")).to_have_attribute("aria-current", "page")
+    sayfa.get_by_role("button", name=PLANA).click()
+    sayfa.get_by_role("button", name="Doğrulanmadan yaz").click()
+    expect(sayfa.locator("main")).to_contain_text("Ölçüm zamanı doğrulanmadı. Kalite bilinmiyor.")
+
+
 def test_uc_guc_ayri_yazilir(sayfa):
     ekrana_git(sayfa, "model", "sebeke")
     kayip = sayfa.locator("main").get_by_label("Hesapta kullanılan kayıp")
@@ -201,7 +245,7 @@ def test_uc_guc_ayri_yazilir(sayfa):
     ekrana_git(sayfa, "model", "turbin")
     mw = kurulu_guc_mw(Santral(**proje()["santraller"][0]["santral"]))
     olculer = sayfa.locator(".olculer").first
-    for ad, x in (("Hesaplanan en büyük güç", mw), ("Şebekeye verilen net güç", 0.9 * mw)):
+    for ad, x in (("Hesaplanan en büyük güç", mw), ("Hesaplanan en büyük net güç", 0.9 * mw)):
         satir = olculer.locator("div", has_text=ad)
         expect(satir).to_contain_text(f"{x:.1f}".replace(".", ","))
     etiket = sayfa.get_by_label("Etiket gücü")
@@ -248,7 +292,7 @@ def test_plana_olcumun_saati_yazilir(sayfa, olcumler):
     zaman = datetime(2026, 3, 31, 23, 58, tzinfo=tr)  # ölçüm gece yarısından önce, düğme sonra
     ani = zaman.timestamp()
     sayfa.clock.set_fixed_time(datetime(2026, 4, 1, 0, 5, tzinfo=tr))
-    olcumler[0].append(lambda: {"deger": {"akis": 21.5}, "hata": {}, "zaman": ani})
+    olcumler[0].append(lambda: olcum(21.5)() | {"zaman": ani})
     scada_dosyadan(sayfa)
     sayfa.get_by_role("button", name="Şimdi oku").click()
     sayfa.get_by_role("button", name=PLANA).click()

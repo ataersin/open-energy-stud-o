@@ -1,7 +1,7 @@
 // SCADA'dan ölçüm okuma ekranı. Yalnız okur; cihaza komut göndermez. Kurallar: docs/kararlar/0026-scada.md
 import { h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, golEgrisi, guc, kart, not, olcu, secim, tesis } from "./ekranlar.js";
-import { olcumAni, olcumSorunu, saatYaz, zamanNotu } from "./olcumkural.js";
+import { KAYIT, olcumAni, olcumSorunu, saatYaz, zamanNotu } from "./olcumkural.js";
 import { sayiUyarisi } from "./sayioku.js";
 
 const SINYAL = { kot: ["Göl kotu", "m", RENK.mavi], akis: ["Gelen akış", "m³/s", RENK.mavi], guc: ["Santral gücü", "MW", RENK.turuncu], unite: ["Çalışan ünite", "adet", RENK.koyu] };
@@ -47,11 +47,14 @@ async function oku() {
   son = sonuc; hataYazi = null; kayitlar.push([Date.now() / 1000, son.deger]); kayitlar = kayitlar.slice(-360);
 }
 const durdur = () => { clearInterval(canli); canli = null; };
+// Son okuma başarısızsa önceki ölçüm ekranda kalır ama yazılamaz
+const aktarimSorunu = (olcum) => !olcum ? "Önce ölçümü okuyun." : hataYazi || olcum !== son ? "Son okuma başarısız. Gösterilen ölçüm son bilinen değerdir, plana yazılmaz." : olcumSorunu(olcum.zaman, Date.now() / 1000);
 async function aktar() {
   if (kimligiDenetle()) { await u.ciz(); throw new Error("Ölçüm bu santrale veya bu bağlantıya ait değil. Yeniden okuyun."); }
-  const olcum = son, sorun = () => olcum ? olcumSorunu(olcum.zaman, Date.now() / 1000) : "Önce ölçümü okuyun.";
+  const olcum = son, sorun = () => aktarimSorunu(olcum);
   if (sorun()) throw new Error(sorun());
   if (ayar().kaynak === "deneme" && !await u.soru("Uydurma ölçüm plana yazılsın mı?", "Bu ölçüm santralden gelmiyor, ekranı denemek için üretildi. Yazılırsa gün içi plandaki durumunuzun yerine geçer.", [["Vazgeç", false], ["Uydurma değeri yaz", true]])) return;
+  if (ayar().kaynak !== "deneme" && olcum.zaman_kaynagi !== "sutun" && !await u.soru("Zamanı doğrulanmamış ölçüm yazılsın mı?", `${zamanNotu(olcum)} Ölçümün güncel olduğundan emin değilseniz vazgeçin.`, [["Vazgeç", false], ["Doğrulanmadan yaz", true]])) return;
   if (sorun()) throw new Error(sorun());
   const t = tesis(), s = santral(), a = (t.gunici ??= {}), d = olcum.deger, yazilan = [];
   u.degistir(() => {
@@ -59,6 +62,7 @@ async function aktar() {
     if (d.kot !== undefined && kotUygun(d.kot)) { a.hacim_hm3 = +Math.min(s.rezervuar.maks_hm3, Math.max(s.rezervuar.min_hm3, hacim(d.kot))).toPrecision(6); yazilan.push("göl"); }
     if (d.akis !== undefined) { a.akis_simdi_m3s = +Math.max(0, d.akis).toPrecision(5); yazilan.push("akış"); }
     if (d.unite !== undefined) { const n = Math.min(s.santral.makine?.unite_sayisi ?? 1, Math.max(0, Math.round(d.unite))); if (n !== a.unite) a.sure_saat = 0; a.unite = n; yazilan.push("ünite"); }
+    t.olcum_kaydi = { kaynak: ayar().kaynak, zaman: olcum.zaman, zaman_kaynagi: olcum.zaman_kaynagi ?? null, kalite: olcum.kalite ?? null, yazilan, deger: Object.fromEntries(KAYIT.map((k) => [k, a[k] ?? null])) };
   });
   u.bildir(`Saat ${saatYaz(olcum.zaman)} ölçümü gün içi plana yazıldı: ${yazilan.join(", ")}.`); u.git("gunici");
 }
@@ -70,7 +74,7 @@ export function scadaEkrani() {
   const sayisal = (o, k, ek) => u.sayiAlani({ ...ek, deger: o[k] ?? ek.varsayilan ?? null, yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; ciz(); } });
   const goster = () => {
     kimligiDenetle();
-    const d = son?.deger ?? {}, sorun = son && olcumSorunu(son.zaman, Date.now() / 1000);
+    const d = son?.deger ?? {}, sorun = son && aktarimSorunu(son);
     yer.replaceChildren(...[hataYazi && h("p", { class: "bilgi hata" }, hataYazi),
       son && h("div", { class: "olculer" }, Object.entries(SINYAL).filter(([k]) => d[k] !== undefined).map(([k, [ad, birim]]) => olcu(ad, sayi(d[k], k === "unite" ? 0 : k === "kot" ? 2 : 1), birim)), d.kot !== undefined && kotUygun(d.kot) && olcu("Göl hacmi", sayi(hacim(d.kot), 2), "hm³")),
       son && not(`Ölçüm zamanı ${saatYaz(son.zaman)} (Türkiye saati). ${zamanNotu(son)}${Object.entries(son.hata).map(([k, e]) => ` ${SINYAL[k][0]} okunamadı: ${e}.`).join("")}`),
