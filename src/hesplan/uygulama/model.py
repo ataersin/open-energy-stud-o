@@ -12,11 +12,21 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from itertools import pairwise
 
+import numpy as np
+
 from hesplan import plan_denetimi, tarama
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
+from hesplan.fizik import guc_mw
 from hesplan.formuller import iz
 from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
-from hesplan.makine import TIPLER, dusu_ve_verim, kurulu_guc_mw, net_guc_mw, santral_gucu_mw
+from hesplan.makine import (
+    TIPLER,
+    dusu_ve_verim,
+    etiket_gucu_mw,
+    kurulu_guc_mw,
+    net_guc_mw,
+    santral_gucu_mw,
+)
 from hesplan.planlayici import CozumYok, planla_ayri_ayri, planla_kaskat
 from hesplan.proje import URETIM_ALANLARI, ProjeGirdisi, plandan_girdi, yil_kati
 from hesplan.senaryo import (
@@ -29,6 +39,7 @@ from hesplan.senaryo import (
     _zaman,
     seri_coz,
 )
+from hesplan.uniteler import anma_gucleri, guc_egrileri, net_dusu
 from hesplan.uygulama import senaryolar
 from hesplan.uygulama.senaryolar import MODEL_ALANLARI
 
@@ -285,6 +296,20 @@ def _unite_serileri(senaryo: Senaryo, sonuc) -> dict:
     brut = [rez.dusu((a + b) / 2) for a, b in pairwise(hacim)]
     if sonuc.unite is None:
         return {"dusu": _kisalt(brut)} if rez.dusu_egrisi else {}
+    if sonuc.unite_debisi_m3s:
+        dusu = [net_dusu(s, q, h) for q, h in zip(sonuc.turbin_m3s, brut, strict=True)]
+        return {
+            "unite": list(sonuc.unite),
+            "dusu": _kisalt(dusu),
+            "verim": _kisalt(  # debiyle ağırlıklı ortalama
+                p / guc_mw(q, h, 1.0) if q > 0 and h > 0 else 0.0
+                for p, q, h in zip(sonuc.guc_mw, sonuc.turbin_m3s, dusu, strict=True)
+            ),
+            "unite_adlari": [u.kimlik for u in s.makine.uniteler],
+            "unite_debi": [_kisalt(x) for x in sonuc.unite_debisi_m3s],
+            "unite_guc": [_kisalt(x) for x in sonuc.unite_gucu_mw],
+            "unite_etiket_mw": _kisalt(anma_gucleri(s)),
+        }
     degerler = [
         dusu_ve_verim(s, q, u, h) if u else (s.net_dusu_m if h is None else h, 0.0)
         for h, q, u in zip(brut, sonuc.turbin_m3s, sonuc.unite, strict=True)
@@ -300,6 +325,8 @@ def makine_bilgisi(veri: dict) -> dict:
     """Makine bölümündeki çizim ve özet için, girilen değerlerin sonucu."""
     santral = Santral(**veri)
     makine = santral.makine
+    if makine.uniteler:
+        return _farkli_makine_bilgisi(santral)
     dusu_araligi = TIPLER[makine.turbin_tipi][2]
     en_az = makine.en_az_debi_orani
     oranlar = [en_az + (1 - en_az) * i / 40 for i in range(41)]
@@ -312,6 +339,37 @@ def makine_bilgisi(veri: dict) -> dict:
         "kurulu_guc_mw": kurulu_guc_mw(santral),
         "net_guc_mw": net_guc_mw(santral),
         "dusu_araligi_m": dusu_araligi,
+    }
+
+
+def _farkli_makine_bilgisi(santral: Santral) -> dict:
+    """Çalışabilir ünitelerle, santralin toplam yüküne göre ulaşılan en yüksek verim ve güçler."""
+    makine, tam = santral.makine, santral.turbin_maks_m3s
+    egriler = guc_egrileri(santral)
+    if not egriler:
+        raise SenaryoHatasi("Hiçbir ünite çalışamıyor: durumlarını ve düşü sınırlarını denetleyin")
+    alt, ust = min(q[0] for _, q, _ in egriler), max(q[-1] for _, q, _ in egriler)
+    yuk, verim = [], []
+    for k in range(61):
+        x = alt + (ust - alt) * k / 60
+        p = max((float(np.interp(x, q, p, -1, -1)) for _, q, p in egriler), default=-1)
+        if p > 0:  # yasak bölgelerin arasında boşluk kalabilir
+            yuk.append(x / tam)
+            verim.append(p / guc_mw(x, net_dusu(santral, x, None), 1.0))
+    return {
+        "yuk": yuk,
+        "verim": verim,
+        "en_az_debi_orani": alt / tam,
+        "boru_kaybi_m": makine.boru_kaybi(tam),
+        "guc_mw": max(float(p[-1]) for _, _, p in egriler),
+        "kurulu_guc_mw": kurulu_guc_mw(santral),
+        "net_guc_mw": net_guc_mw(santral),
+        "etiket_mw": etiket_gucu_mw(santral),
+        "uniteler": [
+            {"kimlik": u.kimlik, "etiket_mw": g, "debi_min_m3s": u.debi_min_m3s}
+            for u, g in zip(makine.uniteler, anma_gucleri(santral), strict=True)
+        ],
+        "dusu_araligi_m": None,
     }
 
 

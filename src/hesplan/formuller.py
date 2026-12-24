@@ -13,6 +13,7 @@ from hesplan.fizik import SU_YOGUNLUGU, YERCEKIMI, guc_mw
 from hesplan.kaskat import Kaskat
 from hesplan.makine import dusu_ve_verim, guc_siniri_mw, santral_gucu_mw
 from hesplan.su_yolu import LAMINER, TURBULANSLI, kayiplar, surtunme_katsayisi
+from hesplan.uniteler import net_dusu, unite_satirlari
 
 # Değerin nereden geldiği; "fiyat" ve "su" serilerinin kaynağını (ölçüm, tahmin...) ekran yazar
 SABIT, GIRDI, HESAP, FIYAT, SU = "sabit", "girdi", "hesap", "fiyat", "su"
@@ -202,6 +203,26 @@ KAYITLAR = (
         ),
     ),
     Formul(
+        "HES-UNITE-01",
+        "Farklı ünitelerin toplam gücü",
+        "P = Σ min(P_h, P_s),  her ünitede P_h = ρ · g · Q_j · H · η_j / 10⁶",
+        ("P", "Güç", "MW"),
+        (
+            ("Q", "Ünite debilerinin toplamı", "m³/s", HESAP),
+            ("H", "Net düşü (ortak boru)", "m", HESAP),
+            ("n", "Çalışan ünite", "adet", HESAP),
+        ),
+        ("uniteler.unite_satirlari", "uniteler.paylastir"),
+        "Hidrolik güç tanımı; aynı toplam debide en çok gücü veren paylaşım aranır",
+        "0033-farkli-uniteler.md",
+        "Boru bütün ünitelerde ortaktır. Performans tablosu yoksa verim eğrisi tipik türbini anlatır. "
+        "Kavitasyon ve titreşim hesaplanmaz; bilinen aralıklar yasak bölge olarak yazılır.",
+        (
+            "tests/test_uniteler.py::test_iki_farkli_unitede_debi_paylasimi",
+            "tests/test_uniteler.py::test_uc_unitede_paylasim_sayimla_ayni",
+        ),
+    ),
+    Formul(
         "HES-SU-01",
         "Göl su dengesi",
         "V₂ = V₁ + 0,0036 · Δt · (Q_g + Q_ü − Q − Q_s − Q_c)",
@@ -330,7 +351,8 @@ def iz(
 ) -> dict:
     """i. santralin t. adımında formüllerin girdileri, plandaki sonuç ve yerine koyunca çıkan değer.
 
-    seriler: santral başına turbin, savak, hacim, guc, gelir, ustten ve varsa unite (birimler plandaki gibi).
+    seriler: santral başına turbin, savak, hacim, guc, gelir, ustten ve varsa unite,
+    farklı ünitelerde unite_debi (birimler plandaki gibi).
     Yalnız bu adımda çalışan formüller vardır."""
     senaryo, r = kaskat.santraller[i], seriler[i]
     s, m, dt = senaryo.santral, senaryo.santral.makine, senaryo.adim_saat
@@ -356,7 +378,10 @@ def iz(
         )
 
     brut = senaryo.rezervuar.dusu(orta)
-    if q > 0 and unite > 0:
+    if m and m.uniteler:
+        if q > 0:
+            _farkli_uniteler(ekle, senaryo, r, t, orta, brut)
+    elif q > 0 and unite > 0:
         dusu, verim = dusu_ve_verim(s, q, unite, brut)
         sinirsiz = guc_mw(q, dusu, verim) if dusu > 0 and verim > 0 else 0.0
         sinir = guc_siniri_mw(s, unite)
@@ -439,12 +464,17 @@ def iz(
                 kaynak += ust.can_suyu_m3s[t - adim]
         ekle("HES-KASKAT-01", ustten, kaynak, notu, tau=b.ulasim_saat, q=kaynak)
     onceki = (r["unite"][t - 1] if t else m.bastaki_unite) if m else 0
-    acilan, gider = (max(0, unite - onceki), m.start_gideri_tl) if m else (0, 0.0)
+    acilan, gider, gelir_notu = (
+        (max(0, unite - onceki), m.start_gideri_tl, None) if m else (0, 0.0, None)
+    )
+    if m and m.uniteler:
+        acilan, gider, gelir_notu = _acma_kapama(m, r["unite_debi"], t)
     guc, fiyat = r["guc"][t], senaryo.fiyat_tl_mwh[t]
     ekle(
         "HES-GELIR-01",
         r["gelir"][t],
         guc * dt * fiyat - acilan * gider,
+        gelir_notu,
         olcek=acilan * gider,
         p=guc,
         dt=dt,
@@ -465,6 +495,49 @@ def iz(
         "zaman": senaryo.zamanlar[t].strftime("%d.%m %H:%M"),
         "satirlar": sorted(satirlar, key=lambda x: sira.index(x["kimlik"])),
     }
+
+
+def _farkli_uniteler(ekle, senaryo, r: dict, t: int, orta: float, brut: float | None) -> None:
+    """Ünitelerin kendi debi, verim ve sınırlarıyla güç; ünite başına sayılar notta yazar."""
+    s, m = senaryo.santral, senaryo.santral.makine
+    q, debiler = r["turbin"][t], r["unite_debi"][t]
+    dusu, satirlar = net_dusu(s, q, brut), unite_satirlari(s, debiler, brut)
+    calisan = [
+        f"{u.kimlik}: Q = {deger(x)} m³/s, η = {deger(eta)}, P_h = {deger(ham)} MW, "
+        + ("sınır yok" if sinir is None else f"P_s = {deger(sinir)} MW")
+        + f", güç {deger(ham if sinir is None else min(ham, sinir))} MW"
+        for u, x, (eta, ham, sinir) in zip(m.uniteler, debiler, satirlar, strict=True)
+        if x > 0
+    ]
+    ekle(
+        "HES-UNITE-01",
+        r["guc"][t],
+        math.fsum(ham if sinir is None else min(ham, sinir) for _, ham, sinir in satirlar),
+        "; ".join(calisan) + ".",
+        q=math.fsum(debiler),
+        h=dusu,
+        n=len(calisan),
+    )
+    h0 = s.net_dusu_m if brut is None else brut
+    kayip = m.boru_kaybi(q, s.turbin_maks_m3s)
+    ekle("HES-DUSU-01", dusu, h0 - kayip, h0=h0, h=kayip)
+    if brut is not None:
+        _egri(ekle, senaryo.rezervuar.dusu_egrisi, orta, brut)
+    _kayip(ekle, m, q, s.turbin_maks_m3s)
+
+
+def _acma_kapama(m, unite_debi, t: int) -> tuple[int, float, str | None]:
+    """Farklı ünitelerde bu adımın açma ve durdurma giderlerinin toplamı (1 kez, TL)."""
+    gider, olaylar = 0.0, []
+    for j, u in enumerate(m.uniteler):
+        once = unite_debi[t - 1][j] > 0 if t else u.baslangicta_calisiyor
+        simdi = unite_debi[t][j] > 0
+        if once != simdi:
+            gider += u.start_gideri_tl if simdi else u.durdurma_gideri_tl
+            olaylar.append(f"{u.kimlik} {'açıldı' if simdi else 'durdu'}")
+    if not olaylar:
+        return 0, 0.0, None
+    return 1, gider, f"{', '.join(olaylar)}; giderlerin toplamı tek seferde yazıldı."
 
 
 def _egri(ekle, egri, orta: float, dusu: float) -> None:

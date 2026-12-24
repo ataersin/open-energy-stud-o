@@ -75,6 +75,10 @@ VARSAYIM_MAKINE = (
     "Verim eğrisi, boru kaybı, ünite açma kapama ve en az çalışma süresi hesaba katılır. "
     "Gelir, start gideri düşülmüş gelirdir."
 )
+VARSAYIM_FARKLI = (
+    " Üniteler farklıdır; toplam debi, çalışan ünitelere en çok gücü verecek biçimde bölünür. "
+    "Performans tablosu olmayan ünitede tipik verim eğrisi kullanılır; sahada doğrulanmamıştır."
+)
 DUSU = {
     False: "Boru kaybından önceki düşü sabittir, göl seviyesiyle değişmez.",
     True: "Düşü her adımda göl seviyesine göre hesaplanır.",
@@ -106,14 +110,25 @@ def _satirlar(senaryo: Senaryo, plan: Sonuc):
     )
 
 
+def _csv_sayi(x: float) -> str:
+    return f"{x:.6f}".replace(".", ",")
+
+
 def plan_csv(senaryo: Senaryo, plan: Sonuc, yol: Path) -> None:
     """Türkçe Excel'de doğrudan açılsın diye noktalı virgül ve ondalık virgül kullanır."""
     with yol.open("w", encoding="utf-8-sig", newline="") as dosya:
         yazici = csv.writer(dosya, delimiter=";")
-        yazici.writerow([*SUTUNLAR, "calisan_unite"] if plan.unite else SUTUNLAR)
+        baslik = [*SUTUNLAR, "calisan_unite"] if plan.unite else [*SUTUNLAR]
+        farkli = senaryo.santral.makine.uniteler if plan.unite_debisi_m3s else ()
+        yazici.writerow([*baslik, *(f"{u.kimlik}_{ek}" for u in farkli for ek in ("m3s", "mw"))])
         for i, (zaman, *sayilar) in enumerate(_satirlar(senaryo, plan)):
             unite = [plan.unite[i]] if plan.unite else []
-            yazici.writerow([zaman, *(f"{x:.6f}".replace(".", ",") for x in sayilar), *unite])
+            tek_tek = (
+                [x for cift in zip(plan.unite_debisi_m3s[i], plan.unite_gucu_mw[i]) for x in cift]
+                if farkli
+                else []
+            )
+            yazici.writerow([zaman, *map(_csv_sayi, sayilar), *unite, *map(_csv_sayi, tek_tek)])
 
 
 def sayi(x: float, basamak: int = 0) -> str:
@@ -126,6 +141,8 @@ def sayi(x: float, basamak: int = 0) -> str:
 
 def varsayim(santraller, sonuclar) -> str:
     makine = VARSAYIM_MAKINE if any(r.unite for r in sonuclar) else VARSAYIM_SABIT
+    if any(r.unite_debisi_m3s for r in sonuclar):
+        makine += VARSAYIM_FARKLI
     return f"{makine} {DUSU[any(s.rezervuar.dusu_egrisi for s in santraller)]}"
 
 

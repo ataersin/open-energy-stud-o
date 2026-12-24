@@ -287,17 +287,27 @@ def anma_gucleri(santral) -> tuple[float, ...]:
     return tuple(sonuc)
 
 
-def unite_gucleri_mw(santral, debiler, brut: float | None = None) -> tuple[float, ...]:
-    """Her ünitenin satış noktasındaki gücü (MW). Debisi 0 olan ünite duruyordur."""
+def unite_satirlari(santral, debiler, brut: float | None = None) -> list[tuple]:
+    """Ünite başına (toplam verim, sınırdan önceki güç MW, güç sınırı MW veya None)."""
     net = net_dusu(santral, math.fsum(debiler), brut)
     sinirli = brut is not None and brut > santral.net_dusu_m
-    sonuc = []
+    satirlar = []
     for i, (u, q) in enumerate(zip(santral.makine.uniteler, debiler, strict=True)):
-        guc = guc_mw(q, net, _verim(santral, u, q, net)) if q > 0 and net > 0 else 0.0
+        verim = _verim(santral, u, q, net) if q > 0 and net > 0 else 0.0
+        guc = guc_mw(q, net, verim) if verim > 0 else 0.0
+        sinir = None
         if u.etiket_mw is not None or sinirli:
-            guc = min(guc, anma_gucleri(santral)[i] * (1 - _iletim(santral, u)))
-        sonuc.append(guc)
-    return tuple(sonuc)
+            sinir = anma_gucleri(santral)[i] * (1 - _iletim(santral, u))
+        satirlar.append((verim, guc, sinir))
+    return satirlar
+
+
+def unite_gucleri_mw(santral, debiler, brut: float | None = None) -> tuple[float, ...]:
+    """Her ünitenin satış noktasındaki gücü (MW). Debisi 0 olan ünite duruyordur."""
+    return tuple(
+        guc if sinir is None else min(guc, sinir)
+        for _, guc, sinir in unite_satirlari(santral, debiler, brut)
+    )
 
 
 @lru_cache(maxsize=256)

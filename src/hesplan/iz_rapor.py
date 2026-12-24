@@ -31,6 +31,7 @@ def izler(kaskat: Kaskat, santraller, ustten=None, ekonomi: dict | None = None) 
             "guc": r.guc_mw,
             "gelir": r.gelir_adim_tl,
             "unite": r.unite,
+            "unite_debi": r.unite_debisi_m3s,
             "ustten": ustten[i] if ustten else (0.0,) * n,
         }
         for i, r in enumerate(santraller)
