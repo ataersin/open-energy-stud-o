@@ -30,7 +30,6 @@ class Kural:
     not_: str = ""
 
 
-_GUNLUGU = "https://www.enerjigunlugu.net/"
 _SOZLUK = "https://frekansenerji.com/sozluk/"
 _DUY = "https://www.mevzuat.gov.tr/MevzuatMetin/yonetmelik/7.5.12985.pdf"
 _KUPST = {
@@ -83,7 +82,7 @@ KURALLAR = (
         {"tl_mwh": 100.0},
         "100 TL/MWh",
         "EPDK 24.09.2026 tarihli 14911 sayılı karar, RG 19.10.2026 / 33405",
-        _GUNLUGU + "epdkdan-dengesizlik-hesabina-100-tlmwh-duzenlemesi-70251h.htm",
+        "https://www.resmigazete.gov.tr/eskiler/2026/10/20261019-9.pdf#page=8",
     ),
     Kural(
         "b",

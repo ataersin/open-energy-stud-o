@@ -99,7 +99,7 @@ export async function takipEkrani() {
         r && !r.hata && uzlastirmaKarti(r), r && !r.hata && r.uyarilar.map((x) => bilgi(x)))),
     dolu.length > 0 && kart("Bütün günler", tablo(["Gün", "Plan MWh", "Gerçek MWh", "Plan TL", "Gerçek TL", "Dengesizlik TL"], [...gunler.flatMap((x, i) => hesap[i] && !hesap[i].hata ? [[kisa(x.tarih), sayi(hesap[i].plan_mwh, 1), sayi(hesap[i].gercek_mwh, 1), sayi(hesap[i].plan_tl), sayi(hesap[i].gercek_tl), sayi(hesap[i].dengesizlik_tl)]] : []), ["Toplam", sayi(top("plan_mwh"), 1), sayi(top("gercek_mwh"), 1), sayi(top("plan_tl")), sayi(top("gercek_tl")), sayi(top("dengesizlik_tl"))]]), not(`Gerçekleşen gelir, planın %${sayi(100 * top("gercek_tl") / (top("plan_tl") || 1))}'i. Bu oranı fizibilitede "Gelirin gerçekleşen payı" olarak kullanabilirsiniz.`)),
     kuralTablosu(r && !r.hata ? r.kurallar : u.acilis().kurallar.filter((k) => !["yekdem", "bedel"].includes(k.konu)), "piyasa-kurallari"),
-    not("Eksik üretim V, PTF ve SMF'nin en büyüğünden alınır, fazla üretim PTF ve SMF'nin küçüğünden satılır; sistemin yönüne göre %3 veya %6 eksiğin fiyatına eklenir, fazlanın fiyatından kesilir. Sistemin yönü, SMF'nin PTF'den büyük veya küçük olmasından çıkarılır.")];
+    not("Eksik üretim V, PTF ve SMF'nin en büyüğünden alınır, fazla üretim PTF ve SMF'nin küçüğünden satılır, bu fiyat V'nin altındaysa santral para öder. Fiyat azami sınırdayken eksik üretim ayrıca %5 pahalıdır. Sistemin yönüne göre %3 veya %6 eksiğin fiyatına eklenir, fazlanın fiyatından kesilir. Sistemin yönü yazılmazsa SMF ile PTF'nin farkından tahmin edilir.")];
 }
 
 // ---- Bakım zamanı ----
