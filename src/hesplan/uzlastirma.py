@@ -10,8 +10,10 @@ from datetime import date
 import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
+from hesplan.fiyat import AZAMI_FIYAT_TL_MWH
 
 SAAT = 24
+CEYREK = 4
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,22 @@ class Kural:
 
 _GUNLUGU = "https://www.enerjigunlugu.net/"
 _SOZLUK = "https://frekansenerji.com/sozluk/"
+_DUY = "https://www.mevzuat.gov.tr/MevzuatMetin/yonetmelik/7.5.12985.pdf"
+_KUPST = {
+    "tolerans": 0.05,
+    "katsayi": 0.05,
+    "arizali_katsayi": 0.08,
+    "ariza_esigi": 30,
+    "taban": 750.0,
+}
+_KUPST_METNI = (
+    "Talimatla düzeltilmiş planın %5'ini aşan sapma; PTF, SMF ve 750 TL/MWh'nin en büyüğünün %5'i, "
+    "ayda 30 veya daha çok arıza bildirilmişse %8'i"
+)
+_KUPST_NOTU = (
+    "Yenilenebilir santral içindir. Yenilenebilir sayılmayan santralde arıza eşiği 25'tir; depolamalı "
+    "ve lisanssız santrallerin katsayıları farklıdır, hesapta yoktur."
+)
 KURALLAR = (
     Kural(
         "katsayi",
@@ -68,17 +86,69 @@ KURALLAR = (
         _GUNLUGU + "epdkdan-dengesizlik-hesabina-100-tlmwh-duzenlemesi-70251h.htm",
     ),
     Kural(
+        "b",
+        "Çok ucuz saatte fazla üretimin birim bedeli (B)",
+        "2026-01-01",
+        None,
+        "2026-12-31",
+        {"tl_mwh": 100.0},
+        "PTF ile SMF'nin küçüğü V'nin altındaysa fazla üretim için MWh başına 100 TL x (1 + l) ödenir",
+        "DUY madde 110",
+        _DUY,
+        "Bu değerin hangi gün başladığı doğrulanamadı.",
+    ),
+    Kural(
+        "azami",
+        "Azami fiyat",
+        "2025-04-05",
+        "2026-04-03",
+        "2026-04-03",
+        {"tl_mwh": 3400.0, "ek": 0.05},
+        "3.400 TL/MWh; fiyat bu sınırdayken eksik üretim ayrıca %5 pahalıdır",
+        "Fiyat sınırı ikincil kaynaktan; %5 ek DUY madde 110",
+        _DUY,
+    ),
+    Kural(
+        "azami",
+        "Azami fiyat",
+        "2026-04-04",
+        None,
+        "2026-12-31",
+        {"tl_mwh": float(AZAMI_FIYAT_TL_MWH), "ek": 0.05},
+        "4.500 TL/MWh; fiyat bu sınırdayken eksik üretim ayrıca %5 pahalıdır",
+        "EPDK 14459 sayılı karar; %5 ek DUY madde 110",
+        _DUY,
+    ),
+    Kural(
         "kupst",
         "Üretim planından sapma bedeli (KÜPST)",
         "2025-01-01",
-        "2026-10-31",
         "2025-12-31",
-        {"tolerans": 0.05, "katsayi": 0.03},
-        "Planın %5'ini aşan sapma, PTF ve SMF'nin büyüğünün %3'ü",
+        "2025-12-31",
+        {
+            "tolerans": 0.05,
+            "katsayi": 0.03,
+            "arizali_katsayi": 0.05,
+            "ariza_esigi": 40,
+            "taban": 750.0,
+        },
+        "Talimatla düzeltilmiş planın %5'ini aşan sapma; PTF, SMF ve 750 TL/MWh'nin en büyüğünün %3'ü, "
+        "ayda 40 veya daha çok arıza bildirilmişse %5'i",
         "EPDK 21.11.2024 tarihli 13025 sayılı karar",
         "https://www.lexpera.com.tr/resmi-gazete/metin/enerji-piyasasi-duzenleme-kurulunun-21-11-2024-tarihli-ve-13025-sayili-karari-32755",
-        "Yenilenebilir santralde fatura döneminde 40 veya daha çok arıza bildirilirse katsayı %5 olur; "
-        "2026'nın ilk on ayındaki değerler ayrıca denetlenmedi.",
+        "750 TL/MWh tabanının 2025'te de geçerli olduğu ayrıca denetlenmedi.",
+    ),
+    Kural(
+        "kupst",
+        "Üretim planından sapma bedeli (KÜPST)",
+        "2026-01-01",
+        "2026-10-31",
+        "2026-10-31",
+        _KUPST,
+        _KUPST_METNI,
+        "EPDK 11.12.2025 tarihli 14029 sayılı karar, RG 29.12.2025 / 33122; taban fiyat DUY madde 110",
+        "https://www.resmigazete.gov.tr/eskiler/2025/12/20251229.pdf#page=65",
+        _KUPST_NOTU,
     ),
     Kural(
         "kupst",
@@ -86,12 +156,11 @@ KURALLAR = (
         "2026-11-01",
         None,
         "2026-12-31",
-        {"tolerans": 0.05, "katsayi": 0.03},
-        "Planın %5'ini aşan sapma, PTF ve SMF'nin büyüğünün %3'ü",
-        "EPDK 24.09.2026 tarihli 14907 sayılı karar, RG 19.10.2026 / 33405; ikincil kaynak",
-        _GUNLUGU + "epdk-uretim-sapmalarinda-yeni-hesaplama-belirledi-70247h.htm",
-        "%5 tolerans bu karardandır. %3 katsayı önceki karardan alındı; yeni kararda katsayının "
-        "bildirilen arıza sayısına göre değiştiği yazıyor, sayısı doğrulanamadı.",
+        _KUPST,
+        _KUPST_METNI,
+        "EPDK 24.09.2026 tarihli 14907 sayılı karar, RG 19.10.2026 / 33405; taban fiyat DUY madde 110",
+        "https://www.resmigazete.gov.tr/eskiler/2026/10/20261019-9.pdf",
+        _KUPST_NOTU,
     ),
     Kural(
         "miktar",
@@ -180,10 +249,36 @@ def _saatlik(ad: str, x, eksi: bool = False) -> np.ndarray:
     return y
 
 
+def _smf(g: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray, bool]:
+    """Saatlik ortalama, saatin en yüksek ve en düşük çeyreği (TL/MWh) ve çeyreklerin bilinip bilinmediği."""
+    x = g["smf"]
+    if not isinstance(x, (list, tuple)) or len(x) != SAAT * CEYREK:
+        y = _saatlik("SMF", x, eksi=True)
+        return y, y, y, False
+    for v in x:
+        _sayi("SMF", v)
+    y = np.array(x, float).reshape(SAAT, CEYREK)
+    return y.mean(axis=1), y.max(axis=1), y.min(axis=1), True
+
+
+def _yon(g: dict, ptf: np.ndarray, smf: np.ndarray, tavan: float) -> np.ndarray:
+    """Sistemin yönü: -1 açık, 0 denge, 1 fazla. Yazılmadıysa fiyattan tahmin edilir."""
+    if g.get("yon"):
+        yon = _saatlik("Sistem yönü", g["yon"], eksi=True)
+        if not np.isin(yon, (-1, 0, 1)).all():
+            raise SenaryoHatasi("Sistem yönü -1 (açık), 0 (denge) veya 1 (fazla) olmalı")
+        return yon
+    # Fiyatlar eşitse yön yalnız fiyat sınırlarında anlaşılır
+    return np.where(
+        ptf == smf, np.where(ptf >= tavan, -1, np.where(ptf <= 0, 1, 0)), np.sign(ptf - smf)
+    )
+
+
 def uzlastir(g: dict) -> dict:
     """Saatlik kalemler. Saatlik güç (MW) o saatin enerjisine (MWh) eşittir.
 
-    gercek_mw, gop_mwh, ptf zorunlu. İsteğe bağlı: smf; gip_mwh ve gip_fiyat, ikili_mwh ve ikili_fiyat
+    gercek_mw, gop_mwh, ptf zorunlu. İsteğe bağlı: smf (24 saat veya 96 çeyrek), yon (-1 açık,
+    0 denge, 1 fazla), azami_fiyat, ariza_sayisi (ay içinde bildirilen); gip_mwh ve gip_fiyat, ikili_mwh ve ikili_fiyat
     (artı satış, eksi alış); yal_mwh, yat_mwh (yerine getirilen talimat) ve fiyatları; kgup_mwh."""
     tarih = _gun(g.get("tarih"))
     uyarilar, kullanilan = [], []
@@ -199,7 +294,7 @@ def uzlastir(g: dict) -> dict:
     gop = _saatlik("Gün öncesinde satılan miktar", g["gop_mwh"], eksi=True)
     ptf = _saatlik("PTF", g["ptf"], eksi=True)
     smf_var = bool(g.get("smf"))
-    smf = _saatlik("SMF", g["smf"], eksi=True) if smf_var else ptf
+    smf, smf_n, smf_p, ceyrek = _smf(g) if smf_var else (ptf, ptf, ptf, False)
     if not smf_var:
         uyarilar.append(
             "SMF yazılmadı, PTF'ye eşit sayıldı. Gerçek dengesizlik bedeli bundan yüksek olabilir."
@@ -228,18 +323,49 @@ def uzlastir(g: dict) -> dict:
     al("miktar")
     fark = gercek - (gop + gip + ikili + yal - yat)
     fark[np.abs(fark) < 1e-9] = 0.0  # toplama hatası dengesizlik sayılmasın
-    kat, v = al("katsayi"), al("v")["tl_mwh"]
-    yon = np.where(smf > ptf, "acik", np.where(smf < ptf, "fazla", "denge"))
-    ek, kesinti = (np.array([kat[y][i] for y in yon]) for i in (1, 0))
-    alis = np.maximum(np.maximum(ptf, smf), v) * (1 + ek)
-    satis = np.minimum(ptf, smf) * (1 - kesinti)
+    kat, v, b, azami = al("katsayi"), al("v")["tl_mwh"], al("b")["tl_mwh"], al("azami")
+    tavan = azami["tl_mwh"]
+    if g.get("azami_fiyat") is not None:
+        tavan = g["azami_fiyat"]
+        _sayi("Azami fiyat", tavan)
+    yon = _yon(g, ptf, smf, tavan)
+    if smf_var and fark.any():
+        eksik = [
+            ad
+            for ad, var in (
+                ("SMF'nin çeyrek saatlik değerleri", ceyrek),
+                ("sistemin yönü", g.get("yon")),
+            )
+            if not var
+        ]
+        if eksik:
+            uyarilar.append(
+                f"Dengesizlik fiyatı yaklaşıktır: {' ve '.join(eksik)} yazılmadı. Kural, saatin en yüksek ve "
+                "en düşük çeyreğine ve sistemin gerçek yönüne bakar."
+            )
+    durum = {-1: "acik", 0: "denge", 1: "fazla"}
+    ek, kesinti = (np.array([kat[durum[int(y)]][i] for y in yon]) for i in (1, 0))
+    yuksek, dusuk = np.maximum(ptf, smf_n), np.minimum(ptf, smf_p)
+    alis = np.maximum(yuksek, v) * (1 + ek) * np.where(yuksek >= tavan, 1 + azami["ek"], 1)
+    satis = np.where(dusuk < v, -b * (1 + kesinti), dusuk * (1 - kesinti))
     df = np.where(fark < 0, alis, satis)
 
     kupst = asim = np.zeros(SAAT)
     if g.get("kgup_mwh"):
         kgup, k = _saatlik("KGÜP", g["kgup_mwh"]), al("kupst")
-        asim = np.maximum(0, np.abs(gercek - (kgup + yal - yat)) - k["tolerans"] * kgup)
-        kupst = asim * np.maximum(np.maximum(ptf, smf), 0) * k["katsayi"]
+        budup = np.maximum(0, kgup + yal - yat)  # talimatlarla düzeltilmiş plan
+        ariza = g.get("ariza_sayisi")
+        if ariza is None:
+            uyarilar.append(
+                f"Arıza sayısı yazılmadı; plandan sapma bedelinde ayda {k['ariza_esigi']} arızadan az sayıldı."
+            )
+        else:
+            _sayi("Arıza sayısı", ariza)
+            if ariza < 0 or ariza != int(ariza):
+                raise SenaryoHatasi("Arıza sayısı sıfır veya pozitif tam sayı olmalı")
+        n = k["arizali_katsayi" if (ariza or 0) >= k["ariza_esigi"] else "katsayi"]
+        asim = np.maximum(0, np.abs(gercek - budup) - k["tolerans"] * budup)
+        kupst = asim * np.maximum(np.maximum(ptf, smf), k["taban"]) * n
     elif yal.any() or yat.any():
         uyarilar.append("KGÜP yazılmadığı için plandan sapma bedeli hesaplanmadı.")
 

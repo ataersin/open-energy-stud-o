@@ -1025,10 +1025,11 @@ def test_gun_sonunda_paranin_kalemleri(sayfa):
         ("kgup_mwh", "4"),
     ):
         yaz(kutu, deger)
+    sayfa.locator("#k-ariza").fill("30")
     sayfa.get_by_role("button", name="Karşılaştır").click()
     tablo = sayfa.locator("#uzlastirma")
-    # 120 x 2000; -24 x 2100; eksik 24 MWh x 2500 x 1,06; sapma (1 - 0,2) x 24 x 2500 x 0,03
-    for tutar in ("240.000", "-50.400", "-63.600", "-1.440", "124.560"):
+    # 120 x 2000; -24 x 2100; eksik 24 MWh x 2500 x 1,06; sapma (1 - 0,2) x 24 x 2500 x 0,08 (30 arıza)
+    for tutar in ("240.000", "-50.400", "-63.600", "-3.840", "122.160"):
         expect(tablo).to_contain_text(tutar)
     expect(sayfa.locator("#k-gip_mwh")).to_be_visible()  # yazılan işlemler açık kalır
     sayfa.locator("#piyasa-kurallari summary").click()

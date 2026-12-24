@@ -220,12 +220,20 @@ def cek(ad: str, gun: int, bugun: date | None = None) -> dict:
             on = _varsa(ON_PTF[0], {"startDate": _zaman(yarin)}, ON_PTF[1], yarin)
     with _kilit:
         veri = _oku()  # başka istek araya girdiyse onun yazdığı kaybolmasın
-        kayit = veri.setdefault(ad, {}) | yeni
+        eski = veri.setdefault(ad, {})
+        # Boş gelen saat, daha önce alınmış değeri silmez
+        kayit = eski | {
+            g: [e if y is None else y for y, e in zip(v, eski.get(g, [None] * len(v)), strict=True)]
+            for g, v in yeni.items()
+        }
         en_eski = (bugun - timedelta(days=SAKLA_GUN)).isoformat()
         veri[ad] = {g: v for g, v in sorted(kayit.items()) if g >= en_eski}
         if ad == "ptf":
             veri["on_ptf"] = on
-        veri.setdefault("alindi", {})[ad] = datetime.now(TR).isoformat(timespec="minutes")
+        simdi = datetime.now(TR).isoformat(timespec="minutes")
+        veri.setdefault("denendi", {})[ad] = simdi
+        if any(x is not None for v in yeni.values() for x in v):
+            veri.setdefault("alindi", {})[ad] = simdi
         _yaz(veri)
     return {"gun": len(yeni)}
 
@@ -253,10 +261,17 @@ def goster(gun: int, bugun: date | None = None) -> dict:
     seriler["gip_mwh"] = [
         h / f if h is not None and f else None for h, f in zip(hacim, seriler["gip"], strict=True)
     ]
-    alindi = veri.get("alindi", {})
+
+    def zaman(
+        tur: str, ad: str
+    ) -> str | None:  # GİP miktarı iki seriden bulunur: eskisi geçerlidir
+        z = [veri.get(tur, {}).get(k) for k in (("gip", "gip_tl") if ad == "gip_mwh" else (ad,))]
+        return None if None in z else min(z)
+
     kalite = {
         ad: {
-            "alindi": alindi.get("gip_tl" if ad == "gip_mwh" else ad),
+            "alindi": zaman("alindi", ad),
+            "denendi": zaman("denendi", ad),
             "eksik": sum(x is None for x in seri),
             # Azami fiyatın üstü veya eksi değer büyük olasılıkla birim ya da kaynak hatasıdır
             "supheli": sum(

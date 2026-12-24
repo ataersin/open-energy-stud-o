@@ -77,7 +77,7 @@ async function ikiGun(v) {
 }
 
 function kaliteKarti(v) {
-  const satir = SERI.filter(([k]) => v.kalite[k] && sayilar(v.seriler[k]).length).map(([k, ad]) => { const q = v.kalite[k], bos = v.seriler[k].filter((x) => x == null).length; return h("tr", {}, [ad, k.endsWith("mwh") ? "MWh" : k === "yuk" ? "MW" : "TL/MWh", q.alindi ? `EPİAŞ, ${q.alindi.slice(0, 16).replace("T", " ")}` : "Dosya veya eski kayıt", sayi(bos), sayi(q.supheli)].map((x) => h("td", {}, x))); });
+  const satir = SERI.filter(([k]) => v.kalite[k] && sayilar(v.seriler[k]).length).map(([k, ad]) => { const q = v.kalite[k], bos = v.seriler[k].filter((x) => x == null).length; return h("tr", {}, [ad, k.endsWith("mwh") ? "MWh" : k === "yuk" ? "MW" : "TL/MWh", q.alindi ? `EPİAŞ, ${q.alindi.slice(0, 16).replace("T", " ")}${q.denendi > q.alindi ? `; son deneme ${q.denendi.slice(0, 16).replace("T", " ")}, yeni veri gelmedi` : ""}` : "Dosya veya eski kayıt", sayi(bos), sayi(q.supheli)].map((x) => h("td", {}, x))); });
   return h("details", { class: "kart", id: "piyasa-kalite" }, h("summary", {}, "Verinin kaynağı ve eksikleri"), h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Seri", "Birim", "Kaynak ve alınma zamanı", "Boş saat", "Şüpheli değer"].map((x) => h("th", {}, x)))), h("tbody", {}, satir))),
     not(`${tarihYaz(v.gunler[0])} ile ${tarihYaz(v.gunler.at(-1))} arası, Türkiye saati (UTC+3). Şüpheli: eksi değer veya azami fiyatı aşan PTF. Boş saatler doldurulmaz.`));
 }

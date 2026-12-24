@@ -15,20 +15,29 @@ Tarih: 2026-12-24. Kod: `src/hesplan/uzlastirma.py`; ekran: Piyasa, Plan ve ger�
 | k ve l | 1.1.2026 | açıkta k 0,06, l 0,03; fazlada k 0,03, l 0,06; dengede 0,03 | EPDK 14030 |
 | V | 31.10.2026'ya kadar | 150 TL/MWh, başlangıç günü bilinmiyor | [sözlük](https://frekansenerji.com/sozluk/), ikincil |
 | V | 1.11.2026 | 100 TL/MWh | [EPDK 14911](https://www.enerjigunlugu.net/epdkdan-dengesizlik-hesabina-100-tlmwh-duzenlemesi-70251h.htm), ikincil |
-| KÜPST | 1.11.2026 | tolerans %5; fiyat katsayısı 0,03 | [EPDK 14907](https://www.enerjigunlugu.net/epdk-uretim-sapmalarinda-yeni-hesaplama-belirledi-70247h.htm), ikincil; katsayı 13025 sayılı karardan |
+| B | 1.1.2026 | 100 TL/MWh, başlangıç günü bilinmiyor | DUY madde 110 |
+| Azami fiyat | 4.4.2026 (önce 3.400) | 4.500 TL/MWh; fiyat sınırdayken eksik üretime %5 ek | EPDK 14459, DUY madde 110 |
+| KÜPST | 1.1.2026 | tolerans %5; katsayı 0,05, ayda 30 veya daha çok arızada 0,08; taban 750 TL/MWh | EPDK 14029, 1.11.2026'dan beri [14907](https://www.resmigazete.gov.tr/eskiler/2026/10/20261019-9.pdf) |
 
-Resmî Gazete ve mevzuat.gov.tr bu geliştirme ortamından açılamadı. "İkincil" yazanlar resmî metinden denetlenmelidir.
+Resmî Gazete ve mevzuat.gov.tr bu geliştirme ortamından açılamadı. k, l, V, B, KÜPST katsayıları ile taban fiyatı ChatGPT
+resmî metinden okudu (PR #56). Aynı değerler açık kaynaklı `eptr2` 1.4.3 paketinin kural tablosunda da görüldü; kod alınmadı.
+Yenilenebilir sayılmayan santralde arıza eşiği 25'tir; depolamalı ve lisanssız santraller hesapta yoktur.
 
 ## Hesap (saat başına)
 
 - `fark = üretim − (GÖP + GİP + ikili + yük alma − yük atma)`. Satış artı, alış eksidir. Yerine getirilen talimat
   dengesizlik sayılmaz. DUY madde 111'in 5.12.2026'da değişen formülü görsel olarak yayımlandığı için okunamadı; bu işaretler
   enerji dengesinden çıkarılmıştır.
-- Eksik üretim: `fark × max(V, PTF, SMF) × (1 + k)`. Fazla üretim: `fark × min(PTF, SMF) × (1 − l)`.
-- Sistemin yönü resmî olarak net talimat hacminden bulunur. Burada SMF ile PTF'nin farkından çıkarılır; bu yaklaşımdır.
+- Eksik üretim: `fark × max(V, PTF, SMF_N) × (1 + k)`; `max(PTF, SMF_N)` azami fiyata ulaştıysa ayrıca `× 1,05`.
+- Fazla üretim: `fark × min(PTF, SMF_P) × (1 − l)`; `min(PTF, SMF_P) < V` ise santral `fark × B × (1 + l)` öder.
+- `SMF_N` saatin en yüksek, `SMF_P` en düşük çeyreğidir. SMF 96 çeyrek saatlik yazılırsa bunlardan bulunur; 24 değer
+  yazılırsa ikisi de saatlik SMF sayılır ve sonuçta uyarı çıkar.
+- Sistemin yönü resmî olarak net talimat hacminden bulunur ve yazılabilir. Yazılmazsa SMF ile PTF'nin farkından çıkarılır;
+  bu yaklaşım da sonuçta uyarı verir.
 - Talimatın fiyatı yazılmazsa SMF'dir. Kısıt gibi başka nedenle verilen talimatlarda fiyat farklıdır, elle yazılır.
-- KÜPST: `max(0, |üretim − (KGÜP + yük alma − yük atma)| − 0,05 × KGÜP) × max(PTF, SMF) × 0,03`. Toleransın KGÜP'ün yüzdesi
-  olduğu kabulümüzdür; hesap yönteminin resmî metni okunamadı.
+- KÜPST: `P = KGÜP + yük alma − yük atma`; `max(0, |üretim − P| − 0,05 × P) × max(750, PTF, SMF) × n`. Tolerans talimatlarla
+  düzeltilmiş plana uygulanır. `P`, gün içi kapanışından sonraki güncel plan olmalıdır; yan hizmet ve çekiş yoktur. SMF saatlik
+  ortalamadır. Arıza sayısı yazılmazsa 30'dan az sayılır ve uyarı çıkar.
 - Plan geliri + fiyat etkisi + üretim etkisi + öbür işlemler − dengesizlik bedeli − KÜPST = gerçekleşen gelir.
 
 ## Tahmin ile gerçek ayrımı
@@ -39,5 +48,5 @@ Uygulama teklif, talimat veya bildirim göndermez.
 
 ## EPİAŞ verisi
 
-Her serinin alınma zamanı saklanır. Piyasa ekranı birimi, dönemi, saat dilimini, boş saatleri ve şüpheli değerleri (eksi değer
+Her serinin verinin geldiği son zaman ile son deneme zamanı ayrı saklanır; boş cevap eski veriyi ve zamanını değiştirmez. Piyasa ekranı birimi, dönemi, saat dilimini, boş saatleri ve şüpheli değerleri (eksi değer
 veya azami fiyatı aşan PTF) gösterir. Boş saat doldurulmaz.
