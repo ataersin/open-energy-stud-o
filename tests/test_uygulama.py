@@ -1,4 +1,5 @@
 import json
+import socket
 import urllib.error
 import urllib.request
 
@@ -174,3 +175,20 @@ def test_ptf_istekleri(sunucu):
     assert kod == 200 and len(json.loads(metin)["tahmin"]) == 24
     kod, metin = iste(sunucu, "/api/ptf_oku", {"metin": "2500\n2600", "baslangic": "2026-01-01"})
     assert kod == 400 and "24 saatlik" in json.loads(metin)["hata"]
+
+
+def test_acilista_ayni_anda_gelen_istekler_beklenir():
+    """Ekran açılırken tarayıcı dosyaları birlikte ister; sunucu meşgulken hiçbiri reddedilmemeli."""
+    s = Sunucu()  # henüz kabul etmiyor
+    baglar = []
+    try:
+        for _ in range(40):
+            baglar.append(socket.create_connection(("127.0.0.1", s.server_port), 2))
+        s.baslat()
+        for b in baglar:
+            b.sendall(f"GET /yok HTTP/1.0\r\nHost: 127.0.0.1:{s.server_port}\r\n\r\n".encode())
+        assert all(b.recv(12).startswith(b"HTTP/1.0 404") for b in baglar)
+    finally:
+        for b in baglar:
+            b.close()
+        s.server_close()

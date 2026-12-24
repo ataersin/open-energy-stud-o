@@ -249,6 +249,8 @@ def _dizi(x):
 
 class Sunucu(ThreadingHTTPServer):
     daemon_threads = True
+    # Varsayılan 5'tir; ekran açılırken otuzdan çok dosya istenir, taşan bağlantı Windows'ta reddedilir
+    request_queue_size = 128
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), _Istek)
