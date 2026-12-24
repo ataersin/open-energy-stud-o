@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from itertools import pairwise
 
+from hesplan import plan_denetimi
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
 from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
 from hesplan.makine import TIPLER, dusu_ve_verim, kurulu_guc_mw, santral_gucu_mw
@@ -201,6 +202,7 @@ def calistir(proje: dict) -> dict:
         "sabit_dusu_plani_tl": plan.sabit_dusu_plani_tl,  # düşü değişmez sanılarak yapılan planın gerçek geliri
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},
+        "denetim": plan_denetimi.denetle(kaskat, plan),
         "sure_s": time.perf_counter() - basla,
     }
 

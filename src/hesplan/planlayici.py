@@ -109,7 +109,8 @@ def planla_kaskat(kaskat: Kaskat) -> KaskatSonucu:
     beklenen *= ilk.adim_saat
     if abs(sonuc.gelir_tl - beklenen) > 1e-6 * max(1.0, abs(beklenen)):
         raise RuntimeError(f"Gelir tutmuyor: plan {beklenen}, simülatör {sonuc.gelir_tl}")
-    return sonuc
+    # Plan başka bir fiyatla (su değeri) seçildiyse bu fiyatın en iyisi olduğu söylenemez
+    return replace(sonuc, en_iyi=kaskat.plan_fiyati is None)
 
 
 def _planla_uniteli(kaskat: Kaskat) -> KaskatSonucu:

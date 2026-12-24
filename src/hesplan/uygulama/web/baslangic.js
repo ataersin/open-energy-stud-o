@@ -12,7 +12,7 @@ const para = (x) => Math.abs(x) >= 1e6 ? `${sayi(x / 1e6, 1)} mn TL` : `${sayi(x
 const SU = { id: "su", ad: "Gelen su", ekranlar: ["hidroloji", "suozellik"], ozet: () => { const t = tesis(); return [`Ortalama ${debiYaz(ort(t.akis_m3s))} m³/s`, !t.varsayim]; } };
 const FIYAT = { id: "fiyat", ad: "Piyasa fiyatı", ekranlar: ["piyasa", "ptf", "karne"], ozet: () => { const p = u.proje().ptf; if (!p || p.sentetik) return ["Örnek fiyat", false]; const son = new Date(Date.parse(p.ilk_gun.slice(0, 10)) + (p.fiyat_tl_mwh.length / 24 - 1) * 864e5).toISOString(); return [`${p.kaynak === "epias" ? "EPİAŞ" : "PTF"}, ${son.slice(8, 10)}.${son.slice(5, 7)} gününe kadar`, true]; } };
 const SANTRAL = { id: "santral", ad: "Santral", ekranlar: ["genel", "baraj", "govde", "kotlar", "taskin", "suyolu", "denge", "turbin", "turbinici", "dinamik", "sebeke"], ozet: () => { const s = u.proje().santraller[u.secili()]; return [`${sayi(guc(s), guc(s) < 10 ? 1 : 0)} MW, ${sayi(s.santral.net_dusu_m)} m düşü`, !!s.santral.makine]; } };
-const PLAN = { id: "plan", ad: "Simülasyon", ekranlar: ["takvim", "gunici", "sudegeri", "teklif", "gip", "takip", "bakim", "scada"], ozet: () => { const v = u.sonPlan(); return v ? [`${v.gunler.length} gün: ${para(v.sonuc.ozet.gelir_tl)}`, true] : ["Günlük, haftalık, aylık", null]; } };
+const PLAN = { id: "plan", ad: "Üretim planı", ekranlar: ["takvim", "gunici", "sudegeri", "teklif", "gip", "takip", "bakim", "scada"], ozet: () => { const v = u.sonPlan(); return v ? [`${v.gunler.length} gün: ${para(v.sonuc.ozet.gelir_tl)}`, true] : ["Günlük, haftalık, aylık", null]; } };
 export const YOLLAR = {
   islet: { ad: "Santralimi işlet", adimlar: [SANTRAL, SU, FIYAT, PLAN] },
   kur: { ad: "Yeni santral", adimlar: [
@@ -21,9 +21,7 @@ export const YOLLAR = {
     { id: "karar", ad: "Mantıklı mı?", ekranlar: ["fizibilite", "tasarim", "finans", "izin"], ozet: () => { const f = sonFizibilite(u.secili()); return f ? [`NPV ${sayi(f.ekonomi.npv_tl / 1e6)} mn TL`, true] : ["Para kazandırır mı?", null]; } },
     { ...PLAN, ad: "İşletmeyi dene", ekranlar: ["takvim", "gunici", "sudegeri"] }] },
 };
-export const UZMAN = ["ayarlar", "veri", "ekonomi"];
-export const EKRANLAR = { genel: "Özet", harita: "Harita", hidroloji: "Akış", suozellik: "Suyun özellikleri", baraj: "Gövde ve göl", suyolu: "Boru", turbin: "Türbin ve jeneratör", turbinici: "Türbinin içi", dinamik: "Santral dinamiği", sebeke: "Şebeke", taskin: "Taşkın", piyasa: "Piyasa fiyatları", ptf: "Tahmin ayrıntısı", takvim: "Günlük, haftalık, aylık", gunici: "Şu andan sonrası", teklif: "Satış teklifi", kotlar: "Göl kotları", scada: "SCADA", govde: "Gövde hesabı", karne: "Tahmin karnesi", denge: "Denge bacası", sudegeri: "Bugün mü, sonra mı?", gip: "Gün içi piyasası", takip: "Plan ve gerçek", bakim: "Bakım zamanı", fizibilite: "Karar", tasarim: "En kârlı boyut", finans: "Kredi ve YEKDEM", izin: "İzinler", ayarlar: "Hesap ayarları", veri: "Saatlik model", ekonomi: "Ayrıntılı ekonomi" };
-const GRUP = { baraj: "Baraj ve göl", kotlar: "Baraj ve göl", govde: "Baraj ve göl", taskin: "Baraj ve göl", suyolu: "Su yolu", denge: "Su yolu", turbin: "Türbin", turbinici: "Türbin", dinamik: "Türbin", takvim: "Plan", gunici: "Plan", sudegeri: "Plan", teklif: "Satış", gip: "Satış", takip: "Takip ve bakım", bakim: "Takip ve bakım", scada: "Takip ve bakım" };
+export const EKRANLAR = { genel: "Özet", harita: "Harita", hidroloji: "Akış", suozellik: "Suyun özellikleri", baraj: "Gövde ve göl", suyolu: "Boru", turbin: "Türbin ve jeneratör", turbinici: "Türbinin içi", dinamik: "Santral dinamiği", sebeke: "Şebeke", taskin: "Taşkın", piyasa: "Piyasa fiyatları", ptf: "Tahmin ayrıntısı", takvim: "Günlük, haftalık, aylık plan", gunici: "Şu andan sonrası", teklif: "Satış teklifi", kotlar: "Göl kotları", scada: "SCADA", govde: "Gövde hesabı", karne: "Tahmin karnesi", denge: "Denge bacası", sudegeri: "Bugün mü, sonra mı?", gip: "Gün içi piyasası", takip: "Plan ve gerçek", bakim: "Bakım zamanı", fizibilite: "Karar", tasarim: "En kârlı boyut", finans: "Kredi ve YEKDEM", izin: "İzinler", ayarlar: "Hesap ayarları", sonuc: "Simülasyon sonucu", kiyas: "Karşılaştırma", veri: "Saatlik model", ekonomi: "Ayrıntılı ekonomi" };
 export const yol = () => YOLLAR[u.proje().yol] ? u.proje().yol : u.proje().harita ? "kur" : "islet";
 
 function resim(tur) {
@@ -48,17 +46,6 @@ export function baslangicEkrani() {
 }
 
 export const adimBul = (gorunum) => YOLLAR[yol()].adimlar.findIndex((a) => a.ekranlar.includes(gorunum === "sihirbaz" ? "genel" : gorunum));
-// Adımın ekranları, sayfanın üstünde
-export function sekmeler(gorunum) {
-  const a = YOLLAR[yol()].adimlar[adimBul(gorunum)], liste = a?.ekranlar ?? (UZMAN.includes(gorunum) ? UZMAN : []);
-  if (liste.length < 2) return false;
-  // Çok ekranlı adımda ilgili ekranlar tek başlık altında toplanır
-  const gruplar = [];
-  for (const g of liste) { const ad = GRUP[g]; if (ad && gruplar.at(-1)?.ad === ad) gruplar.at(-1).ekranlar.push(g); else gruplar.push({ ad: ad ?? EKRANLAR[g], ekranlar: [g] }); }
-  const acik = gruplar.find((g) => g.ekranlar.includes(gorunum)), dugme = (ad, secili, hedef) => h("button", { role: "tab", "aria-selected": String(secili), onclick: () => u.git(hedef) }, ad);
-  return h("div", { class: "sekmeler" }, h("div", { role: "tablist" }, gruplar.map((g) => dugme(g.ekranlar.length > 1 ? g.ad : EKRANLAR[g.ekranlar[0]], g === acik, g.ekranlar[0]))),
-    acik?.ekranlar.length > 1 && h("div", { role: "tablist", class: "alt-sekme" }, acik.ekranlar.map((g) => dugme(EKRANLAR[g], g === gorunum, g))));
-}
 // Sayfanın altında önceki ve sonraki adım
 export function adimCubugu(gorunum) {
   const a = YOLLAR[yol()].adimlar, i = adimBul(gorunum);

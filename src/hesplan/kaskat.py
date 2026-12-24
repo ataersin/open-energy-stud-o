@@ -68,6 +68,7 @@ class KaskatSonucu:
     yolda_son_hm3: tuple[float, ...]
     hacim_artigi_m3: float  # bütün sistem
     sabit_dusu_plani_tl: float | None = None  # düşü sabit sanılarak yapılan planın gerçek geliri
+    en_iyi: bool = False  # doğrusal modelde en yüksek gelir olduğunu çözücü kanıtladı
     ust_sinir_tl: float | None = None  # ünite kararlı planda hiçbir planın aşamayacağı gelir
 
     @property
