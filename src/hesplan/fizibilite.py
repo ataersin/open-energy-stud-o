@@ -4,6 +4,7 @@ Kurallar, kaynaklar ve kabuller: docs/kararlar/0008-fizibilite.md
 """
 
 import math
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 
@@ -30,6 +31,7 @@ TABAN_ORANI = 0.8
 EGIM_TOPLAMI = 3.5
 EGRI_NOKTASI = 40  # debi-güç eğrisinin aralık sayısı
 EGRI_HATASI = 1e-3  # seyreltilen eğrinin en büyük güce oranla hatası
+TAM_ADAY = 4  # tasarım taramasında kendi çapıyla yeniden çözülen aday sayısı
 # Birim maliyet kabulleri, ABD doları. Kullanıcı değiştirir.
 BIRIM = {
     "beton_usd_m3": 130.0,
@@ -42,6 +44,10 @@ BIRIM = {
     "diger_orani": 0.35,
     "isletme_orani": 0.025,
 }
+
+
+class SavakYetmez(SenaryoHatasi):
+    """Yazılan savak kapasitesiyle yılın suyu geçirilemiyor."""
 
 
 def ay_serisi(aylik) -> np.ndarray:
@@ -181,7 +187,18 @@ def _kuyruk_yukselmesi(o: dict, debi: float) -> float:
     return max(0.0, float(dere_derinligi(debi, *n) - dere_derinligi(o["ort_akis"], *n)))
 
 
-def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0, acik=1.0, egri=None) -> dict:
+def _yil_plani(
+    debi,
+    rez,
+    akis,
+    can,
+    yil_f,
+    dusu=None,
+    kayip=0.0,
+    egri=None,
+    santral=None,
+    bakim=None,
+) -> dict:
     """Kendini tekrarlayan yılın geliri en yüksek su planı: her üç saatin türbin suyu.
 
     egri: debi-güç eğrisi (`_Guc`); yoksa güç debiyle orantılıdır. Eğri içbükey olduğu için doğru parçaları
@@ -191,7 +208,12 @@ def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0, acik=1.0, egri
     çarpım son planın çevresinde doğrusallaştırılır, çözülür ve iki planın en iyi karışımı alınır.
     Su kısıtları doğrusal olduğu için karışım da uygulanabilir bir plandır; gelir hiç azalmaz.
 
-    acik: her adımda türbin debisinin kullanılabilen payı (bakım); yalnız sabit düşüde."""
+    santral: `can_suyu_yolu` ve `savak_maks_m3s` alanları, saatlik motordaki anlamıyla; yoksa can suyu
+    türbinden geçmez, savak sınırsızdır.
+    bakim: (adım maskesi, o adımlarda geçerli `_Guc` veya santral duruyorsa None); yalnız sabit düşüde."""
+    kural = santral or {}
+    baypas = kural.get("can_suyu_yolu", "baypas") == "baypas"
+    savak_maks = kural.get("savak_maks_m3s")
     adim = 24 // ADIM_SAAT
     n, hm3 = 365 * adim, ADIM_SAAT * 0.0036
     f = yil_f.reshape(n, ADIM_SAAT).mean(axis=1)
@@ -205,27 +227,49 @@ def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0, acik=1.0, egri
             debi * net, net, ref, np.array([0, debi]), np.array([0, debi * net]), np.full(2, net)
         )
     dq = np.diff(egri.debi)
-    egim_mw = np.diff(egri.guc) / dq
-    egim, mw = egim_mw / egim_mw[0], egri.guc / egim_mw[0]  # ilk parçada 1 m3/s = 1 birim güç
-    parca = len(dq)
+    birim_mw = egri.guc[1] / egri.debi[1]  # ilk parçada 1 m3/s = 1 birim güç
+    mw = egri.guc / birim_mw
+    egim, genislik = np.outer(np.diff(mw) / dq, np.ones(n)), np.outer(dq, np.ones(n))
+    if bakim is not None:
+        kapali, az = bakim
+        dq2 = np.diff(az.debi) if az else np.zeros(1)
+        fazla = max(0, len(dq2) - len(dq))
+        egim, genislik = (np.pad(x, ((0, fazla), (0, 0))) for x in (egim, genislik))
+        egim[:, kapali] = genislik[:, kapali] = 0
+        if az:
+            egim[: len(dq2), kapali] = (np.diff(az.guc) / birim_mw / dq2)[:, None]
+            genislik[: len(dq2), kapali] = dq2[:, None]
+    taban = np.vstack([np.zeros(n), np.cumsum(genislik, axis=0)[:-1]])
+    parca = len(egim)
     esitlik = sparse.hstack([hm3 * birim] * (parca + 1) + [birim - onceki], format="csc")
-    gelen = hm3 * np.repeat(akis - can, adim)
+    gelen = hm3 * np.repeat(akis - can if baypas else akis, adim)
+    en_az_birak = {}
+    if not baypas:  # can suyu türbinden veya savaktan bırakılır
+        birak = sparse.hstack([-birim] * (parca + 1) + [0 * birim], format="csc")
+        en_az_birak = {"A_ub": birak, "b_ub": -np.repeat(can, adim)}
     alt = np.r_[np.zeros((parca + 1) * n), np.full(n, rez["min_hm3"])]
     ust_hacim = np.full(n, rez["maks_hm3"])
 
     def coz(fiyat, hacim_degeri, tavan):
         """Her adımın toplam türbin debisi, savağı ve hacmi; bir de suyun değeri."""
-        ust = np.clip(tavan - egri.debi[:-1, None], 0, dq[:, None]).ravel()
+        ust = np.clip(tavan - taban, 0, genislik).ravel()
+        ust_savak = np.full(n, np.inf if savak_maks is None else savak_maks)
         for yontem in ("highs-ds", "highs-ipm"):  # çok büyük gölde ilki sayısal zorluğa takılabilir
             r = linprog(
-                -np.r_[np.outer(egim, fiyat).ravel(), np.zeros(n), hacim_degeri],
+                -np.r_[(egim * fiyat).ravel(), np.zeros(n), hacim_degeri],
                 A_eq=esitlik,
                 b_eq=gelen,
-                bounds=np.c_[alt, np.r_[ust, np.full(n, np.inf), ust_hacim]],
+                bounds=np.c_[alt, np.r_[ust, ust_savak, ust_hacim]],
+                **en_az_birak,
                 method=yontem,
             )
             if r.status == 0:
                 break
+            if r.status == 2 and savak_maks is not None:
+                raise SavakYetmez(
+                    f"Savak kapasitesi ({savak_maks:g} m³/s) gelen fazla suyu geçirmeye yetmiyor. "
+                    "Savağı, türbin debisini veya göl hacmini büyütün"
+                )
         else:
             raise SenaryoHatasi("Yıllık plan çözülemedi. Hacim ve akış değerlerini denetleyin")
         x = r.x.reshape(parca + 2, n)
@@ -234,7 +278,7 @@ def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0, acik=1.0, egri
     def orta(x):  # adım ortasındaki hacim
         return (x[2 * n :] + np.roll(x[2 * n :], 1)) / 2
 
-    tam = np.full(n, float(debi)) * acik
+    tam = np.full(n, float(debi))
     x, deger = coz(ADIM_SAAT * f, np.zeros(n), tam)
     brut, sabit_oran = None, 1.0
     if dusu is not None and rez["maks_hm3"] > rez["min_hm3"]:
@@ -261,12 +305,15 @@ def _yil_plani(debi, rez, akis, can, yil_f, dusu=None, kayip=0.0, acik=1.0, egri
             kisik = guc * oran >= mw[-1] * (1 - 1e-9)  # güç tavanında düşü artışı güç vermez
             pay = np.where(kisik, 0.0, f * guc * artis) / 2
             tavan = np.interp(mw[-1] / np.maximum(oran, 1), mw, egri.debi)
+            if savak_maks is not None:  # fazla su güç vermese de türbinden geçebilmeli
+                tavan = tam
             return coz(ADIM_SAAT * f * oran, ADIM_SAAT * (pay + np.roll(pay, -1)), tavan)
 
         sabit = x
         # İkinci başlangıç: göl hep doluya yakın, türbin ortalama suyla çalışıyor
         dolu, dolu_deger = dogrusal(
-            np.full(n, min(debi, float((akis - can).mean()))), np.full(n, rez["maks_hm3"] - fark)
+            np.full(n, min(debi, float((akis - can if baypas else akis).mean()))),
+            np.full(n, rez["maks_hm3"] - fark),
         )
         if gelir(dolu) > gelir(x):
             x, deger = dolu, dolu_deger
@@ -385,19 +432,25 @@ class _Guc:
     guc: np.ndarray
     dusu: np.ndarray  # o debideki net düşü, m
 
-    def uret(self, plan: dict) -> np.ndarray:
+    def uret(self, plan: dict, bakim=None) -> np.ndarray:
         """Planın her üç saatteki gücü, MW. Göl seviyesi değişiyorsa net düşüyle orantılanır."""
         guc = np.interp(plan["debi"], self.debi, self.guc)
+        if bakim is not None:
+            kapali, az = bakim
+            guc[kapali] = np.interp(plan["debi"][kapali], az.debi, az.guc) if az else 0.0
         if plan["brut"] is None:
             return guc
         net = np.interp(plan["debi"], self.debi, self.dusu)
         return np.minimum(guc * (net + plan["brut"] - self.brut) / net, self.guc[-1])
 
 
-def _guc(o: dict, debi: float, cap: float | None, g: dict) -> _Guc | None:
+def _guc(
+    o: dict, debi: float, cap: float | None, g: dict, acik_unite: int | None = None
+) -> _Guc | None:
     """Boru kaybı düşüye göre çok büyükse None.
 
-    Türbin seçiliyse eğri saatlik motorun kendisinden (`santral_gucu_mw`) gelir."""
+    Türbin seçiliyse eğri saatlik motorun kendisinden (`santral_gucu_mw`) gelir.
+    acik_unite: bakımda çalışabilen ünite sayısı; yoksa hepsi."""
     net = o["brut"] - _kayip(o, debi, cap)
     if net <= o["brut"] / 2:
         return None
@@ -413,25 +466,36 @@ def _guc(o: dict, debi: float, cap: float | None, g: dict) -> _Guc | None:
     iletim, hat = g["santral"].get("iletim_kaybi_orani") or 0.0, g.get("hat") or {}
     if not iletim and hat.get("kv") and hat.get("km"):
         iletim = min(0.5, hat_kaybi(en_cok, hat["km"], hat["kv"]))
-    return _Guc(en_cok, net, o["brut"], q, mw * (1 - iletim), dusu)
+    if not makine:
+        mw = mw * (1 - iletim)
+    elif iletim or acik_unite:  # motor verim tavanını iletim kaybından sonra uygular
+        q, mw, dusu = _makine_egrisi(
+            o, debi, cap, g["santral"]["verim"], makine, iletim, acik_unite
+        )
+    return _Guc(en_cok, net, o["brut"], q, mw, dusu)
 
 
-def _makine_egrisi(o, debi, cap, verim, makine):
+def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
     """Her debide en iyi ünite sayısıyla güç. Göl suyu biriktirdiği için iki çalışma noktası arasında
     dönüşümlü çalışılabilir; bu yüzden noktaların dışbükey zarfı alınır."""
     boru = {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": _boru_kaybi(o, debi, cap)}
     if cap and o["boy"]:
         boru = {"boru_capi_m": cap, "boru_boyu_m": o["boy"], "boru_kaybi_m": 0.0}
     santral = Santral(
-        net_dusu_m=o["brut"], verim=verim, turbin_maks_m3s=debi, makine={**makine, **boru}
+        net_dusu_m=o["brut"],
+        verim=verim,
+        turbin_maks_m3s=debi,
+        makine={**makine, **boru},
+        iletim_kaybi_orani=iletim,
     )
     m = santral.makine
+    acik = acik_unite or m.unite_sayisi
     noktalar = [(0.0, 0.0)]
-    for x in np.linspace(0, 1, EGRI_NOKTASI + 1)[1:]:
+    for x in np.linspace(0, acik / m.unite_sayisi, EGRI_NOKTASI + 1)[1:]:
         q = float(x * debi)
         guc = [
             santral_gucu_mw(santral, q, n)
-            for n in range(1, m.unite_sayisi + 1)
+            for n in range(1, acik + 1)
             if m.en_az_debi_orani - 1e-9 <= x * m.unite_sayisi / n <= 1 + 1e-9
         ]
         if guc:
@@ -481,6 +545,17 @@ def _oran(g: dict) -> float:
     return oran
 
 
+@contextmanager
+def _yil_adi(kat: float):
+    """Savak yetmezse hatanın hangi akışta çıktığını söyler."""
+    try:
+        yield
+    except SavakYetmez as hata:
+        if kat == 1:
+            raise
+        raise SavakYetmez(f"Akış {kat:.2g} katına çıkınca: {hata}") from None
+
+
 def yil_uretimi(g: dict, kat: float) -> tuple[float, float]:
     """Akışı kat kadar olan yılın enerjisi (MWh) ve eline geçen geliri (TL). Can suyu değişmez."""
     o = _oku(g)
@@ -488,9 +563,18 @@ def yil_uretimi(g: dict, kat: float) -> tuple[float, float]:
     egri = _guc_veya_hata(o, g)
     q, kayip = akis * kat, o["brut"] - egri.net
     can = np.minimum(q, can)
-    plan = _yil_plani(
-        o["debi"], g["rezervuar"], q, can, yil_f, g.get("dusu_egrisi"), kayip, 1.0, egri
-    )
+    with _yil_adi(kat):
+        plan = _yil_plani(
+            o["debi"],
+            g["rezervuar"],
+            q,
+            can,
+            yil_f,
+            g.get("dusu_egrisi"),
+            kayip,
+            egri,
+            g["santral"],
+        )
     enerji, gelir = _aylik(plan, egri.uret(plan))
     return float(enerji.sum()), float(gelir.sum()) * _oran(g)
 
@@ -512,9 +596,18 @@ def fizibilite(g: dict) -> dict:
 
     def planla_yil(kat=1.0):
         q = akis * kat
-        plan = _yil_plani(
-            o["debi"], g["rezervuar"], q, np.minimum(q, can), yil_f, dusu, kayip, 1.0, egri
-        )
+        with _yil_adi(kat):
+            plan = _yil_plani(
+                o["debi"],
+                g["rezervuar"],
+                q,
+                np.minimum(q, can),
+                yil_f,
+                dusu,
+                kayip,
+                egri,
+                g["santral"],
+            )
         guc = egri.uret(plan)
         return plan, guc, *_aylik(plan, guc)
 
@@ -592,8 +685,9 @@ def fizibilite(g: dict) -> dict:
 def tasarim(g: dict) -> dict:
     """Boru çapı, türbin debisi ve (kot-hacim eğrisi varsa) baraj yüksekliği için NPV taraması.
 
-    Su planı debiye ve göle bağlıdır; boru çapı yalnız kaybı değiştirir. Bu yüzden her debi için
-    bir plan yeter."""
+    Tarama yaklaşıktır: her türbin debisinde su planı tek çapla çözülür, öteki çaplar aynı planla
+    değerlendirilir. Bu plan her çapta uygulanabilir olduğundan bulunan NPV gerçeğinden yüksek olamaz.
+    Sonra en iyi TAM_ADAY aday kendi eğrisiyle yeniden çözülür (`tam`)."""
     o, kur, oran = _oku(g), _kur(g), _oran(g)
     akis, can, yil_f, _ = _girdi(g)
     isletme_orani = (BIRIM | (g.get("birim") or {}))["isletme_orani"]
@@ -618,6 +712,7 @@ def tasarim(g: dict) -> dict:
             "yatirim_tl": yatirim,
             "npv_tl": e.npv_tl,
             "irr": e.irr,
+            "tam": False,
         }
 
     ort = float(akis.mean())
@@ -632,10 +727,18 @@ def tasarim(g: dict) -> dict:
     for d in debiler:
         # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
         cap = o["cap"] and o["cap"] * math.sqrt(d / o["debi"])
-        e = _guc(o, d, cap, g)
-        planlar[d] = _yil_plani(d, g["rezervuar"], akis, can, yil_f, dusu, kayip, 1.0, e)
+        e = _guc(o, d, cap, g) or _guc(o, d, math.sqrt(4 * d / math.pi / 1.5), g)
+        if e is None:
+            continue
+        try:
+            planlar[d] = _yil_plani(
+                d, g["rezervuar"], akis, can, yil_f, dusu, kayip, e, g["santral"]
+            )
+        except SavakYetmez:
+            if d == o["debi"]:
+                raise
     noktalar = []
-    for d in debiler:
+    for d, tarama in planlar.items():
         if o["boy"]:  # hız yaklaşık 1,5 ile 7 m/s arası
             caplar = {
                 round(math.sqrt(4 * d / math.pi / v), 1) or 0.1 for v in (7, 6, 5, 4, 3, 2, 1.5)
@@ -647,12 +750,31 @@ def tasarim(g: dict) -> dict:
         else:
             caplar = {None}
         noktalar += [
-            n for c in sorted(caplar, key=lambda x: x or 0) if (n := npv(d, c, planlar[d], o, g))
+            n for c in sorted(caplar, key=lambda x: x or 0) if (n := npv(d, c, tarama, o, g))
         ]
     if not noktalar:
         raise SenaryoHatasi("Denenen hiçbir boyutta üretim çıkmadı")
-    en_iyi = max(noktalar, key=lambda n: n["npv_tl"])
-    simdiki = npv(o["debi"], o["cap"], planlar[o["debi"]], o, g)
+    for i in sorted(range(len(noktalar)), key=lambda i: -noktalar[i]["npv_tl"])[:TAM_ADAY]:
+        d, c = noktalar[i]["debi_m3s"], noktalar[i]["cap_m"]
+        plan = _yil_plani(
+            d,
+            g["rezervuar"],
+            akis,
+            can,
+            yil_f,
+            dusu,
+            _kayip(o, d, c),
+            _guc(o, d, c, g),
+            g["santral"],
+        )
+        # Değişken düşüde çözüm yereldir; taramanın planı daha iyi çıkarsa o kalır
+        noktalar[i] = max(npv(d, c, plan, o, g), noktalar[i], key=lambda n: n["npv_tl"]) | {
+            "tam": True
+        }
+    en_iyi = max((n for n in noktalar if n["tam"]), key=lambda n: n["npv_tl"])
+    simdiki = None
+    if o["debi"] in planlar:  # tarama planı zaten bu çapla çözüldü
+        simdiki = npv(o["debi"], o["cap"], planlar[o["debi"]], o, g)
     return {
         "noktalar": noktalar,
         "en_iyi": en_iyi,
@@ -743,7 +865,10 @@ def _yukseklik_tara(
         e = _guc(o2, debi, cap, g2)
         if e is None:
             continue
-        plan = _yil_plani(debi, rez, akis, can, yil_f, dusu(alt, ust), kayip, 1.0, e)
+        try:
+            plan = _yil_plani(debi, rez, akis, can, yil_f, dusu(alt, ust), kayip, e, g["santral"])
+        except SavakYetmez:
+            continue
         denenen = []
         for tip in tipler or (baraj.get("tip"),):
             n = npv(debi, cap, plan, o2, g2 | {"baraj": g2["baraj"] | {"tip": tip}})

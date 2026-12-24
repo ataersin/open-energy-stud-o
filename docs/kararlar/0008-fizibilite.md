@@ -14,7 +14,8 @@ Menü, bir şirketin yaptığı işlerin sırasını izler: saha, tesis, karar, 
   kaybı) x verim x (1 - iletim kaybı) / 1000 MW.
 - Fiyat: PTF geçmişinin ay ve saat ortalamaları. Geçmiş yoksa uydurma bir gün içi biçim, kullanıcının
   yazdığı ortalamaya ölçeklenir. Plan fiyatı ve suyu önceden bildiği için gelir bir oranla (başta %85) düşürülür.
-- Can suyu: ortalama akışın %10'u; akış azsa gelenin tamamı.
+- Can suyu: ortalama akışın %10'u; akış azsa gelenin tamamı. Türbinden geçip geçmediği ve savak kapasitesi
+  saatlik plandaki gibi uygulanır; savak yetmiyorsa sayı verilmez, nedeni yazılır.
 
 ## Maliyet (hepsi değiştirilebilir varsayım)
 
@@ -38,7 +39,9 @@ Dolusavak, batardo, temel iyileştirme ve faiz ayrıca hesaplanmaz.
 
 ## Tasarım taraması
 
-Su planı göl seviyesini de gözetir (`0011-piyasa-fikirleri.md`). Her türbin debisi için bir yıl planlanır, boru çapları aynı planla denenir. Yükseklik taramasında haritadaki kot-hacim eğrisi kullanılır,
+Su planı göl seviyesini de gözetir (`0011-piyasa-fikirleri.md`). Her türbin debisi için bir yıl planlanır, boru
+çapları aynı planla denenir. Bu tarama yaklaşıktır: plan her çapta uygulanabilir ama en iyisi olmayabilir, yani NPV
+gerçeğinden yüksek çıkmaz. En iyi dört aday kendi çapıyla yeniden çözülür, seçilen boyut ve sayıları bu çözümdendir. Yükseklik taramasında haritadaki kot-hacim eğrisi kullanılır,
 tepe uzunluğu yükseklikle orantılı kısalır.
 
 ## İzin listesi ve kaynaklar

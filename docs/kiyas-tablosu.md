@@ -27,15 +27,20 @@ Beklenen değerler programdan bağımsız hesaplanmıştır; veri sentetiktir. S
 | Negatif fiyat, enerji | 0 | 0 | MWh | 1e-06 MWh | -100 TL/MWh'te üretmek zarardır, su savaklanır |
 | Dolu göle fazla su, savak | 1,9008 | 1,9008 | hm³ | %0,0001 | (30 - 8) x 86400 / 1e6 |
 | Sıfır akış, enerji | 0 | 0 | MWh | 1e-06 MWh | Son hacim başa eşit |
-| Fizibilite / saatlik motor, Francis, 2 ünite, akış %35, düz fiyat, enerji | 1 | 1,0000098 | oran | %0,1 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı |
-| Fizibilite / saatlik motor, Francis, 2 ünite, akış %35, gün içi değişen fiyat, enerji | 1 | 1,0018247 | oran | %0,5 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı. İki çözüm aynı gelire farklı su dağılımıyla ulaşabildiği için pay geniş |
-| Fizibilite / saatlik motor, Francis, 2 ünite, akış %35, gün içi değişen fiyat, gelir | 1 | 0,99956973 | oran | %0,1 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı |
-| Fizibilite / saatlik motor, Kaplan, 1 ünite, akış %70, düz fiyat, enerji | 1 | 0,99942082 | oran | %0,1 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı |
-| Fizibilite / saatlik motor, Kaplan, 1 ünite, akış %70, gün içi değişen fiyat, enerji | 1 | 1,0018612 | oran | %0,5 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı. İki çözüm aynı gelire farklı su dağılımıyla ulaşabildiği için pay geniş |
-| Fizibilite / saatlik motor, Kaplan, 1 ünite, akış %70, gün içi değişen fiyat, gelir | 1 | 0,99994217 | oran | %0,1 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı |
-| Fizibilite / saatlik motor, sabit verim, 1 ünite, akış %35, düz fiyat, enerji | 1 | 0,99959574 | oran | %0,1 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı |
-| Fizibilite / saatlik motor, sabit verim, 1 ünite, akış %35, gün içi değişen fiyat, enerji | 1 | 1,0003217 | oran | %0,5 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı. İki çözüm aynı gelire farklı su dağılımıyla ulaşabildiği için pay geniş |
-| Fizibilite / saatlik motor, sabit verim, 1 ünite, akış %35, gün içi değişen fiyat, gelir | 1 | 0,99984175 | oran | %0,1 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı |
-| Fizibilite / saatlik motor, Francis, 2 ünite, akış %100, düz fiyat, enerji | 1 | 1 | oran | %0,1 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı |
-| Fizibilite / saatlik motor, Francis, 2 ünite, akış %100, gün içi değişen fiyat, enerji | 1 | 1 | oran | %0,5 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı. İki çözüm aynı gelire farklı su dağılımıyla ulaşabildiği için pay geniş |
-| Fizibilite / saatlik motor, Francis, 2 ünite, akış %100, gün içi değişen fiyat, gelir | 1 | 1 | oran | %0,1 | Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı |
+| Yıllık plan, verim sınırı, iletim kaybı yok | 85935,6 | 85935,6 | MWh | %0,0001 | 0,95 x 1,1 = 1,045, sınır 1; 9,81 MW x 8760 |
+| Yıllık plan, verim sınırı, iletim kaybı %10 | 80822,432 | 80822,432 | MWh | %0,0001 | 0,95 x 1,1 x 0,9 = 0,9405; 9,226305 MW x 8760 |
+| Aynı durum, gelir | 161644864 | 161644864 | TL | %0,0001 | 80822,4318 x 2000 |
+| Can suyu türbinden geçebilir, saatlik | 4,4145 | 4,4145 | MW | %0,0001 | Gelen 10 m³/s'nin tamamı türbinden: 9,81 x 10 x 50 x 0,9 / 1000 |
+| Can suyu türbinden geçebilir, yıllık | 4,4145 | 4,4145 | MW | %0,0001 | Gelen 10 m³/s'nin tamamı türbinden: 9,81 x 10 x 50 x 0,9 / 1000 |
+| Yıllık ve saatlik plan, Francis, düz fiyat, en büyük enerji farkı | 0 | 0,00077559298 | oran | 0,001 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı |
+| Yıllık ve saatlik plan, Francis, gün içi değişen fiyat, en büyük enerji farkı | 0 | 0,0041033838 | oran | 0,005 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı. İki plan aynı gelire farklı yüklerle ulaşabildiği için pay geniş |
+| Yıllık ve saatlik plan, Francis, gün içi değişen fiyat, en büyük gelir farkı | 0 | 0,00059152472 | oran | 0,001 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı |
+| Yıllık ve saatlik plan, Kaplan, düz fiyat, en büyük enerji farkı | 0 | 0,00057917672 | oran | 0,001 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı |
+| Yıllık ve saatlik plan, Kaplan, gün içi değişen fiyat, en büyük enerji farkı | 0 | 0,0018612061 | oran | 0,005 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı. İki plan aynı gelire farklı yüklerle ulaşabildiği için pay geniş |
+| Yıllık ve saatlik plan, Kaplan, gün içi değişen fiyat, en büyük gelir farkı | 0 | 0,00027193321 | oran | 0,001 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı |
+| Yıllık ve saatlik plan, Pelton, düz fiyat, en büyük enerji farkı | 0 | 0,00090248734 | oran | 0,001 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı |
+| Yıllık ve saatlik plan, Pelton, gün içi değişen fiyat, en büyük enerji farkı | 0 | 0,0010154339 | oran | 0,005 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı. İki plan aynı gelire farklı yüklerle ulaşabildiği için pay geniş |
+| Yıllık ve saatlik plan, Pelton, gün içi değişen fiyat, en büyük gelir farkı | 0 | 0,00032209327 | oran | 0,001 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı |
+| Yıllık ve saatlik plan, sabit verim, düz fiyat, en büyük enerji farkı | 0 | 0,00040426082 | oran | 0,001 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı |
+| Yıllık ve saatlik plan, sabit verim, gün içi değişen fiyat, en büyük enerji farkı | 0 | 0,00065715827 | oran | 0,005 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı. İki plan aynı gelire farklı yüklerle ulaşabildiği için pay geniş |
+| Yıllık ve saatlik plan, sabit verim, gün içi değişen fiyat, en büyük gelir farkı | 0 | 0,00015881414 | oran | 0,001 oran | 1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı |

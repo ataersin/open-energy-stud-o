@@ -5,6 +5,7 @@ docs/kiyas-tablosu.md ile aynı değilse test kalır. Bu tablo saha doğrulamas�
 """
 
 import functools
+import itertools
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -12,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from hesplan import fizibilite
+from hesplan import fizibilite, masa
 from hesplan.havza import hat_kaybi
 from hesplan.kaskat import Baglanti, Kaskat, simule_kaskat
 from hesplan.makine import Makine, boru_kaybi_m, kurulu_guc_mw, net_guc_mw, santral_gucu_mw
@@ -120,35 +121,74 @@ def akissiz():
 BICIM = np.repeat(fizibilite.yil_fiyati(None, 1000)[0].mean(axis=0).reshape(8, 3).mean(axis=1), 3)
 
 
-@functools.cache
-def eslesen(tip, unite, oran, duz):
-    """(saatlik MW, saatlik TL/sa, yıllık MW, yıllık TL/sa). Akış sabit, her gün aynı fiyat; göl
-    büyük ve düşü sabit. Saatlik planda gün sonu hacmi başa eşittir, yıllık plan da döngüseldir."""
-    fiyat, q = np.full(24, 1000.0) if duz else BICIM, 40 * oran
-    alanlar = {"turbin_tipi": tip, "unite_sayisi": unite, "boru_kaybi_m": 3.0}
-    s = Santral(60, 0.9, 40, makine=Makine(**alanlar))
+def ikisi(alanlar, q, fiyat, dusu=60, **ek):
+    """Aynı santrali iki motora verir: ((saatlik MW, TL/sa), (yıllık MW, TL/sa)). Akış sabit, her gün
+    aynı fiyat; göl büyük (0-50 hm³), düşü sabit. Saatlik planda gün sonu hacmi başa eşittir, yıllık
+    plan da döngüseldir."""
+    s = Santral(dusu, 0.9, 40, makine=Makine(**alanlar), **ek)
     saatlik = planla(senaryo(s, q, fiyat=fiyat, hacim=(0, 50, 25)))
     g = {
-        "santral": {"net_dusu_m": 60, "verim": 0.9, "turbin_maks_m3s": 40, "makine": alanlar},
+        "santral": {"net_dusu_m": dusu, "verim": 0.9, "turbin_maks_m3s": 40, "makine": alanlar}
+        | ek,
         "rezervuar": {"min_hm3": 0, "maks_hm3": 50},
     }
+    return (saatlik.enerji_mwh / 24, saatlik.gelir_tl / 24), yillik(g, q, 0, fiyat)
+
+
+def yillik(g, q, can, fiyat):
     o = fizibilite._oku(g)
     egri = fizibilite._guc_veya_hata(o, g)
     plan = fizibilite._yil_plani(
-        40, g["rezervuar"], np.full(365, q), np.zeros(365), np.tile(fiyat, (365, 1)), egri=egri
+        o["debi"],
+        g["rezervuar"],
+        np.full(365, float(q)),
+        np.full(365, float(can)),
+        np.tile(np.broadcast_to(fiyat, 24), (365, 1)),
+        egri=egri,
+        santral=g["santral"],
     )
     mwh, tl = fizibilite._aylik(plan, egri.uret(plan))
-    return saatlik.enerji_mwh / 24, saatlik.gelir_tl / 24, mwh.sum() / 8760, tl.sum() / 8760
+    return mwh.sum() / 8760, tl.sum() / 8760
 
 
-def oran(tip, unite, yuk, duz, i):
-    e = eslesen(tip, unite, yuk, duz)
-    return e[2 + i] / e[i]
+@functools.cache
+def farklar(tip):
+    """Bir türbin tipinin 12 durumu, iki fiyatla: [enerji farkı, gelir farkı] oranları."""
+    dusu, sonuc = 300 if tip == "pelton" else 60, {}
+    for unite, yuk, kayip, duz in itertools.product((1, 2), (0.35, 0.7, 1.0), (0, 0.05), (1, 0)):
+        alanlar = {"turbin_tipi": tip, "unite_sayisi": unite, "boru_kaybi_m": kayip * dusu}
+        a, b = ikisi(alanlar, 40 * yuk, np.full(24, 1000.0) if duz else BICIM, dusu)
+        sonuc[unite, yuk, kayip, duz] = [abs(y / x - 1) for x, y in zip(a, b, strict=True)]
+    return sonuc
+
+
+def en_cok(tip, duz, i):
+    return max(x[i] for k, x in farklar(tip).items() if k[3] == duz)
+
+
+def agir(iletim, i):
+    """Verimi motorun 1 sınırına dayanan santral; iletim kaybı sınırdan önce çarpılır."""
+    makine = {"turbin_tipi": "sabit", "su_agirligi_orani": 1.1}
+    g = {
+        "santral": {"net_dusu_m": 100, "verim": 0.95, "turbin_maks_m3s": 10, "makine": makine}
+        | {"iletim_kaybi_orani": iletim},
+        "rezervuar": {"min_hm3": 5, "maks_hm3": 5},
+    }
+    return 8760 * yillik(g, 10, 0, 2000)[i]
+
+
+def can_turbinden(i):
+    s = Santral(50, 0.9, 10, can_suyu_yolu="turbin")
+    if i == 0:
+        return planla(senaryo(s, 10, 2)).guc_mw[0]
+    alanlar = {"net_dusu_m": 50, "verim": 0.9, "turbin_maks_m3s": 10, "can_suyu_yolu": "turbin"}
+    g = {"santral": alanlar, "rezervuar": {"min_hm3": 5, "maks_hm3": 5}}
+    return yillik(g, 10, 2, 2000)[0]
 
 
 TEK = "Q = 10 - 2 = 8; 9,81 x 8 x 50 x 0,90 / 1000"
 ALT_GUC = "Alt: Q = 3 + 10 - 1 = 12; 9,81 x 12 x 30 x 0,85 / 1000 = 3,00186"
-ESLES = "Aynı akış, kayıp, ünite ve fiyat; oran 1 olmalı"
+ESLES = "1-2 ünite, akış %35-70-100, boru kaybı düşünün %0 ve %5'i: 12 durum; fark olmamalı"
 KIYASLAR = [
     Kiyas("Tek santral, güç", 3.5316, "MW", SAYISAL, TEK, lambda: tek().guc_mw[0]),
     Kiyas("Tek santral, enerji", 84.7584, "MWh", SAYISAL, "3,5316 x 24", lambda: tek().enerji_mwh),
@@ -306,23 +346,60 @@ KIYASLAR = [
 ]
 KIYASLAR += [
     Kiyas(
-        f"Fizibilite / saatlik motor, {ad}, {unite} ünite, akış %{100 * yuk:.0f}, "
-        f"{'düz' if duz else 'gün içi değişen'} fiyat, {'gelir' if i else 'enerji'}",
-        1,
+        "Yıllık plan, verim sınırı, iletim kaybı yok",
+        85935.6,
+        "MWh",
+        SAYISAL,
+        "0,95 x 1,1 = 1,045, sınır 1; 9,81 MW x 8760",
+        lambda: agir(0.0, 0),
+    ),
+    Kiyas(
+        "Yıllık plan, verim sınırı, iletim kaybı %10",
+        80822.4318,
+        "MWh",
+        SAYISAL,
+        "0,95 x 1,1 x 0,9 = 0,9405; 9,226305 MW x 8760",
+        lambda: agir(0.1, 0),
+    ),
+    Kiyas(
+        "Aynı durum, gelir",
+        161644863.6,
+        "TL",
+        SAYISAL,
+        "80822,4318 x 2000",
+        lambda: agir(0.1, 1),
+    ),
+    *(
+        Kiyas(
+            f"Can suyu türbinden geçebilir, {ad}",
+            4.4145,
+            "MW",
+            SAYISAL,
+            "Gelen 10 m³/s'nin tamamı türbinden: 9,81 x 10 x 50 x 0,9 / 1000",
+            functools.partial(can_turbinden, i),
+        )
+        for i, ad in enumerate(("saatlik", "yıllık"))
+    ),
+]
+KIYASLAR += [
+    Kiyas(
+        f"Yıllık ve saatlik plan, {ad}, {'düz' if duz else 'gün içi değişen'} fiyat, en büyük "
+        f"{'gelir' if i else 'enerji'} farkı",
+        0,
         "oran",
         1e-3 if i or duz else 5e-3,
         ESLES
         if i or duz
-        else f"{ESLES}. İki çözüm aynı gelire farklı su dağılımıyla ulaşabildiği için pay geniş",
-        functools.partial(oran, tip, unite, yuk, duz, i),
+        else f"{ESLES}. İki plan aynı gelire farklı yüklerle ulaşabildiği için pay geniş",
+        functools.partial(en_cok, tip, duz, i),
     )
-    for ad, tip, unite, yuk in (
-        ("Francis", "francis", 2, 0.35),
-        ("Kaplan", "kaplan", 1, 0.7),
-        ("sabit verim", "sabit", 1, 0.35),
-        ("Francis", "francis", 2, 1.0),
+    for ad, tip in (
+        ("Francis", "francis"),
+        ("Kaplan", "kaplan"),
+        ("Pelton", "pelton"),
+        ("sabit verim", "sabit"),
     )
-    for duz, i in ((True, 0), (False, 0), (False, 1))
+    for duz, i in ((1, 0), (0, 0), (0, 1))
 ]
 
 
@@ -351,7 +428,7 @@ def test_kanitlanmis_en_iyi_ile_yaklasik_ayrilir():
 
 
 def _sayi(x):
-    return f"{x:.8g}".replace(".", ",")
+    return f"{x:.0f}" if abs(x) >= 1e6 else f"{x:.8g}".replace(".", ",")
 
 
 def tablo(gercek=True) -> list[str]:
@@ -366,14 +443,105 @@ def tablo(gercek=True) -> list[str]:
 
 
 def test_belge_tabloyla_ayni():
-    """Gerçekleşen sütunu dışında (son basamak işletim sistemine göre değişebilir)."""
+    """Gerçekleşen sütunu, son basamak işletim sistemine göre değişebildiği için toleransla."""
 
     def sade(satir):
         h = satir.split(" | ")
         return h[:2] + h[3:]
 
-    belge = [x for x in BELGE.read_text(encoding="utf-8").splitlines() if x.startswith("| ")]
-    assert [sade(x) for x in belge[2:]] == [sade(x) for x in tablo(gercek=False)]
+    belge = [x for x in BELGE.read_text(encoding="utf-8").splitlines() if x.startswith("| ")][2:]
+    assert [sade(x) for x in belge] == [sade(x) for x in tablo(gercek=False)]
+    for k, satir in zip(KIYASLAR, belge, strict=True):
+        yazan = float(satir.split(" | ")[2].replace(",", "."))
+        assert yazan == pytest.approx(k.hesap(), abs=k.tolerans * (abs(k.beklenen) or 1)), k.konu
+
+
+def test_yillik_planda_savak_siniri():
+    # Gelen 12, türbin 10 m3/s, göl hacmi sabit: 2 m3/s savaklanmalı
+    def plan(savak):
+        s = {"net_dusu_m": 50, "verim": 0.9, "turbin_maks_m3s": 10, "savak_maks_m3s": savak}
+        return yillik({"santral": s, "rezervuar": {"min_hm3": 5, "maks_hm3": 5}}, 12, 0, 2000)
+
+    for sinir in (None, 2):
+        assert plan(sinir)[0] == pytest.approx(4.4145)
+    with pytest.raises(fizibilite.SavakYetmez, match="Savak kapasitesi"):
+        plan(0)
+
+
+def test_bakimda_kapali_unitenin_verimi_kullanilmaz():
+    # İki eş 10 m3/s ünite, verim %50 yükte 0,9, %100 yükte 0,6; toplam 10 m3/s, düşü 100 m
+    makine = {
+        "turbin_tipi": "ozel",
+        "unite_sayisi": 2,
+        "verim_egrisi": [[0.4, 0.9], [0.5, 0.9], [1, 0.6]],
+    }
+    s = {"net_dusu_m": 100, "verim": 0.9, "turbin_maks_m3s": 20, "makine": makine}
+    g = {"santral": s, "rezervuar": {"min_hm3": 5, "maks_hm3": 5}}
+    o = fizibilite._oku(g)
+    hepsi, tek_unite = fizibilite._guc_veya_hata(o, g), fizibilite._guc(o, 20, None, g, 1)
+    assert np.interp(10, hepsi.debi, hepsi.guc) == pytest.approx(8.829)
+    assert np.interp(10, tek_unite.debi, tek_unite.guc) == pytest.approx(5.886)
+    motor = Santral(100, 0.9, 20, makine=Makine(**makine))
+    assert santral_gucu_mw(motor, 10, 2) == pytest.approx(8.829)
+    assert santral_gucu_mw(motor, 10, 1) == pytest.approx(5.886)
+
+    # Yıllık plan: bakım günlerinde 5,886 MW, öteki günlerde 8,829 MW
+    kapali = np.zeros(365 * 8, bool)
+    kapali[80:192] = True  # 14 gün
+    plan = fizibilite._yil_plani(
+        20,
+        g["rezervuar"],
+        np.full(365, 10.0),
+        np.zeros(365),
+        np.full((365, 24), 2000.0),
+        egri=hepsi,
+        santral=s,
+        bakim=(kapali, tek_unite),
+    )
+    guc = hepsi.uret(plan, (kapali, tek_unite))
+    assert guc[kapali] == pytest.approx(5.886)
+    assert guc[~kapali] == pytest.approx(8.829)
+    ek = {"akis_m3s": [10] * 12, "can_suyu_orani": 0, "gerceklesme_orani": 1}
+    r = masa.bakim(g | ek | {"ortalama_fiyat_tl_mwh": 2000, "bakim_gun": 365 // 26})
+    # Göl yok, günlük ortalama fiyat 2000 dolayında: kayıp 2,943 MW x 336 saat x günün fiyatı
+    assert np.mean([x["kayip_tl"] for x in r["satirlar"]]) == pytest.approx(
+        2.943 * 336 * 2000, rel=0.01
+    )
+
+
+@pytest.mark.parametrize(("tip", "maks"), [("kaplan", 8)])
+def test_tasarimda_secilen_boyut_tam_taramayla_ayni(tip, maks, monkeypatch):
+    """Her aday kendi çapıyla yeniden çözülünce de aynı boyut birinci çıkar."""
+    g = {
+        "santral": {
+            "net_dusu_m": 60,
+            "verim": 0.9,
+            "turbin_maks_m3s": 40,
+            "makine": {
+                "boru_capi_m": 3.5,
+                "boru_boyu_m": 1500,
+                "turbin_tipi": tip,
+                "unite_sayisi": 2,
+            },
+        },
+        "rezervuar": {"min_hm3": 5, "maks_hm3": maks},
+        "akis_m3s": [10, 12, 25, 40, 38, 20, 12, 8, 7, 9, 11, 12],
+        "ortalama_fiyat_tl_mwh": 2500,
+        "kur_tl_usd": 50,
+    }
+    r = fizibilite.tasarim(g)
+    monkeypatch.setattr(fizibilite, "TAM_ADAY", 1000)
+    tam = fizibilite.tasarim(g)
+    ad = ("debi_m3s", "cap_m")
+    assert [r["en_iyi"][k] for k in ad] == [tam["en_iyi"][k] for k in ad]
+    assert r["en_iyi"]["npv_tl"] == pytest.approx(tam["en_iyi"]["npv_tl"], rel=1e-6)
+    assert sum(n["tam"] for n in r["noktalar"]) == 4 and all(n["tam"] for n in tam["noktalar"])
+    # Seçilen boyutun yazılan enerjisi, o boyutla ayrıca yapılan fizibiliteninkidir
+    s = g["santral"]
+    makine = s["makine"] | {"boru_capi_m": r["en_iyi"]["cap_m"]}
+    secilen = s | {"turbin_maks_m3s": r["en_iyi"]["debi_m3s"], "makine": makine}
+    f = fizibilite.fizibilite(g | {"santral": secilen})
+    assert f["enerji_mwh"] == pytest.approx(r["en_iyi"]["enerji_mwh"], rel=1e-6)
 
 
 if __name__ == "__main__":

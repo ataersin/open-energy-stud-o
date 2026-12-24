@@ -28,9 +28,20 @@ saatlik motorun kendi güç fonksiyonundan çıkan eğriyi kullanır:
   biriktirdiği için iki yük arasında dönüşümlü çalışılabilir; zarf bunu anlatır.
 - Zarf, en büyük gücün binde birinden az hatayla birkaç doğru parçasına indirilir.
 
-48 eşleştirilmiş durumda (4 türbin tipi, 1-2 ünite, %35, %70, %100 akış, kayıplı ve kayıpsız, düz ve gün içi değişen
-fiyat) gelir farkı en çok %0,09, enerji farkı düz fiyatta en çok %0,09, değişken fiyatta en çok %0,41 oldu. Değişken fiyatta
-enerjinin biraz ayrılması hata değildir: iki plan neredeyse aynı gelire farklı yüklerle ulaşır.
+48 eşleştirilmiş durumda (4 türbin tipi, 1-2 ünite, %35, %70, %100 akış, boru kaybı %0 ve %5, düz ve gün içi değişen
+fiyat; aynı göl, dönem sonu hacmi başa eşit) gelir farkı en çok %0,1, enerji farkı düz fiyatta en çok %0,1, değişken
+fiyatta en çok %0,41 oldu. 48 durumun hepsi testte çalışır, tabloda en büyükleri yazar. Değişken fiyatta enerjinin biraz
+ayrılması hata değildir: iki plan neredeyse aynı gelire farklı yüklerle ulaşır.
+
+Aynı fizik şu noktalarda da sağlanır: iletim kaybı motorun verim sınırından önce çarpılır, can suyunun yolu ve savak
+kapasitesi yıllık planda da uygulanır, bakımda yalnız açık ünitelerin eğrisi kullanılır.
+
+## Tasarım taraması ne kadar yaklaşık
+
+65 adaylı üç örnekte tarama, tam çözümle karşılaştırıldı. İkisinde sonuç alındı (Francis, 45 hm³ kullanılabilir göl; Kaplan,
+3 hm³): her adayı kendi çapıyla çözmek aynı boyutu birinci seçti. Tarama en iyi adayda 0,003 ve 2,3 milyon TL, uçtaki
+küçük çaplarda 37 milyon TL'ye kadar düşük kaldı. Değişken düşülü üçüncü örnek süre sınırında bitmedi; orada
+sıralama karşılaştırılmadı. Kaplan örneği CI'da sınanır.
 
 ## Kalan sınırlar
 
