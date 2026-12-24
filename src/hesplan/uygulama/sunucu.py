@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import secrets
+import sys
 import threading
 import time
 from dataclasses import asdict
@@ -249,6 +250,9 @@ def _dizi(x):
 
 class Sunucu(ThreadingHTTPServer):
     daemon_threads = True
+    # Ekran açılırken 30'a yakın dosya birden istenir. Varsayılan 5'lik kuyruk dolunca Windows
+    # bağlantıyı reddeder ve ekran açılmaz.
+    request_queue_size = 128
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), _Istek)
@@ -261,6 +265,11 @@ class Sunucu(ThreadingHTTPServer):
 
     def baslat(self) -> None:
         threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def handle_error(self, request, client_address):
+        # Ekran yanıtı beklemeden kapandıysa hata değildir
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class _Istek(BaseHTTPRequestHandler):

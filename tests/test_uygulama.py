@@ -1,4 +1,5 @@
 import json
+import socket
 import urllib.error
 import urllib.request
 
@@ -174,3 +175,16 @@ def test_ptf_istekleri(sunucu):
     assert kod == 200 and len(json.loads(metin)["tahmin"]) == 24
     kod, metin = iste(sunucu, "/api/ptf_oku", {"metin": "2500\n2600", "baslangic": "2026-01-01"})
     assert kod == 400 and "24 saatlik" in json.loads(metin)["hata"]
+
+
+def test_ayni_anda_gelen_baglantilar_kuyruga_sigar():
+    s = Sunucu()  # başlatılmadı: hiçbir bağlantı henüz kabul edilmiyor
+    acik = []
+    try:
+        for _ in range(40):
+            acik.append(socket.create_connection(("127.0.0.1", s.server_port), timeout=2))
+    finally:
+        for b in acik:
+            b.close()
+        s.server_close()
+    assert len(acik) == 40
