@@ -1,6 +1,7 @@
 """Uygulamanın ekranını gerçek tarayıcıda dener. Tarayıcı yoksa atlanır, GitHub'da atlanmaz."""
 
 import copy
+import functools
 import os
 import threading
 import time
@@ -684,17 +685,11 @@ def test_kayitli_yatirim_sonucu_sonradan_degismez(sayfa):
 
 
 def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
-    cevaplar = []
-    sayfa.on(
-        "response",
-        lambda c: (
-            cevaplar.append((c.request.post_data_json["proje"], c.json()))
-            if c.url.endswith("/api/calistir")
-            else None
-        ),
-    )
-    saatlik_coz(sayfa)
-    model, ilk = cevaplar[0]
+    giden = son_istekler(sayfa, "calistir")
+    cozum = functools.partial(sayfa.expect_response, lambda c: c.url.endswith("/api/calistir"))
+    with cozum() as cevap:
+        saatlik_coz(sayfa)
+    model, ilk = giden[0]["proje"], cevap.value.json()
     s = model["santraller"][0]
     baslangic = datetime.fromisoformat(model["baslangic"])
     satirlar = ["zaman;giris_m3s;can_suyu_m3s;fiyat_tl_mwh"]
@@ -710,11 +705,12 @@ def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
     expect(sayfa.locator("footer")).to_contain_text("adım okundu")
     ekrana_git(sayfa, "senaryo", "senaryolar")
     expect(senaryo_satiri(sayfa, "Baz senaryo")).to_contain_text("değişen: veri kaynağı")
-    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    with cozum() as cevap:
+        sayfa.get_by_role("button", name="Seçilenleri çöz").click()
     expect(senaryo_satiri(sayfa, "Baz senaryo")).to_contain_text("Güncel", timeout=30_000)
     ekrana_git(sayfa, "senaryo", "kiyas")
     expect(sayfa.locator("#kiyas-tablosu")).to_contain_text("Simülasyon 2")
-    ikinci = cevaplar[1][1]
+    ikinci = cevap.value.json()
     assert "CSV dosyası" not in str(ilk["kunye"]["kaynaklar"])
     assert "CSV dosyası" in str(ikinci["kunye"]["kaynaklar"])
     assert ilk["kunye"]["ozet"] != ikinci["kunye"]["ozet"] and ilk["ozet"] == ikinci["ozet"]
@@ -723,4 +719,4 @@ def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
     ekrana_git(sayfa, "senaryo", "senaryolar")
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
     expect(sayfa.locator("footer")).to_contain_text("sonuçları güncel")
-    assert len(cevaplar) == 2
+    assert len(giden) == 2
