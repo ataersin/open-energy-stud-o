@@ -109,9 +109,10 @@ export const gucleriYaz = (l) => document.querySelectorAll("#farkli-uniteler .un
 export function saatTablosu(s, i) {
   if (!s.unite_debi) return null;
   const q = s.unite_debi[i], p = s.unite_guc[i], calisan = q.map((x) => x > 0), top = (d) => d.reduce((a, b) => a + b, 0);
-  return h("div", { class: "tablo" }, h("table", { class: "uniteler" }, h("thead", {}, h("tr", {}, ["Ünite", "Durum", "Debi m³/s", "Şebekeye MW", "Etiket MW"].map((x) => h("th", {}, x)))),
+  return h("div", { class: "tablo" }, h("table", { class: "uniteler" }, h("thead", {}, h("tr", {}, ["Ünite", "Durum", "Debi m³/s", "Şebekeye MW", "Jeneratör sınırı MW"].map((x) => h("th", {}, x)))),
     h("tbody", {}, s.unite_adlari.map((ad, j) => h("tr", {}, h("td", {}, ad), h("td", {}, calisan[j] ? "Çalışıyor" : "Duruyor"), h("td", {}, sayi(q[j], 2)), h("td", {}, sayi(p[j], 2)), h("td", {}, sayi(s.unite_etiket_mw[j], 2)))),
-      h("tr", {}, h("td", {}, h("b", {}, "Toplam")), h("td", {}, `${calisan.filter(Boolean).length} ünite`), h("td", {}, sayi(top(q), 2)), h("td", {}, sayi(top(p), 2)), h("td", {}, sayi(top(s.unite_etiket_mw), 2))))));
+      h("tr", {}, h("td", {}, h("b", {}, "Toplam")), h("td", {}, `${calisan.filter(Boolean).length} ünite`), h("td", {}, sayi(top(q), 2)), h("td", {}, sayi(top(p), 2)), h("td", {}, sayi(top(s.unite_etiket_mw), 2))))),
+    h("p", { class: "not" }, "Jeneratör sınırlarının toplamı, santralin anma gücünden büyük olabilir: bütün üniteler birlikte çalışınca ortak boruda kayıp artar."));
 }
 // Seçili saatteki açma ve durdurma giderleri, TL
 export const gider = (makine, s, i) => makine.uniteler.reduce((a, x, j) => { const once = i ? s.unite_debi[i - 1][j] > 0 : !!x.baslangicta_calisiyor, simdi = s.unite_debi[i][j] > 0; return a + (once === simdi ? 0 : simdi ? x.start_gideri_tl ?? 0 : x.durdurma_gideri_tl ?? 0); }, 0);

@@ -48,10 +48,14 @@ tam sayılı modelin kararıdır; her birlikte çalışma durumunun kendi güç 
 başına yazılır. En çok 64 birlikte çalışma durumu olabilir. Sayılardan ünitelere geçerken en uzun çalışan önce durur.
 
 Göl seviyesi düşüyü değiştiriyorsa çalışma kararı 0010'daki yinelemeyle, paylaşım ise her adımın kendi düşüsüyle
-yapılır. Güç eğrileri, düşü sınırları ve performans tablosu modeldeki düşüden değil planın kendi düşüsünden okunur: önce
-başlangıç seviyesi, sonra önceki turun ortalaması. Plan yine de bir ünitenin düşü sınırını geçiyorsa dönemin en düşük ve
-en yüksek düşüsüyle de denenir. Dönem içinde her saat ayrı düşü sınırı kullanılmaz; göl sınırın iki yanında gidip
-geliyorsa daha iyi bir plan kaçabilir. Sınırlara uyan plan, geliri düşük olsa da uymayandan önce gelir. Kalan ihlal "Model denetimi"nde görünür.
+yapılır. Güç eğrileri ve performans tablosu planın kendi düşüsünden okunur: önce başlangıç seviyesi, sonra önceki turun
+ortalaması. Düşü sınırları ise her adımda ayrı uygulanır: bir ünite, ancak o adımın ortalama göl hacmi ona izinli net
+düşüyü veriyorsa çalışır. Sınır, güç eğrisinin debi noktalarında düşü-hacim eğrisinden okunur (pay 0,0001 m), iki nokta
+arasında doğrusal alınır; boru kaybı büyükse arada küçük fark kalabilir ve simülatör her planı yeniden denetler. Güç
+eğrisi tek düşüde çizildiği için gelir en iyi olmayabilir.
+
+Yinelemenin sonraki turunda plan bulunamazsa önceki turun geçerli planı korunur. Eş ünitelerde jeneratör sınırına
+yeten debinin üstü güç vermez; plan bunu tercih olarak kullanır, geçmesi zorunlu su varsa debiyi kısmaz.
 
 ## Doğrulama
 
@@ -61,6 +65,10 @@ geliyorsa daha iyi bir plan kaçabilir. Sınırlara uyan plan, geliri düşük o
 - Eksi fiyat, 12 m³/s zorunlu: 6 + 6 ile saatte 5003,1 TL zarar, 8 + 4 ile 5101,2 TL. Beş adımda aynı sayımla kıyas.
 - Düşü 45-70 m arasında 1 cm artarken güç hiç azalmaz (eş ve farklı ünite, 12 m kayıp).
 - Eş iki ünite, eski modelle ve tek tek yazılarak: aynı debide aynı güç.
+
+- Düşü sınırı 59 m, göl 1-1,036 hm³ iken 50-70 m, 15 m³/s gelen su, savak yok: tek saatlik planda ortalama düşü tam 59 m,
+  debi 6 m³/s, güç 3,1255 MW. Aynı göl en çok 58 m verirse plan yoktur.
+- Performans tablosunun köşesi 7,35 m³/s: 50 m'de 3,42492 MW; 50,01 m'de de aynı.
 
 ## Hesaplanmayanlar
 

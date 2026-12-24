@@ -13,7 +13,7 @@ from hesplan.su_yolu import kayiplar
 from hesplan.uniteler import (
     Unite,
     anma_gucleri,
-    anma_yukleri,
+    en_buyuk_guc,
     ortalama_verim,
     paylastir,
     toplam_debi_m3s,
@@ -195,8 +195,11 @@ def guc_siniri_mw(santral, unite: int = 1) -> float:
 def _tek_unite_gucu(santral) -> float:
     m = santral.makine
     birim = santral.turbin_maks_m3s / m.unite_sayisi
-    # Verim tepesi tam yükün altında olabilir
-    return max(santral_gucu_mw(santral, birim * x, 1) for x in anma_yukleri(m))
+    return en_buyuk_guc(
+        lambda x: santral_gucu_mw(santral, birim * x, 1),
+        max(m.en_az_debi_orani, 0.01),
+        [x for x, _ in m.verim_egrisi or ()],
+    )
 
 
 @lru_cache(maxsize=64)

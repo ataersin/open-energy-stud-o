@@ -20,9 +20,16 @@ from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat
 from hesplan.makine import santral_gucu_mw
 from hesplan.senaryo import Santral
-from hesplan.uniteler import debileri_dagit, gruplar, guc_egrileri
+from hesplan.uniteler import (
+    debileri_dagit,
+    durum_uniteleri,
+    dusu_penceresi,
+    gruplar,
+    guc_egrileri,
+)
 
 TEK_SEFERDE_ADIM = 240  # daha uzun dönem pencerelere bölünür
+DUSU_PAYI_M = 1e-4  # çözücü toleransı ünitenin düşü sınırını aşmasın
 PENCERE_ADIM, BINDIRME_ADIM = 120, 48
 KABA_NOKTA, SIK_NOKTA = 17, 65
 PARCA_PAYI = 1e-3  # bir parçada modelin gerçek gücü aşabileceği en büyük pay
@@ -222,6 +229,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
                 for x in (kaskat.plan_fiyati, kaskat.turbin_tavani_m3s)
             ),
             plan_dusu_m=kaskat.plan_dusu_m,
+            plan_egrisi=kaskat.plan_egrisi,
         )
         cozum = _unite_sec(parca, durum, hedef)
         if cozum is None:
@@ -353,6 +361,21 @@ class _Model(_KaskatModeli):
                 )
             )
             esit_sag.append(np.zeros(n))
+            if kip != "zarf" and kaskat.plan_egrisi and kaskat.plan_egrisi[i]:
+                noktalar = [
+                    _hacim_penceresi(s, kaskat.plan_egrisi[i], sayi, q)
+                    for sayi, (q, _) in zip(sayilar, tablolar, strict=True)
+                ]
+                self._dusu_siniri_ekle(
+                    s,
+                    bas + blok.hacim.start,
+                    adim[grup],
+                    agirlik,
+                    noktalar,
+                    tablo_no,
+                    kucuk,
+                    kucuk_sag,
+                )
             if kaskat.satilan_mw is not None and i == 0:
                 self._sapma_ekle(kaskat, adim[grup], agirlik, p, esit, esit_sag)
             if kip != "secim":
@@ -382,6 +405,27 @@ class _Model(_KaskatModeli):
         self.b_ub = np.concatenate([self.b_ub, *kucuk_sag])
         self.tam_sayi = np.concatenate(self._tam_sayi)
         self._gelir = np.concatenate(self._maliyet)
+
+    def _dusu_siniri_ekle(
+        self, s, hacim_bas, adim, agirlik, noktalar, tablo_no, kucuk, kucuk_sag
+    ) -> None:
+        """Adımın ortalama göl hacmi, çalışan ünitelerin düşü sınırlarının istediği aralıkta kalır.
+
+        Ağırlıkların toplamı ünite çalışırken 1, dururken 0'dır; duran üniteler sınır koymaz."""
+        if not len(agirlik):
+            return
+        rez, n = s.rezervuar, s.adim_sayisi
+        en_az = np.concatenate([noktalar[k][0] for k in tablo_no])
+        en_cok = np.concatenate([noktalar[k][1] for k in tablo_no])
+        t = np.arange(n)
+        satir = np.concatenate([t, t[1:], adim])
+        sutun = np.concatenate([hacim_bas + t, hacim_bas + t[:-1], agirlik])
+        yarim = np.full(2 * n - 1, 0.5)
+        bas = rez.baslangic_hm3
+        kucuk.append((satir, sutun, np.concatenate([-yarim, en_az - rez.min_hm3]), n))
+        kucuk_sag.append(np.full(n, bas - rez.min_hm3))
+        kucuk.append((satir, sutun, np.concatenate([yarim, rez.maks_hm3 - en_cok]), n))
+        kucuk_sag.append(np.full(n, rez.maks_hm3 - bas))
 
     def _sapma_ekle(self, kaskat, adim, agirlik, p, esit, esit_sag) -> None:
         """Üretim - satılan = fazla - eksik. İkisi de fiyatın `sapma_orani` kadarına mal olur."""
@@ -585,6 +629,31 @@ def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool, *egri_ayari):
         tablolar.append((q[secilen], p[secilen]))
         en_buyuk = max(en_buyuk, pay)
     return _sayilar(santral, *egri_ayari)[1:], tablolar, en_buyuk
+
+
+def _hacim_penceresi(s, egri, sayilar, debi) -> tuple[np.ndarray, np.ndarray]:
+    """Bir çalışma durumunda, her debi için adımın ortalama göl hacminin izinli aralığı (hm3)."""
+    santral, rez = s.santral, s.rezervuar
+    alt, ust = dusu_penceresi(santral, durum_uniteleri(santral, tuple(sayilar)))
+    v, h = np.array(egri).T
+    v = np.clip(np.union1d(v, [rez.min_hm3, rez.maks_hm3]), rez.min_hm3, rez.maks_hm3)
+    h = np.interp(v, *np.array(egri).T)
+    kayip = np.array([santral.makine.boru_kaybi(float(q), santral.turbin_maks_m3s) for q in debi])
+    genislik = rez.maks_hm3 - rez.min_hm3 + 1.0
+    en_az, en_cok = alt + kayip + DUSU_PAYI_M, ust + kayip - DUSU_PAYI_M
+    # Gölün hiç veremediği düşü, ulaşılamayan bir hacim ister
+    return (
+        np.where(
+            en_az <= h[0],
+            v[0],
+            np.where(en_az > h[-1], v[-1] + genislik, np.interp(en_az, h, v)),
+        ),
+        np.where(
+            en_cok >= h[-1],
+            v[-1],
+            np.where(en_cok < h[0], v[0] - genislik, np.interp(en_cok, h, v)),
+        ),
+    )
 
 
 def _dis_kabuk(q, p) -> np.ndarray:

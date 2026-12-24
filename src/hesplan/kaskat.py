@@ -32,6 +32,8 @@ class Kaskat:
     turbin_tavani_m3s: tuple[tuple[float, ...], ...] | None = None
     # Farklı ünitelerde güç eğrisinin çizildiği düşü (m, boru kaybından önce); None: anma düşüsü
     plan_dusu_m: tuple[float | None, ...] | None = None
+    # O santralin düşü eğrisi: ünitelerin düşü sınırları her adımda göl hacmiyle denetlenir
+    plan_egrisi: tuple[tuple | None, ...] | None = None
     # Gün içi plan: ilk adımlarda satılmış güç (MW) ve ondan sapmanın fiyata oranla cezası
     satilan_mw: tuple[float, ...] | None = None
     sapma_orani: float | tuple[float, ...] = 0.0  # tek değer veya her satılan adım için

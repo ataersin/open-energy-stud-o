@@ -270,9 +270,20 @@ def net_dusu(santral, toplam_debi: float, brut: float | None) -> float:
     return brut - santral.makine.boru_kaybi(toplam_debi, santral.turbin_maks_m3s)
 
 
-def anma_yukleri(x) -> list[float]:
-    """En büyük gücün arandığı yükler (tam debiye oran): sık bir dizi ve özel eğrinin köşeleri."""
-    return [*(k / 100 for k in range(20, 101)), *(o for o, _ in x.verim_egrisi or () if o > 0)]
+def en_buyuk_guc(guc, en_az: float, koseler=()) -> float:
+    """`guc(yük)` işlevinin en_az ile 1 arasındaki en büyük değeri. Eğri köşeler arasında düzgündür:
+    köşeler ve %1'lik adımlardan sonra en iyi noktanın çevresi iki kez daha sık aranır."""
+    yukler = {en_az, 1.0, *(k / 100 for k in range(math.ceil(100 * en_az), 100))}
+    yukler |= {x for x in koseler if en_az <= x <= 1}
+    en_iyi, en_cok, adim = 1.0, -math.inf, 0.01
+    for _ in range(3):
+        for x in sorted(yukler):
+            p = guc(x)
+            if p > en_cok:
+                en_iyi, en_cok = x, p
+        yukler = {min(1.0, max(en_az, en_iyi + adim * k / 20)) for k in range(-20, 21)}
+        adim /= 20
+    return max(0.0, en_cok)
 
 
 @lru_cache(maxsize=256)
@@ -283,16 +294,26 @@ def anma_gucleri(santral) -> tuple[float, ...]:
     Ortak borudan yalnız o ünitenin suyu geçerken kayıp en azdır. Performans tablosunda daha düşük
     düşünün verimi daha yüksek olabilir; o yüzden öbür ünitelerin de çalıştığı düşülere bakılır."""
     sonuc = []
+    en_dusuk = net_dusu(santral, santral.turbin_maks_m3s, None)
     for u in santral.makine.uniteler:
         if u.etiket_mw is not None:
             sonuc.append(u.etiket_mw)
             continue
-        en_cok, obur = 0.0, santral.turbin_maks_m3s - u.debi_maks_m3s
-        for x, pay in product(anma_yukleri(u), (0, 0.25, 0.5, 0.75, 1) if u.performans else (0,)):
+
+        def guc(x, u=u):
             q = u.debi_maks_m3s * x
-            net = net_dusu(santral, q + pay * obur, None)
-            if net > 0:
-                en_cok = max(en_cok, guc_mw(q, net, _verim(santral, u, q, net)))
+            net = net_dusu(santral, q, None)
+            dusuler = [net]
+            if u.performans:
+                ara = (en_dusuk + (net - en_dusuk) * k / 20 for k in range(20))
+                dusuler += [h for h in (*ara, *u.performans.dusu_m) if en_dusuk <= h <= net]
+            return max(guc_mw(q, h, _verim(santral, u, q, h)) if h > 0 else 0.0 for h in dusuler)
+
+        if u.performans:
+            koseler = [q / u.debi_maks_m3s for q in u.performans.debi_m3s]
+        else:
+            koseler = [x for x, _ in u.verim_egrisi or ()]
+        en_cok = en_buyuk_guc(guc, u.debi_min_m3s / u.debi_maks_m3s, koseler)
         sonuc.append(en_cok / (1 - _iletim(santral, u)))
     return tuple(sonuc)
 
@@ -497,11 +518,25 @@ def durum_uniteleri(santral, durum: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(sorted(i for g, n in secilen for i in g[:n]))
 
 
+def dusu_penceresi(santral, acik) -> tuple[float, float]:
+    """Açık ünitelerin hepsinin çalışabildiği en az ve en çok net düşü, m."""
+    alt, ust = 0.0, math.inf
+    for i in acik:
+        u = santral.makine.uniteler[i]
+        alt, ust = max(alt, u.dusu_min_m or 0.0), min(ust, u.dusu_maks_m or math.inf)
+        if u.performans:
+            alt, ust = max(alt, u.performans.dusu_m[0]), min(ust, u.performans.dusu_m[-1])
+    return alt, ust
+
+
 def guc_egrileri(
     santral, brut: float | None = None, en_az_guc: bool = False
 ) -> list[tuple[tuple[int, ...], np.ndarray, np.ndarray]]:
     """(durum, toplam debi, en çok güç): `brut` düşüsünde (yoksa anma düşüsünde), her aralık seçimi
-    için kesintisiz eğri. `en_az_guc`: aynı debide en az gücün eğrisi; tek ünitede ikisi aynıdır."""
+    için kesintisiz eğri. `en_az_guc`: aynı debide en az gücün eğrisi; tek ünitede ikisi aynıdır.
+
+    `brut` verilirse, o düşüde çalışamayan durumun eğrisi izinli en yakın düşüyle çizilir; hangi
+    adımda çalışabileceğini planlayıcının göl kısıtı belirler."""
     sinirli = brut is not None and brut > santral.net_dusu_m
     sonuc = []
     for durum in calisma_durumlari(santral.makine.uniteler):
@@ -513,6 +548,11 @@ def guc_egrileri(
             nokta = 401 if len(acik) <= 2 else 101
             q = np.linspace(alt.sum(), ust.sum(), nokta if ust.sum() > alt.sum() else 1)
             net = np.array([net_dusu(santral, float(x), brut) for x in q])
+            if brut is not None:
+                pencere = dusu_penceresi(santral, acik)
+                if pencere[0] > pencere[1]:
+                    continue
+                net = np.clip(net, *pencere)
             _, p = _secimde_paylastir(
                 santral, acik, secim, q, net, np.full(len(q), sinirli), en_az_guc, kaba=True
             )

@@ -3,7 +3,7 @@
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from itertools import product
+from itertools import pairwise, product
 
 import numpy as np
 import pytest
@@ -151,6 +151,56 @@ def test_anma_dususunde_calisamayan_unite_yuksek_golde_calisir():
     plan = planla(x)
     assert plan.unite_debisi_m3s[0] == pytest.approx((8, 0)) and not plan.ihlaller
     assert plan.guc_mw[0] == pytest.approx(9.81 * 65 * 8 * 0.9 / 1000)
+
+
+def test_dusu_siniri_her_adimda_gol_hacmiyle_gozetilir():
+    # Başlangıçta 50 m; üniteler en az 59 m ister. Savak yok, 15 m3/s gelir, göl en çok 0,036 hm3 artar.
+    # A: Q = 6 iken göl 1,0324, ortalama 1,0162 hm3, düşü 50 + 20 x 0,0162 / 0,036 = 59 m
+    dusu = {"dusu_min_m": 59, "dusu_maks_m": 70, "etiket_mw": 9}
+    s = replace(santral(A | dusu, B | dusu), savak_maks_m3s=0)
+    egri = ((1, 50), (1.036, 70))
+    x = senaryo(s, [1000], 15, bas=1.0, en_az=1.0, en_cok=1.036, egri=egri)
+    plan = planla(x)
+    assert not plan.ihlaller and plan.unite_debisi_m3s[0] == pytest.approx((6, 0), abs=1e-3)
+    assert plan.guc_mw[0] == pytest.approx(9.81 * 6 * 59 * 0.9 / 1000, rel=1e-4)
+    # Göl en çok 58 m veriyorsa üniteler hiç çalışamaz ve su sığmaz
+    olmaz = replace(x, rezervuar=replace(x.rezervuar, dusu_egrisi=((1, 40), (1.036, 58))))
+    with pytest.raises(CozumYok, match="düşü sınırları"):
+        planla(olmaz)
+
+
+def test_gol_sinirin_iki_yanindayken_yalniz_izinli_adimda_calisir():
+    # B 52 m'nin altında çalışamaz; göl boşalırken düşü 55'ten 45 m'ye iner
+    s = santral(A, B | {"dusu_min_m": 52, "en_az_calisma_saat": 1})
+    x = senaryo(s, [1000] * 6, 0, bas=1.2, en_az=1.0, en_cok=1.2, egri=((1.0, 45), (1.2, 55)))
+    plan = planla(x)
+    assert not plan.ihlaller
+    hacim = [1.2, *plan.hacim_hm3]
+    dusuler = [45 + 50 * ((a + b) / 2 - 1.0) for a, b in pairwise(hacim)]
+    b = [q[1] for q in plan.unite_debisi_m3s]
+    assert any(q > 0 for q in b) and all(h >= 52 for h, q in zip(dusuler, b, strict=True) if q)
+    assert min(dusuler) < 52
+
+
+def test_es_unitede_sinirin_ustundeki_zorunlu_su_gecer():
+    # Net 60 - 12 = 48 m: 8,47584 MW; sınır 2 x 9,81 x 10 x 47 x 0,9 / 1000 = 8,29926 MW
+    m = Makine("sabit", unite_sayisi=2, boru_kaybi_m=12)
+    s = Santral(50, 0.9, 20, makine=m, savak_maks_m3s=0)
+    x = senaryo(s, [1000], 20, bas=1.0, en_az=1.0, en_cok=1.0 + 1e-9, egri=((0, 60), (2, 60)))
+    plan = planla(x)
+    assert plan.turbin_m3s[0] == pytest.approx(20, abs=1e-5) and not plan.ihlaller
+    assert plan.enerji_mwh == pytest.approx(8.29926, rel=1e-6)
+
+
+def test_performans_tablosunun_kosesindeki_guc_sinirin_altinda_kalir():
+    # 9,81 x 7,35 x 50 x 0,95 / 1000 = 3,42491625 MW; verim düşüyle değişmez
+    tablo = {"debi_m3s": [4, 7.35, 8], "dusu_m": [40, 60], "verim": [[0.7, 0.95, 0.7]] * 2}
+    s = santral({"kimlik": "T", "debi_min_m3s": 4, "debi_maks_m3s": 8, "performans": tablo})
+    for q in np.arange(4, 8.001, 0.05):
+        alt, ust = (sum(unite_gucleri_mw(s, (q,), h)) for h in (50, 50.01))
+        assert ust >= alt - 1e-9
+    assert sum(unite_gucleri_mw(s, (7.35,), 50)) == pytest.approx(3.42491625, rel=1e-9)
+    assert sum(unite_gucleri_mw(s, (7.35,), 50.01)) == pytest.approx(3.42491625, rel=1e-6)
 
 
 @pytest.mark.parametrize("farkli", [False, True])
