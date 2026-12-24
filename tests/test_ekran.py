@@ -1,9 +1,11 @@
 """Uygulamanın ekranını gerçek tarayıcıda dener. Tarayıcı yoksa atlanır, GitHub'da atlanmaz."""
 
 import copy
+import csv
 import functools
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -397,6 +399,10 @@ def test_plan_ekrani_tablo_ve_imlec(sayfa):
     satirlar.nth(5).click()
     expect(satirlar.nth(5)).to_have_class("secili")
     expect(sayfa.locator(".saat-tablolari tr.secili")).to_have_count(1)
+    # Yeni çözülen takvim eski motorun kaydı sanılmaz
+    sayfa.get_by_role("tab", name="Formüller").click()
+    expect(sayfa.locator("#f-HES-GUC-02 table")).to_be_visible()
+    expect(sayfa.locator("#formul-motor")).to_have_count(0)
     # Kutudaki üretim, tablodaki saatlik güçlerin toplamıdır
     guc = [
         float(x.replace(".", "").replace(",", "."))
@@ -660,6 +666,18 @@ def test_eski_girdiye_donunce_guncel_sonuc_gosterilir(sayfa):
     expect(sayfa.get_by_label("Çalışma adı")).to_have_value("Simülasyon 2")
 
 
+def rapor_al(p):
+    """Rapor düğmesine basar; yeniden çözülen kaydı, künyeyi, formül CSV'sini ve klasörü verir."""
+    with p.expect_response(lambda c: c.url.endswith("/api/calistir"), timeout=30_000) as cevap:
+        p.evaluate("document.querySelector('[data-is=rapor], #rapor').click()")
+    expect(p.locator("footer")).to_contain_text("Rapor ve Excel dosyaları yazıldı", timeout=30_000)
+    klasor = Path(p.locator("#durum").inner_text().split(": ", 1)[1])
+    metin = (klasor / "rapor.html").read_text(encoding="utf-8")
+    with (klasor / "formuller.csv").open(encoding="utf-8-sig", newline="") as d:
+        satirlar = list(csv.DictReader(d, delimiter=";"))
+    return cevap.value.json(), metin[metin.index("Hesabın künyesi") :], satirlar, klasor
+
+
 def test_kayitli_yatirim_sonucu_sonradan_degismez(sayfa):
     ekrana_git(sayfa, "ekonomi", "ekonomi")
     sayfa.get_by_role("button", name="Ekonomik analiz ekle").click()
@@ -685,6 +703,37 @@ def test_kayitli_yatirim_sonucu_sonradan_degismez(sayfa):
     saatlik_coz(sayfa)
     ekrana_git(sayfa, "senaryo", "kiyas")
     assert npv.all_inner_texts()[1:3] == ilk[1:] and npv.count() == 4
+    # Yalnız yatırım değişti: rapor eski kaydın künyesiyle yeni ekonomiyi karıştırmaz, yeni kayıt alır
+    yatirim_yaz("30")
+    kayit, kunye, satirlar, klasor = rapor_al(sayfa)
+    assert kayit["ekonomi"]["girdi"]["yatirim_tl"][0] == 30e6
+    assert kayit["kunye"]["ozet"] in kunye and "Simülasyon 4" in kunye and "Uyarı" not in kunye
+    npv_csv = {
+        x["simge"]: float(x["deger"].replace(",", "."))
+        for x in satirlar
+        if x["formul"] == "EKO-NPV-01"
+    }
+    assert npv_csv["NPV"] == pytest.approx(kayit["ekonomi"]["npv_tl"], rel=1e-9)
+    assert 30e6 in npv_csv.values()
+    ekonomi = re.sub(r"<[^>]+>|\s+", " ", (klasor / "ekonomi.html").read_text(encoding="utf-8"))
+    assert re.search(r"Birikim +0 +30,0 +0,0 ", ekonomi)  # nakit akışı, 0. yıl, milyon TL
+
+
+def test_baska_motorun_kaydi_ayrica_yazilir(sayfa):
+    def eski_motor(yol):
+        cevap = yol.fetch()
+        veri = cevap.json()
+        veri["kunye"]["motor"]["parmak_izi"] = "eski"
+        yol.fulfill(response=cevap, json=veri)
+
+    sayfa.route("**/api/calistir", eski_motor)
+    saatlik_coz(sayfa)
+    sayfa.get_by_role("tab", name="Formüller").click()
+    expect(sayfa.locator("#formul-motor")).to_contain_text("orijinal hesabın izi değildir")
+    sayfa.unroute("**/api/calistir")
+    kayit, kunye, _, _ = rapor_al(sayfa)  # rapor mevcut motorla yeniden çözülen kayda dayanır
+    assert kayit["kunye"]["motor"]["parmak_izi"] in kunye and "Simülasyon 2" in kunye
+    expect(sayfa.locator("#formul-motor")).to_have_count(0)
 
 
 def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
@@ -723,6 +772,14 @@ def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
     expect(sayfa.locator("footer")).to_contain_text("sonuçları güncel")
     assert len(giden) == 2
+    # Yalnız kaynak değişti (aynı seri bu kez öbür santrale yüklendi): rapor da yeni kaydı anlatır
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.locator("input[type=file][accept*=csv]").set_input_files(dosya)
+    sayfa.locator("dialog").get_by_role("button", name="İkinci").click()
+    expect(sayfa.locator("footer")).to_contain_text("adım okundu")
+    kayit, kunye, _, _ = rapor_al(sayfa)
+    assert kayit["kunye"]["ozet"] in kunye and "Simülasyon 3" in kunye
+    assert "CSV dosyası (İkinci)" in kunye and "Uyarı" not in kunye
 
 
 def test_tarama_ve_belirsizlik(sayfa):
@@ -788,7 +845,7 @@ def test_taramanin_sonucsuz_denemeleri_ve_kunyesi(sayfa):
         kutu.press("Tab")
         expect(sayfa.get_by_label(ad)).to_have_value(deger)
 
-    def csv():
+    def csv_yaz():
         sayfa.locator("#durum").evaluate("e => { e.textContent = ''; }")
         sayfa.get_by_role("button", name="Excel dosyası (CSV)").click()
         expect(sayfa.locator("footer")).to_contain_text(".csv")
@@ -802,7 +859,7 @@ def test_taramanin_sonucsuz_denemeleri_ve_kunyesi(sayfa):
     yaz("Nokta sayısı", "3")
     coz.click()
     expect(sayfa.locator("main")).to_contain_text("3 geçersiz girdi", timeout=60_000)
-    yol, satirlar = csv()
+    yol, satirlar = csv_yaz()
     assert sum('"geçersiz girdi"' in x for x in satirlar) == 3
     assert not any('"çözüldü"' in x or "plan yok" in x for x in satirlar)
     temel = json.loads(yol.with_name(f"{yol.stem}-model.json").read_text("utf-8"))
@@ -845,7 +902,7 @@ def test_taramanin_sonucsuz_denemeleri_ve_kunyesi(sayfa):
     sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
     ekrana_git(sayfa, "senaryo", "tarama")
     expect(sayfa.locator("main")).to_contain_text("3 denemeden 1 tanesi bitti")
-    _, satirlar = csv()
+    _, satirlar = csv_yaz()
     assert f'"Santral";"{ad}"' in satirlar
     assert '"Senaryo";"Baz senaryo"' in satirlar
 
@@ -863,8 +920,48 @@ def test_taramanin_sonucsuz_denemeleri_ve_kunyesi(sayfa):
         sayfa.locator("#santral-sec").select_option(sira)
         coz.click()
         expect(sayfa.locator("main")).to_contain_text("3 geçersiz girdi", timeout=60_000)
-        yol, satirlar = csv()
+        yol, satirlar = csv_yaz()
         assert f'"Santral";"{ad}"' in satirlar
         assert f'"Santralin temel modeldeki sırası";{int(sira) + 1}' in satirlar
         dosyalar.append(yol)
     assert dosyalar[0] != dosyalar[1] and all(x.exists() for x in dosyalar)
+
+
+def test_formul_kartlari_plandaki_sayilari_gosterir(sayfa):
+    kart = sayfa.locator("#f-HES-GUC-02")
+    sayfa.locator("#santral-sec").select_option(index=1)
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.get_by_role("tab", name="Formüller").click()
+    expect(kart).to_contain_text("P = min(Ph, Ps)")
+    expect(kart.locator("table")).to_have_count(0)  # plan yokken sayı yazılmaz
+    with sayfa.expect_response(lambda c: c.url.endswith("/api/calistir")) as cevap:
+        saatlik_coz(sayfa)
+    seri = cevap.value.json()["santraller"][1]
+    sayfa.get_by_role("slider", name="Zaman").fill("20")  # sonuç ekranındaki saat panele de geçer
+    expect(sayfa.locator("#formul-saat")).to_have_value("20")
+    beklenen = f"{seri['guc'][20]:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+    expect(kart.locator("summary")).to_contain_text(f"P = {beklenen} MW")
+    expect(kart).to_contain_text("Sayılar yerine konunca aynısı çıkıyor")
+    kaskat = sayfa.locator("#f-HES-KASKAT-01")
+    kaskat.locator("summary").click()
+    expect(kaskat.locator("table")).to_be_visible()
+    sayfa.locator("#formul-saat").fill("5")
+    expect(kaskat.locator("table")).to_be_visible()  # açılan kart saat değişince açık kalır
+    kart.locator("summary").click()
+    expect(kart.locator("code")).to_be_hidden()
+    sayfa.get_by_role("tab", name="Denetim").click()
+    expect(sayfa.locator("#kunye")).to_contain_text("Hesap motoru")
+    # Rapor: aynı formüller, künye ve Excel dosyası; yazdırırken kartlar açılır
+    sayfa.evaluate("document.querySelector('[data-is=rapor], #rapor')?.click()")
+    expect(sayfa.locator("footer")).to_contain_text(
+        "Rapor ve Excel dosyaları yazıldı", timeout=30_000
+    )
+    klasor = Path(sayfa.locator("#durum").inner_text().split(": ", 1)[1])
+    assert (klasor / "formuller.csv").exists()
+    rapor = sayfa.context.browser.new_page()
+    rapor.goto((klasor / "rapor.html").as_uri())
+    expect(rapor.locator(".kunye")).to_contain_text("Simülasyon 1")
+    assert rapor.locator("details.formul[open]").count() == 0
+    rapor.evaluate("dispatchEvent(new Event('beforeprint'))")
+    assert rapor.locator("details.formul:not([open])").count() == 0
+    rapor.close()

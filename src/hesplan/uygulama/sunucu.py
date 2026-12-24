@@ -19,6 +19,7 @@ from hesplan import (
     finansman,
     fiyat,
     fizibilite,
+    formuller,
     govde,
     gun_ici,
     havza,
@@ -44,6 +45,7 @@ DOSYALAR = {
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
     "/senaryo.js": "text/javascript",
+    "/formul.js": "text/javascript",
     "/tarama.js": "text/javascript",
     "/olcumkural.js": "text/javascript",
     "/grafik.js": "text/javascript",
@@ -133,7 +135,7 @@ def ekran_dili(mesaj: str) -> str:
 
 
 def _disa_aktar(istek):
-    klasor = depo.disa_aktar(istek["proje"])
+    klasor = depo.disa_aktar(istek["proje"], istek.get("kayit"))
     if istek.get("goster"):
         try:
             depo.klasoru_goster(klasor)
@@ -200,6 +202,7 @@ ISLEMLER = {
         "motor": senaryolar.MOTOR,
         "ozet_surumu": senaryolar.OZET_SURUMU,
         "tarama": tarama.PARAMETRELER,
+        "formuller": formuller.kayitlar(),
         "yerel_kayip": YEREL,
         "ptf_tavan": fiyat.AZAMI_FIYAT_TL_MWH,
         "boru_malzemeleri": list(MALZEMELER.values()),
@@ -215,6 +218,7 @@ ISLEMLER = {
     "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True),
     "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
     "calistir": _durdurulabilir(lambda i: model.simulasyon(i["proje"], i.get("kaynaklar", []))),
+    "hesap_izi": lambda i: model.hesap_izi(i["proje"], i["sonuc"], i["santral"], i["adim"]),
     "deneme": _durdurulabilir(lambda i: model.deneme(i["model"], i["katlar"], i["santral"])),
     "tarama_ornekle": lambda i: tarama.ornekle(i["adet"], i["tohum"], i["sapma"], i["korelasyon"]),
     "tarama_kunyesi": lambda i: senaryolar.deneme_kunyesi(i["model"]),

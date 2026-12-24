@@ -6,17 +6,17 @@ from dataclasses import replace
 from html import escape
 from pathlib import Path
 
+from hesplan.iz_rapor import bolum, izler
 from hesplan.kaskat import Kaskat, KaskatSonucu, duz_isletme_kaskat
 from hesplan.planlayici import CozumYok, planla_ayri_ayri, planla_kaskat
 from hesplan.rapor import (
-    VARSAYIM_MAKINE,
-    VARSAYIM_SABIT,
     doldur,
     ortak_kayit,
     plan_csv,
     sayi,
     senaryo_dosyalari,
     svg,
+    varsayim,
 )
 
 
@@ -71,7 +71,9 @@ def _kayit(kaskat, plan, ayri, duz, yol: Path) -> dict:
     }
 
 
-def kaskat_html(kaskat: Kaskat, plan: KaskatSonucu, ayri: KaskatSonucu | None, duz) -> str:
+def kaskat_html(
+    kaskat: Kaskat, plan: KaskatSonucu, ayri, duz, santral_izleri=None, kunye: str = ""
+) -> str:
     ilk = kaskat.santraller[0]
     saatler = [z.strftime("%d.%m %H:%M") for z in ilk.zamanlar]
     grafikler = [("Fiyat", "TL/MWh", ilk.fiyat_tl_mwh, 0, [], 0)]
@@ -100,7 +102,9 @@ def kaskat_html(kaskat: Kaskat, plan: KaskatSonucu, ayri: KaskatSonucu | None, d
             f"<div><span>{ad}</span><strong>{deger}</strong> {birim}</div>"
             for ad, deger, birim in kutular
         ),
-        "VARSAYIM": VARSAYIM_MAKINE if any(r.unite for r in plan.santraller) else VARSAYIM_SABIT,
+        "VARSAYIM": varsayim(kaskat.santraller, plan.santraller),
+        "FORMULLER": bolum(santral_izleri or izler(kaskat, plan.santraller, plan.ustten_gelen_m3s)),
+        "KUNYE": kunye,
         "KARSILASTIRMA": _karsilastirma(kaskat, plan, ayri, duz),
         "GRAFIKLER": "".join(
             f"<figure><figcaption>{escape(ad)} <span>{birim}</span></figcaption>"

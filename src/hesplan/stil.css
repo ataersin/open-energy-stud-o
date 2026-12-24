@@ -30,3 +30,8 @@ summary { cursor: pointer; font-weight: 600; margin-top: 32px; }
 .aciklama i.iki { background: var(--seri2); }
 .eksen { stroke: var(--soluk); }
 .uyari { border-left: 3px solid var(--soluk); padding-left: 12px; }
+.formul { border-bottom: 1px solid var(--izgara); padding: 6px 0; }
+.formul summary { margin: 0; font-weight: 500; }
+.formul td:nth-child(2), .formul td:last-child, .kunye td:last-child { text-align: left; }
+.formul td, .kunye td { white-space: normal; }
+@media print { body { max-width: none; margin: 0; } .formul { break-inside: avoid; } #okuma { display: none; } }

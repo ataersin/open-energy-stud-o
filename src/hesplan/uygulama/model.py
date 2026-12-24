@@ -14,6 +14,7 @@ from itertools import pairwise
 
 from hesplan import plan_denetimi, tarama
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
+from hesplan.formuller import iz
 from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
 from hesplan.makine import TIPLER, dusu_ve_verim, kurulu_guc_mw, net_guc_mw, santral_gucu_mw
 from hesplan.planlayici import CozumYok, planla_ayri_ayri, planla_kaskat
@@ -216,6 +217,7 @@ def calistir(proje: dict) -> dict:
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},
         "denetim": denetim,
+        "kunye": {"motor": senaryolar.MOTOR},
         "sure_s": time.perf_counter() - basla,
     }
 
@@ -223,7 +225,7 @@ def calistir(proje: dict) -> dict:
 def simulasyon(proje: dict, kaynaklar: list) -> dict:
     """Projeye kaydedilecek sonuç: plan, o andaki ekonomi girdisi ve sonucu, kaynaklar ve künye."""
     ekonomi = proje.get("ekonomi")
-    sonuc = calistir(proje) | {"ekonomi": ekonomi and _ekonomi_kaydi(proje, ekonomi)}
+    sonuc = calistir(proje) | {"ekonomi": ekonomi and ekonomi_kaydi(proje, ekonomi)}
     kunye = {
         "ozet_surumu": senaryolar.OZET_SURUMU,
         "motor": senaryolar.MOTOR,
@@ -234,7 +236,7 @@ def simulasyon(proje: dict, kaynaklar: list) -> dict:
     return sonuc | {"kunye": kunye | {"ozet": senaryolar.ozet({"model": proje, "sonuc": sonuc})}}
 
 
-def _ekonomi_kaydi(proje: dict, ekonomi: dict) -> dict:
+def ekonomi_kaydi(proje: dict, ekonomi: dict) -> dict:
     kayit = {"girdi": ekonomi, "hata": None}
     try:
         r = ekonomi_hesapla(proje)
@@ -255,6 +257,14 @@ def deneme(proje: dict, katlar: dict, santral: int) -> dict:
         "enerji_mwh": plan.enerji_mwh,
         "savak_hm3": sum(r.savak_hm3 for r in plan.santraller),
     }
+
+
+def hesap_izi(proje: dict, sonuc: dict, santral: int, adim: int) -> dict:
+    """Kayıttaki plan yeniden çözülmeden, bir adımında kullanılan formüller ve sayıları."""
+    kaskat = kaskata_cevir(proje)
+    return iz(
+        kaskat, sonuc["santraller"], santral, adim, sonuc["ozet"]["gelir_tl"], sonuc.get("ekonomi")
+    )
 
 
 def _su_gostergeleri(senaryo: Senaryo, sonuc) -> dict:
