@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from itertools import pairwise
 
-from hesplan import plan_denetimi
+from hesplan import plan_denetimi, tarama
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
 from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
 from hesplan.makine import TIPLER, dusu_ve_verim, kurulu_guc_mw, net_guc_mw, santral_gucu_mw
@@ -242,6 +242,19 @@ def _ekonomi_kaydi(proje: dict, ekonomi: dict) -> dict:
         return kayit | {"hata": str(hata)}
     alanlar = ("npv_tl", "irr", "lcoe_tl_mwh", "geri_odeme_yil")
     return kayit | {k: r["ana"][k] for k in alanlar}
+
+
+def deneme(proje: dict, katlar: dict, santral: int) -> dict:
+    """Girdileri katsayılarla değişen modelin planı; yalnız özet değerler."""
+    yeni = tarama.uygula({k: proje[k] for k in MODEL_ALANLARI}, katlar, santral)
+    plan = planla_kaskat(kaskata_cevir(yeni))
+    tek = next(iter(katlar.items()), None)
+    return {
+        "deger": tarama.deger(proje, *tek, santral) if tek else None,
+        "gelir_tl": plan.gelir_tl,
+        "enerji_mwh": plan.enerji_mwh,
+        "savak_hm3": sum(r.savak_hm3 for r in plan.santraller),
+    }
 
 
 def _su_gostergeleri(senaryo: Senaryo, sonuc) -> dict:

@@ -722,3 +722,43 @@ def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
     expect(sayfa.locator("footer")).to_contain_text("sonuçları güncel")
     assert len(giden) == 2
+
+
+def test_tarama_ve_belirsizlik(sayfa):
+    ekrana_git(sayfa, "proje", "ayarlar")  # sabit düşüde her deneme bir kez çözülür
+    sayfa.get_by_label("Düşü göl seviyesine göre değişsin").uncheck()
+    ekrana_git(sayfa, "senaryo", "tarama")
+    coz = sayfa.get_by_role("button", name="Denemeleri çöz")
+    satir = sayfa.locator("#tr-tablo tbody tr")
+
+    def yaz(ad, deger):
+        kutu = sayfa.get_by_label(ad)
+        kutu.fill(deger)
+        kutu.press("Tab")
+        expect(sayfa.get_by_label(ad)).to_have_value(deger)
+
+    yaz("Nokta sayısı", "3")
+    coz.click()
+    expect(satir).to_have_count(3, timeout=60_000)
+    expect(satir.nth(1)).to_contain_text("%100")
+    sayfa.get_by_role("button", name="Hassasiyet").click()
+    coz.click()
+    expect(satir.first).to_contain_text("Bugünkü değerler", timeout=60_000)
+    sayfa.get_by_role("button", name="Belirsizlik", exact=True).click()
+    yaz("Deneme sayısı", "10")
+    with sayfa.expect_response("**/api/tarama_dagilim", timeout=60_000):
+        coz.click()
+    expect(satir).to_have_count(2)
+    ilk = satir.first.inner_text()
+    yaz("Tohum", "2")
+    expect(satir).to_have_count(0)  # başka tohumun sonucu gösterilmez
+    yaz("Tohum", "1")
+    expect(satir.first).to_have_text(ilk, use_inner_text=True)
+    sayfa.get_by_role("button", name="Excel dosyası (CSV)").click()
+    expect(sayfa.locator("footer")).to_contain_text("belirsizlik.csv")
+    metin = Path(sayfa.locator("#durum").inner_text().split(": ", 1)[1]).read_text("utf-8-sig")
+    assert '"Tohum";1' in metin and metin.count('"çözüldü"') == 10
+    # Tarama ayarları projeyi değiştirmez
+    sayfa.get_by_role("button", name="Geri al").click()
+    ekrana_git(sayfa, "proje", "ayarlar")
+    expect(sayfa.get_by_label("Düşü göl seviyesine göre değişsin")).to_be_checked()
