@@ -3,6 +3,7 @@
 import { boylamOf, enlemOf, kabartma, pikselBoyu, pikselX, pikselY } from "./arazi.js";
 import { h, sayi } from "./grafik.js";
 import { ucBoyut } from "./uc_boyut.js";
+import { sayiUyarisi } from "./sayioku.js";
 
 const AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const EN_AZ_ZOOM = 5, EN_COK_ZOOM = 14, SU_HIZI = 1.5;  // m/s, taşkın dışı akarsu hızı kabulü
@@ -419,7 +420,7 @@ function barajPaneli(d) {
   return parca;
 }
 function akisBolumu(d, b) {
-  const { iklim: i, akis: a } = d, hucre = (dizi, k, eksi) => { const e = h("input", { value: String(+dizi[k].toFixed(1)).replace(".", ","), "aria-label": `${AYLAR[k]} ${eksi ? "sıcaklık" : "yağış"}`, onchange: u.dene(async () => { const x = u.sayiOku(e.value); if (Number.isNaN(x) || (!eksi && x < 0)) { panelCiz(); throw new Error("Değer değişmedi: geçerli bir sayı yazın."); } yaz(() => { dizi[k] = x; i.kaynak = "elle"; }); await akisHesapla(d); panelCiz(); }) }); return h("td", {}, e); };
+  const { iklim: i, akis: a } = d, hucre = (dizi, k, eksi) => { const e = h("input", { value: String(+dizi[k].toFixed(1)).replace(".", ","), "aria-label": `${AYLAR[k]} ${eksi ? "sıcaklık" : "yağış"}`, onchange: u.dene(async () => { const x = u.sayiOku(e.value); if (Number.isNaN(x) || (!eksi && x < 0)) { const uyari = sayiUyarisi(e.value, "Geçerli bir sayı yazın."); panelCiz(); throw new Error("Değer değişmedi. " + uyari); } yaz(() => { dizi[k] = x; i.kaynak = "elle"; }); await akisHesapla(d); panelCiz(); }) }); return h("td", {}, e); };
   const alt = a.ortalama_m3s * (1 - a.belirsizlik), ust = a.ortalama_m3s * (1 + a.belirsizlik), oran = d.glofas ? d.glofas.ortalama_m3s / a.ortalama_m3s : null, enCok = Math.max(...b.akis);
   const sec = h("select", { id: "h-kaynak", onchange: () => { yaz(() => { d.akis_kaynagi = sec.value; }); panelCiz(); } }, h("option", { value: "yagis" }, "Yağıştan tahmin"), h("option", { value: "glofas", selected: d.akis_kaynagi === "glofas" }, "GloFAS modeli"));
   return [

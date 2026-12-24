@@ -2,6 +2,7 @@
 import { h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, kart, not, olcu, tesis } from "./ekranlar.js";
 import { durumAyari, durumGirdisi, seriKutusu } from "./gunici.js";
+import { sayiUyarisi } from "./sayioku.js";
 
 let u, calisan = false;
 const sonuclar = new Map(), KAPANIS = 2;
@@ -13,7 +14,7 @@ export function gipEkrani() {
   const satilan = a.satilan_mw ?? onayli?.plan_mw ?? null, son = Math.max(24, satilan?.length ?? 24), fiyat = (a.gip_fiyat ??= {});  // anahtar: gün başından saat
   const g = { ...durumGirdisi(), satilan_mw: satilan, gip_fiyat: Array.from({ length: son }, (_, k) => fiyat[`${gun} ${k}`] ?? null), makas_orani: a.makas_orani ?? 0.01 }, anahtar = JSON.stringify(g), r = sonuclar.get(anahtar);
   const hesapla = u.dene(async () => { if (calisan) return; calisan = true; u.bildir("Alım satım planı hesaplanıyor"); u.ciz(); try { sonuclar.set(anahtar, await u.istek("gip", g)); u.bildir("Hesap hazır."); } finally { calisan = false; if (u.gorunum() === "gip") u.ciz(); } });
-  const hucre = (k) => { const e = h("input", { id: `gip-${k}`, inputmode: "decimal", "aria-label": `${ss(k)} GİP fiyatı`, value: fiyat[`${gun} ${k}`] == null ? "" : String(fiyat[`${gun} ${k}`]).replace(".", ","), onchange: () => { const x = e.value.trim() ? u.sayiOku(e.value) : null; if (Number.isNaN(x)) return u.bildir("Fiyat alınmadı: geçerli bir sayı yazın.", true); u.degistir(() => { if (x === null) delete fiyat[`${gun} ${k}`]; else fiyat[`${gun} ${k}`] = x; }); ciz(); } }); return e; };
+  const hucre = (k) => { const e = h("input", { id: `gip-${k}`, inputmode: "decimal", "aria-label": `${ss(k)} GİP fiyatı`, value: fiyat[`${gun} ${k}`] == null ? "" : String(fiyat[`${gun} ${k}`]).replace(".", ","), onchange: () => { const x = e.value.trim() ? u.sayiOku(e.value) : null; if (Number.isNaN(x)) return u.bildir("Fiyat alınmadı. " + sayiUyarisi(e.value, "Geçerli bir sayı yazın."), true); u.degistir(() => { if (x === null) delete fiyat[`${gun} ${k}`]; else fiyat[`${gun} ${k}`] = x; }); ciz(); } }); return e; };
   const acik = Array.from({ length: son - a.saat }, (_, i) => a.saat + i), tarih = h("input", { type: "date", id: "gip-gun", value: gun, onchange: () => { if (tarih.value) { u.degistir(() => { a.gun = tarih.value; }); u.ciz(); } } });
   const saat = h("select", { id: "gip-saat", onchange: () => { u.degistir(() => { a.saat = +saat.value; }); u.ciz(); } }, Array.from({ length: 24 }, (_, k) => h("option", { value: k, selected: k === a.saat }, ss(k)))), s = u.proje().santraller[u.secili()];
   return [baslik("gip", "Gün içi piyasası (GİP)", h("button", { class: "ana", disabled: calisan || !satilan, onclick: hesapla }, calisan ? "Hesaplanıyor…" : "Alım satımı hesapla")),

@@ -13,7 +13,7 @@ from itertools import pairwise
 
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
 from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
-from hesplan.makine import TIPLER, dusu_ve_verim, santral_gucu_mw
+from hesplan.makine import TIPLER, dusu_ve_verim, kurulu_guc_mw, santral_gucu_mw
 from hesplan.planlayici import CozumYok, planla_ayri_ayri, planla_kaskat
 from hesplan.proje import URETIM_ALANLARI, ProjeGirdisi, plandan_girdi, yil_kati
 from hesplan.senaryo import (
@@ -235,8 +235,14 @@ def makine_bilgisi(veri: dict) -> dict:
         "en_az_debi_orani": en_az,
         "boru_kaybi_m": makine.boru_kaybi(santral.turbin_maks_m3s),
         "guc_mw": santral_gucu_mw(santral, santral.turbin_maks_m3s, makine.unite_sayisi),
+        "kurulu_guc_mw": kurulu_guc_mw(santral),
         "dusu_araligi_m": dusu_araligi,
     }
+
+
+def kurulu_guc(veri: dict) -> dict:
+    """Ekranda gösterilen kurulu güç; makinesi seçilmemiş santralde de çalışır."""
+    return {"mw": kurulu_guc_mw(Santral(**veri))}
 
 
 def _kisalt(seri) -> list[float]:

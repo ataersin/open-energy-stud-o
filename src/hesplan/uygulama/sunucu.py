@@ -38,6 +38,8 @@ from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum
 gunluk = logging.getLogger(__name__)
 DOSYALAR = {
     "/uygulama.js": "text/javascript",
+    "/sayioku.js": "text/javascript",
+    "/olcumkural.js": "text/javascript",
     "/grafik.js": "text/javascript",
     "/uygulama.css": "text/css",
     "/arazi.js": "text/javascript",
@@ -196,6 +198,7 @@ ISLEMLER = {
     "epias_cek": lambda i: epias.cek(i["seri"], i["gun"]),
     "epias_goster": lambda i: epias.goster(i["gun"]),
     "epias_ptf": lambda i: epias.ptf_gecmisi(),
+    "kurulu_guc": lambda i: model.kurulu_guc(i["santral"]),
     "iklim": lambda i: cevrim_ici.iklim(i["enlem"], i["boylam"]),
     "akis": _akis,
     "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),

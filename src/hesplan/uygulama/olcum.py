@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from hesplan.denetim import SenaryoHatasi
+from hesplan.sayi import belirsiz, belirsiz_yazisi
 
 SURE_S = 3.0
 SON_BAYT = 200_000
@@ -86,11 +87,31 @@ def modbus(g: dict) -> dict:
     return {"deger": deger, "hata": hata, "zaman": time.time()}
 
 
-def sayi(metin: str) -> float | None:
-    """1.234,5 ve 1234.5 biçimleri."""
-    m = metin.strip().replace("\u00a0", "").replace(" ", "")
-    if "," in m:
-        m = m.replace(".", "").replace(",", ".")
+def _temiz(metin: str) -> str:
+    return metin.strip().replace("\u00a0", "").replace(" ", "")
+
+
+def ondalik_bul(metinler) -> str | None:
+    """Sütundaki öbür değerlerden ondalık ayırıcı. Kanıt yoksa veya çelişiyorsa None."""
+    kanit = set()
+    for m in map(_temiz, metinler):
+        if "," in m:
+            kanit.add("." if m.rfind(".") > m.rfind(",") else ",")
+        elif m.count(".") > 1:
+            kanit.add(",")
+        elif "." in m and not belirsiz(m):
+            kanit.add(".")
+    return kanit.pop() if len(kanit) == 1 else None
+
+
+def sayi(metin: str, ondalik: str | None = None) -> float | None:
+    """1.234,5 ve 1234.5 biçimleri. `ondalik` bilinmiyorsa 12.345 gibi belirsiz yazı hata verir."""
+    m = _temiz(metin)
+    if ondalik is None:
+        if belirsiz(m):
+            raise SenaryoHatasi(belirsiz_yazisi(m))
+        ondalik = "," if m.rfind(",") > m.rfind(".") or m.count(".") > 1 else "."
+    m = m.replace("." if ondalik == "," else ",", "").replace(ondalik, ".")
     try:
         x = float(m)
     except ValueError:
@@ -131,13 +152,22 @@ def dosya(g: dict) -> dict:
     satirlar = [r for r in satirlar if len(r) == len(sutun)]
     if not satirlar:
         raise SenaryoHatasi("Dosyada başlığın altında tamamlanmış satır yok")
-    satir = dict(zip(sutun, satirlar[-1], strict=True))
+    secilen = {"nokta": ".", "virgul": ","}.get(g.get("ondalik"))
+    if ayrac == ",":
+        secilen = "."  # virgül sütun ayırıcıysa ondalık noktadır
     deger, hata = {}, {}
     for ad, k in g["sinyaller"].items():
         s = str(k.get("sutun") or "").strip()
-        if s not in satir:
+        if s not in sutun:
             hata[ad] = "bu adda sütun yok"
-        elif (x := sayi(satir[s])) is None:
+            continue
+        i = sutun.index(s)
+        try:
+            x = sayi(satirlar[-1][i], secilen or ondalik_bul(r[i] for r in satirlar))
+        except SenaryoHatasi as e:
+            hata[ad] = f"{e} veya dosyanın ondalık ayırıcısını seçin"
+            continue
+        if x is None:
             hata[ad] = "değer sayı değil"
         else:
             deger[ad] = x

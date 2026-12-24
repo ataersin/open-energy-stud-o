@@ -61,8 +61,8 @@ export function suyoluEkrani() {
   if (hazir) (async () => {
     const g = hesapGirdisi(), b = boruBilgisi();
     try {
-      const [r, e] = await Promise.all([u.istek("su_yolu", { ...g, darbe: { kapanma_s: b.kapanma_s, kalinlik_mm: b.kalinlik_mm, agiz_derinligi_m: b.agiz_derinligi_m } }), u.istek("boru_egrisi", g)]);
-      const brutGuc = 9.81 * t.turbin_maks_m3s * t.net_dusu_m / 1000, oran = r.kayip_m / t.net_dusu_m, iletim = t.iletim_kaybi_orani ?? 0, boruSonrasi = brutGuc * (1 - oran), makine = boruSonrasi * (1 - t.verim);
+      const [r, e, b2] = await Promise.all([u.istek("su_yolu", { ...g, darbe: { kapanma_s: b.kapanma_s, kalinlik_mm: b.kalinlik_mm, agiz_derinligi_m: b.agiz_derinligi_m } }), u.istek("boru_egrisi", g), u.istek("makine", { santral: t })]);
+      const brutGuc = 9.81 * t.turbin_maks_m3s * t.net_dusu_m / 1000, oran = r.kayip_m / t.net_dusu_m, iletim = t.iletim_kaybi_orani ?? 0, boruSonrasi = brutGuc * (1 - oran), makine = boruSonrasi - b2.guc_mw / (1 - iletim);
       ozet.replaceChildren(h("div", { class: "olculer" }, olcu("Su hızı", sayi(r.hiz_m_s, 1), "m/s"), olcu("Akış", r.rejim), olcu("Reynolds sayısı", bin(r.reynolds)), olcu("Sürtünme kaybı", sayi(r.surtunme_m, 2), "m"), olcu("Yerel kayıp", sayi(r.yerel_m, 2), "m"), olcu("Düşünün kaybı", "%" + sayi(100 * oran, 1))),
         not(ACIKLAMA[r.rejim] + (r.hiz_m_s > 6 ? " Hız 6 m/s üstünde: aşınma ve su darbesi artar, çapı büyütün." : r.hiz_m_s < 2 ? " Hız 2 m/s altında: boru gereğinden pahalı olabilir." : "")));
       yer.replaceChildren(h("div", { class: "ikili" }, ...akisKartlari(r, m, t),

@@ -4,7 +4,7 @@ Kurallar ve kaynaklar: docs/kararlar/0005-makine.md
 """
 
 import math
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from functools import lru_cache
 from itertools import pairwise
 
@@ -227,6 +227,11 @@ def _anma_gucu(santral) -> float:
     n = santral.makine.unite_sayisi if santral.makine else 1
     q = santral.turbin_maks_m3s
     return max(santral_gucu_mw(santral, q * k / 50, n) for k in range(25, 51))
+
+
+def kurulu_guc_mw(santral) -> float:
+    """Santralin net_dusu_m düşüsünde üretebileceği en büyük güç (MW), iletim kaybından önce."""
+    return _anma_gucu(replace(santral, iletim_kaybi_orani=0.0))
 
 
 def dusu_ve_verim(

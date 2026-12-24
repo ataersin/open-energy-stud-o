@@ -3,6 +3,7 @@ import { h, s, sayi } from "./grafik.js";
 import { ikon } from "./ikon.js";
 import { aylikSeri } from "./harita.js";
 import { debiYaz, guc, ort, sonFizibilite, tesis } from "./ekranlar.js";
+import { sayiUyarisi } from "./sayioku.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -92,7 +93,7 @@ export async function isletmeyeAl(b, es) {
       [["Vazgeç", null], ["Modeli kur", () => Object.fromEntries(Object.entries(k).map(([a, x]) => [a, x.e.value.trim() ? u.sayiOku(x.e.value) : null])), true]]);
     if (!c) return false;
     const eksik = Object.entries(c).find(([a, x]) => x === null ? a === "mw" || a === "dusu" : !(x > 0));
-    if (eksik) uyari.textContent = `${{ mw: "Kurulu güç", dusu: "Net düşü", hacim: "Göl hacmi", akis: "Ortalama akış" }[eksik[0]]} için sıfırdan büyük bir sayı yazın.`; else v = c;
+    if (eksik) uyari.textContent = sayiUyarisi(k[eksik[0]].e.value) ?? `${{ mw: "Kurulu güç", dusu: "Net düşü", hacim: "Göl hacmi", akis: "Ortalama akış" }[eksik[0]]} için sıfırdan büyük bir sayı yazın.`; else v = c;
   }
   const akis = v.akis ?? r4(0.4 * v.mw * 1000 / (9.81 * v.dusu * 0.9)), g = { ...v, ad: ad.value.trim() || "Santralim", akis, hacim: v.hacim ?? r4(akis * 0.864), yukseklik: H ?? undefined };
   let not = "";

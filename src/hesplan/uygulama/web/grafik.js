@@ -15,6 +15,7 @@ function kur(el, ozellik, cocuklar) {
 
 const bicimler = {};
 export function sayi(x, basamak = 0) {  // basamak -1: yıl, binlik ayracı yok
+  if (Number.isNaN(x)) return "–";
   if (basamak < 0) return String(Math.round(x));
   const b = (bicimler[basamak] ??= new Intl.NumberFormat("tr-TR", { minimumFractionDigits: basamak, maximumFractionDigits: basamak }));
   return b.format(Math.abs(x) < 0.5 * 10 ** -basamak ? 0 : x);
