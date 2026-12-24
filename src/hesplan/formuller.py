@@ -96,8 +96,8 @@ KAYITLAR = (
         ("H₀", "Boru kaybından önceki düşü", "m"),
         (
             ("V", "Adım başı ve sonu hacminin ortalaması", "hm³", HESAP),
-            ("Vₐ", "Eğride alttaki nokta, hacim", "hm³", GIRDI),
-            ("a", "Alttaki noktada düşü", "m", GIRDI),
+            ("Vₐ", "Eğride alttaki (dışarıda uçtaki) nokta, hacim", "hm³", GIRDI),
+            ("a", "O noktada düşü", "m", GIRDI),
             ("V_b", "Eğride üstteki nokta, hacim", "hm³", GIRDI),
             ("b", "Üstteki noktada düşü", "m", GIRDI),
         ),
@@ -360,7 +360,8 @@ def iz(
         dusu, verim = dusu_ve_verim(s, q, unite, brut)
         sinirsiz = guc_mw(q, dusu, verim) if dusu > 0 and verim > 0 else 0.0
         sinir = guc_siniri_mw(s, unite)
-        kesildi = santral_gucu_mw(s, q, unite, brut) < sinirsiz
+        sinirli = brut is not None and brut > s.net_dusu_m  # makine.santral_gucu_mw ile aynı koşul
+        kesildi = sinirli and santral_gucu_mw(s, q, unite, brut) < sinirsiz
         ekle(
             "HES-GUC-01",
             sinirsiz if kesildi else r["guc"][t],
@@ -374,10 +375,13 @@ def iz(
         ekle(
             "HES-GUC-02",
             r["guc"][t],
-            min(sinirsiz, sinir),
-            "Jeneratör sınırı gücü düşürdü." if kesildi else None,
+            min(sinirsiz, sinir) if sinirli else sinirsiz,
+            ("Jeneratör sınırı gücü düşürdü." if kesildi else None)
+            if sinirli
+            else "Düşü modeldeki net düşünün üstüne çıkmadığı için jeneratör sınırı uygulanmaz.",
+            denklem=None if sinirli else "P = P_h",
             ph=sinirsiz,
-            ps=sinir,
+            ps=sinir if sinirli else None,
         )
         h0 = s.net_dusu_m if brut is None else brut
         kayip = m.boru_kaybi(q, s.turbin_maks_m3s) if m else 0.0
@@ -467,8 +471,9 @@ def _egri(ekle, egri, orta: float, dusu: float) -> None:
     ic = [(p, n) for p, n in pairwise(egri) if p[0] <= orta <= n[0]]
     if not ic:
         uc = egri[0] if orta < egri[0][0] else egri[-1]
-        notu = "Göl eğrinin dışında, uç değer kullanıldı."
-        ekle("HES-DUSU-02", dusu, uc[1], notu, v=orta, va=uc[0], a=uc[1], vb=uc[0], b=uc[1])
+        notu = "Göl eğrinin dışında; ara değer alınmaz, eğrinin ucundaki düşü kullanılır."
+        degerler = {"v": orta, "va": uc[0], "a": uc[1], "vb": None, "b": None}
+        ekle("HES-DUSU-02", dusu, uc[1], notu, denklem="H₀ = a", **degerler)
         return
     (va, a), (vb, b) = ic[0]
     yerine = a + (b - a) * (orta - va) / (vb - va)
@@ -507,8 +512,10 @@ def _kayip(ekle, m, q: float, tam: float) -> None:
         )
 
 
-def deger(x: float) -> str:
-    """Dört anlamlı basamaktan az vermez: 5.001 ile 5.0009 aynı görünmesin."""
+def deger(x: float | None) -> str:
+    """Dört anlamlı basamaktan az vermez: 5.001 ile 5.0009 aynı görünmesin. None: kullanılmadı."""
+    if x is None:
+        return "kullanılmadı"
     if x == 0:
         return "0"
     if abs(x) < 1e-3:

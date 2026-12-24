@@ -168,6 +168,9 @@ def disa_aktar(proje: dict, kayit: dict | None = None) -> Path:
     kaskat, plan, ayri, duz = coz(proje)
     klasor = ana_klasor() / (_dosya(proje.get("ad")).name.removesuffix(UZANTI) + " - rapor")
     klasor.mkdir(parents=True, exist_ok=True)
+    # Aynı adlı önceki rapordan kalan yatırım ve santral dosyası yeni raporun parçası sanılmasın
+    for eski in (klasor / "ekonomi.html", *klasor.glob("plan_[0-9]*.csv")):
+        eski.unlink(missing_ok=True)
     kayit = kayit or {}
     ekonomi = proje.get("ekonomi") and ekonomi_kaydi(proje, proje["ekonomi"])
     adimlar = izler(kaskat, plan.santraller, plan.ustten_gelen_m3s, ekonomi)

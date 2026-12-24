@@ -399,6 +399,10 @@ def test_plan_ekrani_tablo_ve_imlec(sayfa):
     satirlar.nth(5).click()
     expect(satirlar.nth(5)).to_have_class("secili")
     expect(sayfa.locator(".saat-tablolari tr.secili")).to_have_count(1)
+    # Yeni çözülen takvim eski motorun kaydı sanılmaz
+    sayfa.get_by_role("tab", name="Formüller").click()
+    expect(sayfa.locator("#f-HES-GUC-02 table")).to_be_visible()
+    expect(sayfa.locator("#formul-motor")).to_have_count(0)
     # Kutudaki üretim, tablodaki saatlik güçlerin toplamıdır
     guc = [
         float(x.replace(".", "").replace(",", "."))

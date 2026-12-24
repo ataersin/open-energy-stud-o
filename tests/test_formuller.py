@@ -112,7 +112,7 @@ def test_degisken_dusu_ve_jenerator_siniri():
     z = tek_iz(Santral(60, 0.9, 10), 10, t=0, giris=0, can=0, **egri)
     # Adımın ortasında 5 - 0,018 = 4,982 hm3; düşü 40 + 2 x 4,982 = 49,964 m
     assert z["HES-DUSU-02"]["sonuc"] == pytest.approx(49.964)
-    assert z["HES-GUC-02"]["not"] is None
+    assert "uygulanmaz" in z["HES-GUC-02"]["not"]
     assert z["HES-GUC-02"]["sonuc"] == pytest.approx(4.41132156, rel=1e-9)
     z = tek_iz(Santral(45, 0.9, 10), 10, t=0, giris=0, can=0, **egri)
     # 45 m için anma gücü 9,81 x 10 x 45 x 0,9 / 1000
@@ -121,6 +121,37 @@ def test_degisken_dusu_ve_jenerator_siniri():
     assert z["HES-GUC-02"]["degerler"] == pytest.approx([4.41132156, 3.97305], rel=1e-9)
     assert z["HES-GUC-02"]["sonuc"] == pytest.approx(3.97305)
     assert "Jeneratör sınırı" in z["HES-GUC-02"]["not"] and z["HES-GUC-02"]["tutuyor"]
+
+
+def test_sinir_uygulanmayan_dusude_guc_kesilmez():
+    # Tek ünite yarım debide: ortak boru kaybı 12 x 0,5^2 = 3 m, 9,81 x 10 x 47 x 0,9 / 1000 = 4,14963 MW
+    m = Makine("sabit", unite_sayisi=2, boru_kaybi_m=12)
+    for egri in ({}, {"dusu_egrisi": ((0, 40), (10, 50))}):  # sabit düşü ve anma düşüsünün altı
+        z = tek_iz(Santral(50, 0.9, 20, makine=m), 10, unite=1, t=0, giris=0, can=0, **egri)
+        g = z["HES-GUC-02"]
+        assert g["denklem"] == "P = P_h" and g["degerler"][1] is None and g["tutuyor"]
+        assert "uygulanmaz" in g["not"]
+        if not egri:
+            assert g["sonuc"] == g["yerine"] == pytest.approx(4.14963)
+        else:
+            # Orta hacim 5 - 0,018 hm3: düşü 44,982, kayıptan sonra 41,982 m
+            assert g["sonuc"] == pytest.approx(9.81 * 10 * 41.982 * 0.9 / 1000)
+
+
+@pytest.mark.parametrize(("bas", "dusu"), [(1, 40), (9, 60)])
+def test_egrinin_disinda_uc_deger_yazilir(tmp_path, bas, dusu):
+    s = test_kiyas.senaryo(
+        Santral(60, 0.9, 10), 5, 0, hacim=(0, 10, bas), dusu_egrisi=((2, 40), (8, 60))
+    )
+    kaskat = Kaskat("x", (s,))
+    r = simule_kaskat(kaskat, [([5] * 24, [0] * 24)]).santraller
+    formul_csv(izler(kaskat, r), [], tmp_path / "f.csv")
+    with (tmp_path / "f.csv").open(encoding="utf-8-sig", newline="") as d:
+        satirlar = [x for x in csv.DictReader(d, delimiter=";") if x["formul"] == "HES-DUSU-02"]
+    x = {y["simge"]: y["deger"] for y in satirlar}
+    assert {y["denklem"] for y in satirlar} == {"H₀ = a"}
+    assert float(x["a"]) == float(x["H₀"]) == dusu and x["V_b"] == x["b"] == ""
+    assert "eğrinin ucundaki" in satirlar[-1]["not"] and "kullanılmadı" in html(s, r[0], r[0])
 
 
 @pytest.mark.parametrize(
@@ -236,7 +267,13 @@ def test_rapor_kunyesi_ve_formul_dosyasi():
     eski = kayit["kunye"] | {"motor": kayit["kunye"]["motor"] | {"parmak_izi": "eski"}}
     depo.disa_aktar(p, kayit | {"kunye": eski})
     assert "orijinal iz değildir" in (klasor / "rapor.html").read_text(encoding="utf-8")
+    # Önceki raporun yatırım ve santral dosyaları kalmaz, kullanıcının kendi dosyası kalır
+    for ad in ("ekonomi.html", "plan_9.csv", "notum.csv"):
+        (klasor / ad).write_text("eski", encoding="utf-8")
     depo.disa_aktar(p, kayit | {"gelir_tl": 1.0})
+    adlar = {x.name for x in klasor.iterdir()}
+    assert {"plan_1.csv", "plan_2.csv", "notum.csv"} <= adlar
+    assert not adlar & {"ekonomi.html", "plan_9.csv"}
     assert "kayıtla aynı değil" in (klasor / "rapor.html").read_text(encoding="utf-8")
 
 

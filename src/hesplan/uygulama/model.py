@@ -217,6 +217,7 @@ def calistir(proje: dict) -> dict:
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},
         "denetim": denetim,
+        "kunye": {"motor": senaryolar.MOTOR},
         "sure_s": time.perf_counter() - basla,
     }
 

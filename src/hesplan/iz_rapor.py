@@ -55,7 +55,7 @@ def bolum(santral_izleri: list[dict]) -> str:
 def _formul(s: dict) -> str:
     k = FORMUL[s["kimlik"]]
     girdiler = "".join(
-        f"<tr><td>{_alt(simge)}<td>{escape(ad)}<td>{deger(x)}<td>{birim}"
+        f"<tr><td>{_alt(simge)}<td>{escape(ad)}<td>{deger(x)}<td>{birim if x is not None else ''}"
         for (simge, ad, birim, _), x in zip(k.degiskenler, s["degerler"], strict=True)
     )
     simge, ad, birim = k.sonuc
@@ -133,5 +133,5 @@ def formul_csv(santral_izleri: list[dict], kaynaklar: list, yol: Path) -> None:
                 )
 
 
-def _x(x: float) -> str:
-    return f"{x:.10g}".replace(".", ",")
+def _x(x: float | None) -> str:
+    return "" if x is None else f"{x:.10g}".replace(".", ",")
