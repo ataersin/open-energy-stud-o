@@ -5,6 +5,7 @@ import { ikon } from "./ikon.js";
 import { neden } from "./neden.js";
 import { aylar, cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { sayiUyarisi } from "./sayioku.js";
+import { saatTablosu } from "./uniteler.js";
 
 const GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"], KISA_GUN = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"], UFUK = [[1, "Günlük"], [3, "3 günlük"], [7, "Haftalık"], [30, "Aylık"]];
 const sonuclar = new Map();
@@ -119,7 +120,7 @@ function plan(v, s, a, degis) {
       h("span", { class: "serit", "aria-hidden": "true" }, Array.from({ length: 24 }, (_, k) => h("i", { class: x.araliklar.some(([b, c]) => k >= b && k < c) ? "acik" : null }))), h("small", {}, `PTF ${sayi(x.fiyat_tl_mwh)}`), h("small", {}, `Su ${debiYaz(x.gelen_m3s)} m³/s`));
   });
   const gunluk = h("div", {}), saatlik = h("div", { class: "saat-tablolari" }), aciklama = h("div", { class: "neden", "aria-live": "polite" });
-  const acikla = (k) => { saat = k; saatlik.querySelectorAll("tbody tr").forEach((e, j) => e.classList.toggle("secili", j === k)); const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` })); };
+  const acikla = (k) => { saat = k; saatlik.querySelectorAll("tbody tr").forEach((e, j) => e.classList.toggle("secili", j === k)); const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` }), saatTablosu(sn, 24 * secili + k) ?? ""); };
   function sec(i) {
     secili = i; kutular.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
     const x = g[i], d = (dizi) => dizi.slice(24 * i, 24 * i + 24);

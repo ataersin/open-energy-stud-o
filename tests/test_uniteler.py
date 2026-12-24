@@ -7,7 +7,9 @@ from itertools import product
 
 import numpy as np
 import pytest
+from test_fizibilite import girdi as _fizibilite_girdisi
 
+from hesplan import dinamik, fizibilite, masa, tarama
 from hesplan.degisken_dusu import planla_degisken
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import Kaskat, simule_kaskat
@@ -23,6 +25,7 @@ from hesplan.uniteler import (
     toplam_debi_m3s,
     unite_gucleri_mw,
 )
+from hesplan.uygulama import depo, model, senaryolar
 
 TR = timezone(timedelta(hours=3))
 A = {"kimlik": "A", "turbin_tipi": "sabit", "verim": 0.9, "debi_min_m3s": 4, "debi_maks_m3s": 8}
@@ -341,3 +344,68 @@ def test_json_dosyasindan_okunur():
     m = Makine.sozlukten(veri)
     assert m == Makine(uniteler=[A, B | {"yasak_bolgeler": [[4, 5]]}])
     assert (m.unite_sayisi, m.uniteler[1].araliklar) == (2, ((3, 4.0), (5.0, 6)))
+
+
+def iki_uniteli_proje():
+    p = depo.ornek_ac("tek")
+    s = p["santraller"][0]["santral"]
+    q = s["turbin_maks_m3s"]
+    uniteler = [
+        {"kimlik": "Büyük", "debi_maks_m3s": 0.7 * q, "verim": 0.92, "start_gideri_tl": 500},
+        {
+            "kimlik": "Küçük",
+            "debi_maks_m3s": 0.3 * q,
+            "verim": 0.86,
+            "turbin_tipi": "kaplan",
+            "durdurma_gideri_tl": 80,
+        },
+    ]
+    m = {k: v for k, v in (s.get("makine") or {}).items() if k.startswith("boru")}
+    s |= {
+        "makine": m | {"uniteler": uniteler},
+        "verim": 0.7 * 0.92 + 0.3 * 0.86,
+        "turbin_maks_m3s": 0.7 * q + 0.3 * q,
+    }
+    return p
+
+
+def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
+    monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path))
+    p = iki_uniteli_proje()
+    kayit = model.simulasyon(p, {})
+    s = kayit["santraller"][0]
+    assert s["unite_adlari"] == ["Büyük", "Küçük"]
+    for t, (q, g) in enumerate(zip(s["unite_debi"], s["unite_guc"], strict=True)):
+        assert sum(q) == pytest.approx(
+            s["turbin"][t], abs=2e-5
+        )  # seriler 7 anlamlı basamakla saklanır
+        assert sum(g) == pytest.approx(
+            s["guc"][t], abs=2e-5
+        )  # seriler 7 anlamlı basamakla saklanır
+        satirlar = model.hesap_izi(p, kayit, 0, t)["satirlar"]
+        assert all(x["tutuyor"] for x in satirlar)
+        assert ("HES-UNITE-01" in {x["kimlik"] for x in satirlar}) == (sum(q) > 0)
+    klasor = depo.disa_aktar(p, None)
+    (csv,) = [y for y in klasor.rglob("*.csv") if "Büyük_m3s;Büyük_mw" in y.read_text("utf-8-sig")]
+    satirlar = [x.split(";") for x in csv.read_text("utf-8-sig").splitlines()]
+    assert {len(x) for x in satirlar} == {len(satirlar[0])}
+
+
+def test_es_unite_isteyen_hesaplar_acik_hata_verir():
+    santral_ = iki_uniteli_proje()["santraller"][0]["santral"]
+    for hesap in (masa.bakim, dinamik.turbin_ici):
+        with pytest.raises(SenaryoHatasi, match="yalnız eş ünitelerle"):
+            hesap(_fizibilite_girdisi() | {"santral": santral_})
+    with pytest.raises(SenaryoHatasi, match="yalnız eş ünitelerle"):
+        fizibilite.fizibilite(_fizibilite_girdisi() | {"santral": santral_})
+    with pytest.raises(SenaryoHatasi, match="taranamaz"):
+        tarama.uygula({"santraller": [{"santral": santral_}]}, {"verim": 1.1})
+
+
+def test_senaryo_farki_uniteyi_kimlikle_bulur():
+    once, sonra = iki_uniteli_proje(), iki_uniteli_proje()
+    u = sonra["santraller"][0]["santral"]["makine"]["uniteler"]
+    u.reverse()
+    u[0]["durum"] = "bakim"
+    (fark,) = senaryolar.farklar(once, sonra)
+    assert (fark["yer"], fark["ad"], fark["sonra"]) == ("1. santral, Küçük", "Durum", "bakim")

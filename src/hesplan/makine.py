@@ -148,6 +148,12 @@ FARKLI_UNITE_MESAJI = (
 )
 
 
+def es_unite_iste(santral: dict) -> None:
+    """Eş ünite varsayan hesapların başında; farklı ünitelerde sessizce yanlış sonuç çıkmasın."""
+    if (santral.get("makine") or {}).get("uniteler"):
+        raise SenaryoHatasi(FARKLI_UNITE_MESAJI)
+
+
 def boru_kaybi_m(
     debi_m3s: float,
     cap_m: float,
