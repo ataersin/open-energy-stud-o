@@ -15,9 +15,10 @@ const haftaGunu = (iso) => (new Date(iso + "T00:00Z").getUTCDay() + 6) % 7, kisa
 const debiBasamak = (g) => Math.max(...g.map((x) => x.gelen_m3s)) < 10 ? 2 : 1;
 const para = (x) => Math.abs(x) >= 1e6 ? `${sayi(x / 1e6, 1)} mn` : `${sayi(x / 1e3)} bin`;
 
+const yarinki = () => ekle(u.acilis().bugun, 1);  // gün öncesi piyasasında yarın satılır
+export const varsayilan = () => (tesis().isletme ??= { gun: 7, baslangic: yarinki(), hacim_hm3: u.proje().santraller[u.secili()].rezervuar.baslangic_hm3, gunluk: [] });
 function ayar() {
-  const s = u.proje().santraller[u.secili()], t = tesis();
-  const yarin = ekle(u.acilis().bugun, 1), i = (t.isletme ??= { gun: 7, baslangic: yarin, hacim_hm3: s.rezervuar.baslangic_hm3, gunluk: [] });  // gün öncesi piyasasında yarın satılır
+  const yarin = yarinki(), i = varsayilan();
   if (acilan !== u.projeNo()) { acilan = u.projeNo(); if (i.baslangic < u.acilis().bugun) i.baslangic = yarin; }  // eski proje geçmiş günde açılmasın
   return i;
 }

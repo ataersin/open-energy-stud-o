@@ -14,6 +14,9 @@ export const ustGirdi = (p) => Object.fromEntries(Object.entries(p).filter(([k])
 const girdisi = (s) => s.girdi ?? ustGirdi(u.proje());
 export const sonuclari = (id = u.proje().senaryo) => u.proje().calismalar.filter((c) => c.senaryo === id);
 
+// Varsayılan gösterilen sonuç: güncel olanların sonuncusu, yoksa en son kayıt
+export const gosterilen = (id) => { const l = sonuclari(id); return l.findLast((c) => !u.eskilik(c) && !u.ekonomiEski(c)) ?? l.findLast((c) => !u.eskilik(c)) ?? l.at(-1); };
+
 // Üst düzeydeki girdiyi eski senaryoya yazar, yeni senaryonunkini açar
 export function yerDegistir(id) {
   const p = u.proje(), yeni = bul(id);
@@ -29,14 +32,14 @@ export function dondur(x) {
 }
 
 // ---- Durum ----
-const NEDEN = { model: "girdiler değişti", motor: "hesap motoru değişti", degismis: "kayıt dosyada değiştirilmiş" };
+const NEDEN = { model: "girdiler değişti", motor: "hesap motoru değişti", kunyesiz: "eski sürümle çözülmüş, künyesi yok", degismis: "kayıt dosyada değiştirilmiş" };
 export const eskiNedeni = (c) => NEDEN[u.eskilik(c)] ?? "";
 function durumu(s) {
-  const c = sonuclari(s.id).at(-1), hata = u.cozumHatasi(s);
+  const c = gosterilen(s.id), hata = u.cozumHatasi(s);
   if (u.ilerleme()?.simdi === s.id) return ["Hesaplanıyor", "mavi", c];
   if (hata) return [`Çözülemedi: ${hata}`, "kotu", c];
   if (!c) return ["Hesaplanmadı", "", c];
-  return u.eskilik(c) ? [`Eski sonuç: ${eskiNedeni(c)}`, "", c] : ["Güncel", "iyi", c];
+  return u.eskilik(c) ? [`Eski sonuç: ${eskiNedeni(c)}`, "", c] : u.ekonomiEski(c) ? ["Plan güncel, ekonomi girdileri değişti", "", c] : ["Güncel", "iyi", c];
 }
 
 // ---- Senaryo işlemleri ----
@@ -113,21 +116,19 @@ export const farkMetni = (f) => f.once === null && f.sonra === null ? ["", "fark
 function farkKarti(a) {
   const digerleri = u.proje().senaryolar.filter((s) => s !== a), ust = digerleri.find((s) => s.id === farkUstu) ?? bul(a.ust) ?? digerleri[0], yer = h("div", {}, not("Farklar bulunuyor"));
   const sec = h("select", { "aria-label": "Farkın alınacağı senaryo", onchange: () => { farkUstu = sec.value; u.ciz(); } }, digerleri.map((s) => h("option", { value: s.id, selected: s === ust }, s.ad)));
-  u.istek("senaryo_farki", { once: girdisi(ust), sonra: girdisi(a) }).then((liste) => yer.replaceChildren(liste.length
+  u.istek("senaryo_farki", { once: u.tamGirdi(ust), sonra: u.tamGirdi(a) }).then((liste) => yer.replaceChildren(liste.length
     ? h("div", { class: "tablo" }, h("table", { id: "farklar" }, h("thead", {}, h("tr", {}, ["Yer", "Girdi", ust.ad, a.ad, "Birim"].map((x) => h("th", {}, x)))), h("tbody", {}, liste.map((f) => h("tr", {}, h("td", {}, f.yer), h("td", {}, f.ad), farkMetni(f).map((x) => h("td", {}, x)), h("td", {}, f.birim))))))
-    : not("Girdiler aynı.")), (e) => yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message)));
+    : not(u.senaryoMetni(ust) === u.senaryoMetni(a) ? "Girdiler aynı." : "Hesap modelleri farklı, ama fark bu tabloda gösterilemiyor.")), (e) => yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message)));
   return kart(null, h("div", { class: "ust" }, h("h2", {}, "Girdi farkları, şuna göre:"), sec), yer);
 }
 
 // ---- Karşılaştırma ekranı ----
-const paralar = new Map();  // simülasyonun yatırım sonucu
-export const paralariSil = () => paralar.clear();
 let kiyasSecimi = null;  // {proje, kimlikler}; boşsa her senaryonun son sonucu
 export const sonucAdi = (c) => u.proje().senaryolar.length > 1 ? `${bul(c.senaryo).ad}, ${c.ad}` : c.ad;
 function kiyasListesi() {
   const p = u.proje();
   if (kiyasSecimi?.proje === p) { const l = p.calismalar.filter((c) => kiyasSecimi.kimlikler.has(c.id)); if (l.length) return l; }
-  const son = p.senaryolar.map((s) => sonuclari(s.id).at(-1)).filter(Boolean);
+  const son = p.senaryolar.map((s) => gosterilen(s.id)).filter(Boolean);
   return son.length > 1 ? son : p.calismalar;
 }
 // Sonuçlar aynı koşulda değilse nedenleri
@@ -141,6 +142,8 @@ export function uyarilar(liste) {
   if (farkli((c) => c.sonuc.kunye?.motor ?? null)) l.push("Sonuçlar farklı hesap motoru sürümleriyle bulundu. Karşılaştırmadan önce yeniden çözün.");
   const eski = liste.filter((c) => u.eskilik(c));
   if (eski.length) l.push(`Güncel olmayan sonuç: ${eski.map((c) => `${sonucAdi(c)} (${eskiNedeni(c)})`).join("; ")}.`);
+  const para = liste.filter((c) => c.sonuc.ekonomi && u.ekonomiEski(c));
+  if (para.length) l.push(`Ekonomi girdileri çözümden sonra değişti: ${para.map(sonucAdi).join("; ")}. Tabloda çözüm anındaki değerler var; yenileri için senaryoyu yeniden çözün.`);
   return l;
 }
 // Satır: [ad, birim, değerler, basamak, fark yazılsın mı]
@@ -160,23 +163,18 @@ function gostergeler(liste) {
   }
   return satirlar.filter(([, , d]) => d.some((x) => x !== null));
 }
-const YATIRIM = [["NPV", "milyon TL", (e) => e.ana.npv_tl / MN, 1], ["IRR", "%", (e) => e.ana.irr === null ? "yok" : 100 * e.ana.irr, 1], ["LCOE", "TL/MWh", (e) => e.ana.lcoe_tl_mwh ?? "yok", 0], ["Geri ödeme", "yıl", (e) => e.ana.geri_odeme_yil ?? "ödemiyor", 1]];
+const MNTL = "milyon TL";
+function yatirimSatirlari(liste) {  // çözüm anında kaydedilen değerler; sonradan yeniden hesaplanmaz
+  if (!liste.some((c) => c.sonuc.ekonomi)) return [];
+  const al = (f) => liste.map((c) => { const e = c.sonuc.ekonomi; return !e ? "kayıtta yok" : e.hata ? "hesaplanamadı" : f(e); });
+  return [["Yatırım toplamı", MNTL, al((e) => e.girdi.yatirim_tl.reduce((a, x) => a + x, 0) / MN), 1], ["NPV", MNTL, al((e) => e.npv_tl / MN), 1], ["IRR", "%", al((e) => e.irr === null ? "yok" : 100 * e.irr), 1], ["LCOE", "TL/MWh", al((e) => e.lcoe_tl_mwh ?? "yok"), 0], ["Geri ödeme", "yıl", al((e) => e.geri_odeme_yil ?? "ödemiyor"), 1]];
+}
 const hucre = (x, basamak) => x === null || x === undefined ? "yeniden çözün" : typeof x === "number" ? sayi(x, basamak) : x;
 const oran = (x, ilk) => typeof x === "number" && typeof ilk === "number" && Math.abs(ilk) > 1e-9 && x !== ilk ? 100 * (x - ilk) / Math.abs(ilk) : null;
 export function kiyasEkrani() {
   const p = u.proje(), liste = kiyasListesi(), satirlar = gostergeler(liste), uyari = uyarilar(liste);
   const satir = ([ad, birim, d, basamak, fark]) => h("tr", {}, h("td", {}, ad + (birim ? ` (${birim})` : "")), d.map((x, i) => { const f = fark && i ? oran(x, d[0]) : null; return h("td", {}, hucre(x, basamak), f !== null && h("small", {}, ` ${f > 0 ? "+" : "−"}%${sayi(Math.abs(f), 1)}`)); }));
-  const ekonomi = liste.map((c) => girdisi(bul(c.senaryo)).ekonomi ?? null), yatirim = ekonomi.some(Boolean) ? YATIRIM.map(([ad, birim, al, basamak]) => [ad, birim, liste.map((c, i) => ekonomi[i] ? "hesaplanıyor" : "girdi yok"), basamak, false, al]) : [];
-  const yatirimGovde = h("tbody", {}, yatirim.map(satir));
-  if (yatirim.length) u.dene(async () => {
-    for (const [i, c] of liste.entries()) {
-      if (!ekonomi[i]) continue;
-      const k = c.id + JSON.stringify(ekonomi[i]);
-      if (!paralar.has(k)) paralar.set(k, await u.istek("ekonomi", { proje: { ...c.model, ekonomi: ekonomi[i] } }).catch(() => null));
-      yatirim.forEach((s) => { s[2][i] = paralar.get(k) ? s[5](paralar.get(k)) : "hesaplanamadı"; });
-      yatirimGovde.replaceChildren(...yatirim.map(satir));
-    }
-  })();
+  const yatirim = yatirimSatirlari(liste);
   const farkli = girdiTablosu(liste), basliklar = (ilk) => h("thead", {}, h("tr", {}, h("th", {}, ilk), liste.map((c) => h("th", {}, sonucAdi(c)))));
   const secim = h("details", { class: "kart" }, h("summary", {}, `Karşılaştırılan sonuçlar: ${liste.length} / ${p.calismalar.length}`), p.calismalar.map((c) => {
     const kutu = h("input", { type: "checkbox", checked: liste.includes(c), onchange: () => { const k = new Set(liste.map((x) => x.id)); if (kutu.checked) k.add(c.id); else k.delete(c.id); if (!k.size) { kutu.checked = true; return; } kiyasSecimi = { proje: p, kimlikler: k }; u.ciz(); } });
@@ -185,15 +183,15 @@ export function kiyasEkrani() {
   const indir = u.dene(async () => {
     const s = (x) => typeof x === "number" ? String(+x.toPrecision(12)).replace(".", ",") : `"${String(x ?? "yeniden çözün").replaceAll('"', '""')}"`;
     const tablo = [["Gösterge", "Birim", ...liste.map(sonucAdi)], ...[...satirlar, ...yatirim].map(([ad, birim, d]) => [ad, birim, ...d]), [], ["Girdi", "", ...liste.map(sonucAdi)], ...farkli.map(([ad, d]) => [ad, "", ...d]), [],
-      ["Çözüm zamanı", "", ...liste.map((c) => zaman(c.zaman))], ["Hesap motoru", "", ...liste.map((c) => { const m = c.sonuc.kunye?.motor; return m ? `${m.surum} (${m.parmak_izi}), ${m.cozucu}` : "eski sürüm"; })], ["Girdi ve sonuç özeti", "", ...liste.map((c) => c.sonuc.kunye?.ozet ?? "yok")], ...uyari.map((x) => ["Uyarı", "", x])];
+      ["Çözüm zamanı", "", ...liste.map((c) => zaman(c.zaman))], ["Hesap motoru", "", ...liste.map((c) => { const m = c.sonuc.kunye?.motor; return m ? `${m.surum} (${m.parmak_izi}), ${m.cozucu}` : "eski sürüm"; })], ["Girdi ve sonuç özeti", "", ...liste.map((c) => c.sonuc.kunye?.ozet ?? "yok")], ["Veri kaynağı", "", ...liste.map((c) => (c.sonuc.kunye?.kaynaklar ?? []).map(([, ad, metin]) => `${ad}: ${metin}`).join("; ") || "bilinmiyor")], ...uyari.map((x) => ["Uyarı", "", x])];
     const r = await u.istek("belge_yaz", { proje_adi: p.ad, ad: "senaryo-karsilastirma.csv", metin: tablo.map((r2) => r2.map(s).join(";")).join("\r\n") + "\r\n", goster: true });
     u.bildir(`Karşılaştırma yazıldı: ${r.dosya}`);
   });
   return [h("div", { class: "ust" }, h("h1", {}, "Karşılaştırma"), h("div", { class: "sag ust" }, h("button", { onclick: indir }, "Excel dosyası (CSV)"))),
     ...uyari.map(bilgi), secim,
-    h("div", { class: "kart tablo" }, h("table", { id: "kiyas-tablosu" }, basliklar("Sonuç"), h("tbody", {}, satirlar.map(satir)), yatirim.length > 0 && yatirimGovde), not("Yüzdeler ilk sütuna göredir.")),
+    h("div", { class: "kart tablo" }, h("table", { id: "kiyas-tablosu" }, basliklar("Sonuç"), h("tbody", {}, [...satirlar, ...yatirim].map(satir))), not("Yüzdeler ilk sütuna göredir.")),
     h("div", { class: "kart tablo" }, h("h2", {}, "Farklı girdiler"), farkli.length ? h("table", {}, basliklar("Girdi"), h("tbody", {}, farkli.map(([ad, d]) => h("tr", {}, h("td", {}, ad), d.map((x) => h("td", {}, x)))))) : h("p", {}, "Tablodaki özet girdiler aynı. Fark, saatlik verinin dağılımında veya santral adlarında olabilir.")),
-    yatirim.length > 0 && not("Yatırım göstergeleri, her senaryonun kendi Ayrıntılı ekonomi girdileriyle hesaplanır. Yatırım tutarı kendiliğinden değişmez: daha büyük türbin veya boru denediğiniz senaryoda tutarı da değiştirin.")];
+    yatirim.length > 0 && not("Yatırım göstergeleri, senaryo çözüldüğü andaki Ayrıntılı ekonomi girdileriyle hesaplanıp kaydedilmiştir. Yatırım tutarı kendiliğinden değişmez: daha büyük türbin veya boru denediğiniz senaryoda tutarı da değiştirin.")];
 }
 function girdiTablosu(liste) {
   const yaz = (x) => x == null ? "" : String(+x.toPrecision(12)).replace(".", ","), girdi = (ad, al) => [ad, liste.map((c) => al(c.model))], ortalama = (d, b) => sayi(d.reduce((a, x) => a + x, 0) / d.length, b);

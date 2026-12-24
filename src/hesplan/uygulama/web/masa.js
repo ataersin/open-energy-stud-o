@@ -90,8 +90,9 @@ export async function takipEkrani() {
 
 // ---- Bakım zamanı ----
 const bakimlar = new Map();
+export const varsayilan = () => (tesis().bakim ??= { gun: 14 });
 export function bakimEkrani() {
-  const a = (tesis().bakim ??= { gun: 14 }), g = { ...hesapGirdisi(), bakim_gun: a.gun }, k = JSON.stringify(g), yer = h("div", {}), r = bakimlar.get(k);
+  const a = varsayilan(), g = { ...hesapGirdisi(), bakim_gun: a.gun }, k = JSON.stringify(g), yer = h("div", {}), r = bakimlar.get(k);
   const bas = (x) => yer.replaceChildren(h("p", { class: "bilgi iyi" }, `En ucuz dönem ${kisa(x.en_iyi.tarih)} başlangıçlı ${x.gun} gün: kayıp ${sayi(x.en_iyi.kayip_tl)} TL. En pahalı dönem ${kisa(x.en_kotu.tarih)}: ${sayi(x.en_kotu.kayip_tl)} TL.`),
     kart(null, egri({ baslik: `${x.gun} günlük bakımın kaybettirdiği gelir`, birim: "bin TL", xBirim: "yılın günü, bakımın başlangıcı", basamak: 0, xBasamak: 0, seriler: [{ ad: "Kayıp", renk: RENK.turuncu, alan: true, noktalar: x.satirlar.map((s, i) => [7 * i + 1, s.kayip_tl / 1e3]) }], dikey: [["en ucuz", 7 * x.satirlar.findIndex((s) => s.tarih === x.en_iyi.tarih) + 1]], not: x.unite > 1 ? `Santralin ${x.unite} ünitesinden biri durur, diğerleri çalışır.` : "Tek ünite olduğu için santral tamamen durur." })),
     kart(null, cubuk({ baslik: "Ay ay ortalama kayıp", birim: "bin TL", etiketler: aylar, seriler: [{ ad: "Kayıp", renk: RENK.mavi, veri: aylar.map((_, m) => { const l = x.satirlar.filter((s) => +s.tarih.slice(0, 2) === m + 1); return l.reduce((t, s) => t + s.kayip_tl, 0) / l.length / 1e3; }) }] })));

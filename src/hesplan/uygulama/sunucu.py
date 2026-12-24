@@ -149,12 +149,10 @@ def _isaret(kimlik: str) -> threading.Event:
 
 
 def _calistir(istek):
-    kimlik = istek.get("is")
-    if kimlik is None:
-        return model.calistir(istek["proje"])
+    kimlik = istek.get("is", "")
     try:
         with izle(_isaret(kimlik)):
-            return model.calistir(istek["proje"])
+            return model.simulasyon(istek["proje"], istek.get("kaynaklar", []))
     finally:
         _isler.pop(kimlik, None)
 
@@ -191,6 +189,7 @@ ISLEMLER = {
         "son": depo.otomatik_ac(),
         "bugun": isletme.bugun(),
         "motor": senaryolar.MOTOR,
+        "ozet_surumu": senaryolar.OZET_SURUMU,
         "yerel_kayip": YEREL,
         "ptf_tavan": fiyat.AZAMI_FIYAT_TL_MWH,
         "boru_malzemeleri": list(MALZEMELER.values()),

@@ -164,7 +164,7 @@ def calistir(proje: dict) -> dict:
     kaskat, plan, ayri, duz = coz(proje)
     ihlal = next((i for s in duz.santraller for i in s.ihlaller), None)
     denetim = plan_denetimi.denetle(kaskat, plan)
-    sonuc = {
+    return {
         "zaman": [z.strftime("%d.%m %H:%M") for z in kaskat.santraller[0].zamanlar],
         "adim_saat": kaskat.santraller[0].adim_saat,
         "fiyat": list(kaskat.santraller[0].fiyat_tl_mwh),
@@ -218,8 +218,30 @@ def calistir(proje: dict) -> dict:
         "denetim": denetim,
         "sure_s": time.perf_counter() - basla,
     }
-    kunye = {"motor": senaryolar.MOTOR, "ayarlar": senaryolar.AYARLAR}
-    return sonuc | {"kunye": kunye | {"ozet": senaryolar.ozet(proje, sonuc)}}
+
+
+def simulasyon(proje: dict, kaynaklar: list) -> dict:
+    """Projeye kaydedilecek sonuç: plan, o andaki ekonomi girdisi ve sonucu, kaynaklar ve künye."""
+    ekonomi = proje.get("ekonomi")
+    sonuc = calistir(proje) | {"ekonomi": ekonomi and _ekonomi_kaydi(proje, ekonomi)}
+    kunye = {
+        "ozet_surumu": senaryolar.OZET_SURUMU,
+        "motor": senaryolar.MOTOR,
+        "ayarlar": senaryolar.AYARLAR,
+        "kaynaklar": kaynaklar,
+    }
+    sonuc["kunye"] = kunye
+    return sonuc | {"kunye": kunye | {"ozet": senaryolar.ozet({"model": proje, "sonuc": sonuc})}}
+
+
+def _ekonomi_kaydi(proje: dict, ekonomi: dict) -> dict:
+    kayit = {"girdi": ekonomi, "hata": None}
+    try:
+        r = ekonomi_hesapla(proje)
+    except SenaryoHatasi as hata:  # örneğin kısa dönem yıla oranlanmadı; plan yine geçerlidir
+        return kayit | {"hata": str(hata)}
+    alanlar = ("npv_tl", "irr", "lcoe_tl_mwh", "geri_odeme_yil")
+    return kayit | {k: r["ana"][k] for k in alanlar}
 
 
 def _su_gostergeleri(senaryo: Senaryo, sonuc) -> dict:

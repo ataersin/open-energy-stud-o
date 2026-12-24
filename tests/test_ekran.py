@@ -599,3 +599,82 @@ def test_suren_hesap_durdurulur(sayfa, monkeypatch):
     expect(yaprak(sayfa, "sonuc")).to_be_disabled()  # geciken yanıt sonuç olmaz
     assert len(durdurulan) == 1
     saatlik_coz(sayfa)
+
+
+def son_istekler(p, ad):
+    """Toplu veya tekli çözümde motora giden projeler, sırasıyla."""
+    giden = []
+    p.on(
+        "request",
+        lambda i: giden.append(i.post_data_json) if i.url.endswith("/api/" + ad) else None,
+    )
+    return giden
+
+
+@pytest.mark.parametrize("acik", ["Baz senaryo", "Sabit düşü"])
+def test_pasif_senaryo_acik_olandan_alan_almaz(sayfa, acik):
+    # Tesis ayrıntısı ve hesap ayarı bazda hiç yazılmamıştır; kopyada düşü sabitlenir
+    senaryo_kopyala(sayfa, "Sabit düşü")
+    ekrana_git(sayfa, "proje", "ayarlar")
+    sayfa.get_by_label("Düşü göl seviyesine göre değişsin").uncheck()
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    fark = sayfa.locator("#farklar tbody tr")
+    expect(fark).to_have_count(1)
+    expect(fark).to_contain_text("Hesap ayarları")
+    sayfa.locator("#senaryo-sec").select_option(label=acik)
+    expect(sayfa.locator(".senaryolar tr.secili")).to_contain_text(acik)
+    giden = son_istekler(sayfa, "calistir")
+    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=30_000)
+    egriler = [g["proje"]["santraller"][0]["rezervuar"].get("dusu_egrisi") for g in giden]
+    assert len(egriler[0]) == 31 and egriler[1] is None
+    # Aynı senaryo açıkken tek başına çözülünce de aynı model kurulur: kayıt güncel sayılır
+    for ad in ("Baz senaryo", "Sabit düşü"):
+        sayfa.locator("#senaryo-sec").select_option(label=ad)
+        expect(senaryo_satiri(sayfa, ad)).to_contain_text("Güncel")
+
+
+def test_eski_girdiye_donunce_guncel_sonuc_gosterilir(sayfa):
+    for verim in ("80", "90"):  # örnek proje 90 ile başlar: S1 = 90, S2 = 80, sonra yine 90
+        saatlik_coz(sayfa)
+        verim_yaz(sayfa, verim)
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    satir = senaryo_satiri(sayfa, "Baz senaryo")
+    expect(satir).to_contain_text("Güncel")
+    gelir = satir.locator("td").nth(3).inner_text()
+    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    expect(sayfa.locator("footer")).to_contain_text("sonuçları güncel")
+    ekrana_git(sayfa, "senaryo", "kiyas")
+    ilk = sayfa.locator("#kiyas-tablosu tbody tr").first.locator("td")
+    expect(ilk.nth(1)).to_have_text(gelir)
+    ekrana_git(sayfa, "plan", "sonuc")
+    expect(sayfa.get_by_label("Çalışma adı")).to_have_value("Simülasyon 1")
+    sayfa.get_by_label("Gösterilen simülasyon").select_option(label="Simülasyon 2 (eski)")
+    expect(sayfa.get_by_label("Çalışma adı")).to_have_value("Simülasyon 2")
+
+
+def test_kayitli_yatirim_sonucu_sonradan_degismez(sayfa):
+    ekrana_git(sayfa, "ekonomi", "ekonomi")
+    sayfa.get_by_role("button", name="Ekonomik analiz ekle").click()
+    sayfa.get_by_text("Bir yıldan kısa dönemin sonucunu").click()
+    saatlik_coz(sayfa)
+    npv = sayfa.locator("#kiyas-tablosu tr", has_text="NPV").locator("td")
+
+    def yatirim_yaz(deger):
+        ekrana_git(sayfa, "ekonomi", "ekonomi")
+        kutu = sayfa.get_by_label("Yatırım, 0. yıl")
+        kutu.fill(deger)
+        kutu.press("Tab")
+
+    yatirim_yaz("10")
+    saatlik_coz(sayfa)  # plan aynı kalsa da yeni ekonomiyle yeni kayıt olur
+    ekrana_git(sayfa, "senaryo", "kiyas")
+    ilk = npv.all_inner_texts()
+    assert len(set(ilk[1:])) == 2
+    yatirim_yaz("20")
+    ekrana_git(sayfa, "senaryo", "kiyas")
+    expect(npv).to_have_text(ilk)
+    expect(sayfa.locator("main .bilgi")).to_contain_text(["Ekonomi girdileri çözümden sonra"])
+    saatlik_coz(sayfa)
+    ekrana_git(sayfa, "senaryo", "kiyas")
+    assert npv.all_inner_texts()[1:3] == ilk[1:] and npv.count() == 4

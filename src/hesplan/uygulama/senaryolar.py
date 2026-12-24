@@ -13,6 +13,7 @@ from hesplan import dogrusal_model, unite
 from hesplan.senaryo import SenaryoHatasi
 
 SURUM = 2
+OZET_SURUMU = 1  # özetin kapsamı değişirse artar; başka sürümdeki kayıt yeniden çözülmelidir
 BAZ = "baz"
 # Etkin senaryonun girdisi olmayan, bütün projeye ait alanlar
 ORTAK_ALANLAR = {"surum", "ad", "yol", "calismalar", "senaryolar", "senaryo"}
@@ -54,8 +55,9 @@ def denetle(proje: dict) -> None:
     for c in proje["calismalar"]:
         if c["senaryo"] not in kimlikler:
             raise SenaryoHatasi("Proje dosyasındaki bir simülasyonun senaryosu yok")
-        kunye = c["sonuc"].get("kunye")
-        if kunye and kunye["ozet"] != ozet(c["model"], c["sonuc"]):
+        kunye = c["sonuc"].get("kunye") or {}
+        c.pop("degismis", None)
+        if kunye.get("ozet_surumu") == OZET_SURUMU and kunye.get("ozet") != ozet(c):
             c["degismis"] = True
 
 
@@ -69,11 +71,14 @@ def _zincir(senaryo: dict, ustler: dict) -> None:
 
 
 # ---- Simülasyon künyesi ----
-def ozet(model: dict, sonuc: dict) -> str:
-    """Girdinin ve sonucun parmak izi. Ekrandan geçen sayıda 1 ile 1.0 aynı sayılır."""
+def ozet(kayit: dict) -> str:
+    """Kaydın model ve sonucunun parmak izi; sonuç ekonomi, kaynak, motor ve ayarları da taşır.
+
+    Dışarıda yalnız özetin kendisi kalır. Ekrandan geçen sayıda 1 ile 1.0 aynı sayılır."""
+    model, sonuc = kayit["model"], kayit["sonuc"]
     veri = [
-        {k: model.get(k) for k in MODEL_ALANLARI if k != "ad"},
-        {k: v for k, v in sonuc.items() if k != "kunye"},
+        {k: model.get(k) for k in MODEL_ALANLARI},
+        sonuc | {"kunye": {k: v for k, v in sonuc["kunye"].items() if k != "ozet"}},
     ]
     metin = json.dumps(_duz(veri), sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(metin.encode()).hexdigest()[:16]
@@ -146,6 +151,7 @@ ALANLAR = {
     "boru_kaybi_m": ("Boru kaybı", "m", 1),
     "boru_capi_m": ("Boru çapı", "m", 1),
     "boru_boyu_m": ("Boru boyu", "m", 1),
+    "yerel_kayip_k": ("Yerel kayıp katsayısı", "", 1),
     "boru_puruzlulugu_mm": ("Boru pürüzlülüğü", "mm", 1),
     "asinma_kaybi_orani": ("Aşınma kaybı", "%", 100),
     "su_agirligi_orani": ("Suyun ağırlık oranı", "", 1),
@@ -182,6 +188,8 @@ BOLUMLER = {
     "finans": "Kredi ve destek koşulları",
     "seri_kaynagi": "Serilerin kaynağı",
 }
+# Yazılmamış sayılan değerler. Öbür varsayılanları ekran, karşılaştırmadan önce iki girdide de yazar.
+ESDEGER = [("sabit_dusu", False)]
 SERILER = {"fiyat_tl_mwh", "giris_m3s", "can_suyu_m3s", "gecmis_birakilan_m3s"}
 
 
@@ -199,8 +207,12 @@ def farklar(once: dict, sonra: dict) -> list[dict]:
         _gez(satirlar, "Ekonomi", once.get("ekonomi") or {}, sonra.get("ekonomi") or {})
     islenen = ORTAK_ALANLAR | set(MODEL_ALANLARI) | {"ekonomi"}
     for alan in sorted((once.keys() | sonra.keys()) - islenen):
-        if not _ayni(once.get(alan), sonra.get(alan)):
-            satirlar.append(_satir("Diğer", BOLUMLER.get(alan, alan), "", None, None))
+        x, y = (_sade(p.get(alan)) for p in (once, sonra))
+        if x != y:
+            yazilan = ["yazılmadı" if z is None else "yazıldı" for z in (x, y)]
+            if yazilan[0] == yazilan[1]:
+                yazilan = [None, None]
+            satirlar.append(_satir("Diğer", BOLUMLER.get(alan, alan), "", *yazilan))
     return satirlar
 
 
@@ -238,11 +250,11 @@ def _satir(yer, ad, birim, once, sonra) -> dict:
     return {"yer": yer, "ad": ad, "birim": birim, "once": once, "sonra": sonra}
 
 
-def _ayni(x, y) -> bool:
-    """Bir yanda henüz yazılmamış alan fark sayılmaz: ekranlar varsayılanları açılınca doldurur."""
-    if isinstance(x, dict) and isinstance(y, dict):
-        return all(_ayni(x[k], y[k]) for k in x.keys() & y.keys())
-    if isinstance(x, list) and isinstance(y, list):
-        kayit = all(isinstance(z, dict) or z is None for z in (*x, *y))  # santral başına ayrıntı
-        return (kayit or len(x) == len(y)) and all(_ayni(p, q) for p, q in zip(x, y, strict=False))
-    return x is None or y is None or _duz(x) == _duz(y)
+def _sade(x):
+    """Boş kayıt ile hiç yazılmamış alan aynıdır; düşü ayarı yazılmadıysa göl seviyesini izler."""
+    if isinstance(x, dict):
+        sade = {k: _sade(v) for k, v in x.items() if (k, v) not in ESDEGER}
+        return {k: v for k, v in sade.items() if v is not None} or None
+    if isinstance(x, list):
+        return [_sade(v) for v in x] or None
+    return _duz(x)

@@ -22,7 +22,6 @@ def eski_proje(ad="Eski"):
     p = model.yeni_proje() | {"surum": 1, "ad": ad}
     del p["senaryolar"], p["senaryo"]
     sonuc = model.calistir(p)
-    del sonuc["kunye"]
     kayit = {"id": 1, "ad": "Simülasyon 1", "zaman": "2026-12-01T10:00:00Z", "sonuc": sonuc}
     p["calismalar"] = [kayit | {"model": {k: p[k] for k in model.MODEL_ALANLARI}}]
     return p
@@ -56,29 +55,68 @@ def test_eski_dosya_acilir_ve_ilk_hali_saklanir(klasor):
     assert [k["ad"] for k in depo.listele()] == ["Eski"]
 
 
-def test_kayit_dosyada_degisirse_isaretlenir():
-    p = model.yeni_proje()
+KAYNAK = [["girdi", "Fiyat", "CSV dosyası"]]
+EKONOMI = {
+    "yatirim_tl": [1e7],
+    "omur_yil": 20,
+    "iskonto_orani": 0.08,
+    "sabit_gider_tl_yil": 1e6,
+    "gelir_gerceklesme_orani": 1.0,
+    "yila_olcekle": True,
+}
+
+
+def kayitli_proje():
+    p = model.yeni_proje() | {"ekonomi": EKONOMI}
     girdi = {k: p[k] for k in model.MODEL_ALANLARI}
-    kayit = {"id": 1, "ad": "x", "senaryo": "baz", "model": girdi, "sonuc": model.calistir(p)}
-    p["calismalar"] = [kayit]
-    saglam = json.dumps(p)
+    sonuc = model.simulasyon(p, KAYNAK)
+    p["calismalar"] = [{"id": 1, "ad": "x", "senaryo": "baz", "model": girdi, "sonuc": sonuc}]
+    return p
+
+
+def test_ekrandan_gecen_kayit_degismis_sayilmaz():
     # Ekran 40.0 yerine 40 yazar; bu bir değişiklik değildir
-    assert "degismis" not in depo.denetle(json.loads(saglam.replace("40.0", "40")))["calismalar"][0]
-    for yol in ("model", "sonuc"):
-        q = json.loads(saglam)
-        kok = q["calismalar"][0][yol]
-        if yol == "model":
-            kok["fiyat_tl_mwh"][0] += 1
-        else:
-            kok["ozet"]["gelir_tl"] += 1
-        assert depo.denetle(q)["calismalar"][0]["degismis"] is True
+    p = json.loads(json.dumps(kayitli_proje()).replace("40.0", "40"))
+    p["calismalar"][0]["degismis"] = True  # eski işaret yeniden değerlendirilir
+    assert "degismis" not in depo.denetle(p)["calismalar"][0]
+
+
+@pytest.mark.parametrize(
+    "boz",
+    [
+        lambda c: c["model"]["fiyat_tl_mwh"].__setitem__(0, 1.5),
+        lambda c: c["sonuc"]["ozet"].update(gelir_tl=1),
+        lambda c: c["sonuc"]["ekonomi"].update(npv_tl=1),
+        lambda c: c["sonuc"]["ekonomi"]["girdi"].update(omur_yil=30),
+        lambda c: c["sonuc"]["kunye"]["motor"].update(parmak_izi="x"),
+        lambda c: c["sonuc"]["kunye"]["ayarlar"].update(sure_siniri_s=99),
+        lambda c: c["sonuc"]["kunye"]["kaynaklar"][0].__setitem__(2, "Ölçüm"),
+    ],
+)
+def test_kayit_dosyada_degisirse_isaretlenir(boz):
+    p = json.loads(json.dumps(kayitli_proje()))
+    boz(p["calismalar"][0])
+    assert depo.denetle(p)["calismalar"][0]["degismis"] is True
+
+
+def test_ekonomi_cozum_aninda_kaydedilir():
+    p = kayitli_proje()
+    e = p["calismalar"][0]["sonuc"]["ekonomi"]
+    assert e["girdi"] == EKONOMI and e["hata"] is None
+    # Yılda net N, 20 yıl, %8: NPV = N x (1 - 1,08^-20) / 0,08 - 10 milyon (yatırım ilk yılda)
+    net = 365 * p["calismalar"][0]["sonuc"]["ozet"]["gelir_tl"] - 1e6
+    assert e["npv_tl"] == pytest.approx((net * (1 - 1.08**-20) / 0.08) - 1e7, rel=1e-9)
+    # Kısa dönem yıla oranlanmazsa plan yine kaydedilir, nedeni yazılır
+    kisa = model.simulasyon(p | {"ekonomi": EKONOMI | {"yila_olcekle": False}}, KAYNAK)
+    assert "24 saat" in kisa["ekonomi"]["hata"] and kisa["ozet"]["gelir_tl"] > 0
+    assert model.simulasyon(model.yeni_proje(), [])["ekonomi"] is None
 
 
 def test_ayni_girdi_ayni_sonucu_verir():
     p = model.yeni_proje()
-    ilk = model.calistir(p)
+    ilk = model.simulasyon(p, [])
     model._coz.cache_clear()
-    ikinci = model.calistir(json.loads(json.dumps(p)))
+    ikinci = model.simulasyon(json.loads(json.dumps(p)), [])
     assert ikinci["ozet"]["gelir_tl"] == pytest.approx(ilk["ozet"]["gelir_tl"], rel=1e-5)
     assert ikinci["kunye"]["motor"] == ilk["kunye"]["motor"] == senaryolar.MOTOR
     assert set(ilk["kunye"]["ayarlar"]) >= {"goreli_aralik", "sure_siniri_s"}
@@ -116,8 +154,6 @@ def test_fark_listesi():
     b["fiyat_tl_mwh"][3] += 240  # 24 adımın ortalaması 10 artar
     b["ekonomi"] = {"yatirim_tl": [3e6, 2e6]}
     b["ptf"], a["ptf"] = {"ilk_gun": "2026-01-01"}, {"ilk_gun": "2026-01-02"}
-    # Bir ekran açılınca yazılan varsayılan ayrıntı fark sayılmaz
-    a["tesisler"], b["tesisler"] = [{"km": 5}], [{"km": 5, "kv": 154}, {"km": 9}]
     ort = (8 * 1000 + 8 * 2000 + 6 * 3000 + 2 * 1000) / 24
     satirlar = {(f["yer"], f["ad"]): f for f in senaryolar.farklar(a, b)}
     beklenen = {
@@ -135,6 +171,27 @@ def test_fark_listesi():
             once if once is None else pytest.approx(once),
             sonra if sonra is None else pytest.approx(sonra),
         )
+
+
+@pytest.mark.parametrize(
+    ("alan", "once", "sonra", "beklenen"),
+    [
+        ("ayar", None, {"sabit_dusu": True}, ("yazılmadı", "yazıldı")),
+        ("ayar", None, {"sabit_dusu": False}, None),
+        ("ayar", {}, None, None),
+        ("ptf", None, {"kaynak": "epias"}, ("yazılmadı", "yazıldı")),
+        ("ptf", {"ayar": {"senaryo": {}}}, {}, None),
+        ("tesisler", [{"km": 5}], [{"km": 5, "kv": 154}], (None, None)),
+        ("tesisler", [{"km": 5, "boru": {}}], [{"km": 5}], None),
+    ],
+)
+def test_yazilmamis_alan_farki(alan, once, sonra, beklenen):
+    a, b = model.yeni_proje(), model.yeni_proje()
+    for p, x in ((a, once), (b, sonra)):
+        if x is not None:
+            p[alan] = x
+    f = senaryolar.farklar(a, b)
+    assert [(x["once"], x["sonra"]) for x in f] == ([] if beklenen is None else [beklenen])
 
 
 def test_gostergeler_elle_hesapla_ayni():

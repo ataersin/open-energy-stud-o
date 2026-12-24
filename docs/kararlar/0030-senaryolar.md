@@ -8,15 +8,20 @@
 - Bütün ekranlar açık senaryoyu gösterir. Açık senaryonun girdisi dosyanın üst düzeyindedir, öbürlerininki
   `senaryolar[].girdi` alanındadır. Böylece aynı girdinin iki kopyası olmaz.
 - Geri alma her senaryo için ayrıdır.
+- Fark listesinde yazılmamış alan ile yazılmış alan farklıdır. Ekranların açılınca kendiliğinden yazdığı varsayılanlar fark
+  sayılmasın diye, karşılaştırmadan önce iki girdinin ayrı kopyalarında da yazılır.
 
 ## Simülasyon kaydı
 
 Saatlik modelin her çözümü senaryosunun kimliği, girdinin tamamı, sonuç, o andaki veri kaynakları ve bir künyeyle saklanır.
 Künyede hesap motorunun sürümü, hesap kodunun parmak izi, çözücü sürümü, çözüm ayarları, girdi ve sonucun özeti vardır.
 
+- Özet; modeli, sonucu, ekonomi girdisi ve sonucunu, veri kaynaklarını, motoru ve ayarları kapsar. Dışarıda yalnız kayıt adı,
+  zamanı ve senaryosu kalır. Kapsam değişirse özet sürümü artar ve eski kayıt yeniden çözülmek ister.
 - Kayıt ekranda değiştirilemez. Dosyada elle değiştirilmişse özet tutmaz ve sonuç güncel sayılmaz. Özet bir imza
   değildir, kasıtlı sahteciliği önlemez.
-- Sonuç üç nedenle eskir: girdi değişti, hesap motoru değişti, kayıt değiştirilmiş. Neden ekranda yazılır.
+- Sonuç dört nedenle eskir: girdi değişti, hesap motoru değişti, kayıt değiştirilmiş, eski kaydın künyesi yok. Neden ekranda yazılır.
+- Bir senaryonun birden çok kaydı varsa güncel olanların sonuncusu, hiçbiri güncel değilse en son kayıt gösterilir.
 - Parmak izi yalnız hesap dosyalarından alınır; ekran değişikliği sonuçları eskitmez. Paketlenmiş uygulamada kaynak dosya
   olmadığı için parmak izi paketlenirken yazılır.
 - Çözülemeyen senaryoda hata yazılır, eski sonuç silinmez ve yeni gibi gösterilmez.
@@ -35,7 +40,8 @@ Künyede hesap motorunun sürümü, hesap kodunun parmak izi, çözücü sürüm
 - Dönem, fiyat serisi, dönem sonu gölü veya motor sürümü farklıysa uyarı yazılır.
 - Suyun ortalama geliri = gelir / türbinden geçen su. Suyun marjinal değeri değildir; o, "Bugün mü, sonra mı?" ekranındadır.
 - "İstenen can suyu" bırakılması istenen miktardır. Eksik varsa "Sınır ihlali" satırında görünür.
-- NPV, IRR, LCOE ve geri ödeme her senaryonun kendi ekonomi girdileriyle hesaplanır. Santral büyütülünce yatırım tutarı
+- NPV, IRR, LCOE ve geri ödeme senaryonun çözüldüğü andaki ekonomi girdileriyle hesaplanıp kaydedilir. Girdi sonra değişirse
+  kayıt değişmez, uyarı yazılır; yeniden çözünce yeni kayıt olur. Santral büyütülünce yatırım tutarı
   kendiliğinden artmaz.
 
 ## Dosya sürümü
