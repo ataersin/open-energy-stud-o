@@ -17,7 +17,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 from hesplan.denetim import SenaryoHatasi
 from hesplan.makine import kurulu_guc_mw
 from hesplan.senaryo import Santral
-from hesplan.uygulama import model
+from hesplan.uygulama import epias, model
 from hesplan.uygulama import sunucu as sunucu_modulu
 from hesplan.uygulama.sunucu import Sunucu
 
@@ -1002,3 +1002,59 @@ def test_farkli_uniteler_girilir_ve_saat_saat_gorunur(sayfa):
     ekrana_git(sayfa, "plan", "veri")
     sayfa.locator("#calistir").click()
     expect(tablo.locator("tbody tr").nth(1)).to_contain_text("Duruyor", timeout=60_000)
+
+
+def test_gun_sonunda_paranin_kalemleri(sayfa):
+    """Satılan 24 x 5, GİP'te 1 MWh alış; tutarlar elle: PTF 2000, sistem açık, SMF 2500."""
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.get_by_role("button", name="Günlük", exact=True).click()
+    sayfa.get_by_role("button", name="gününü onayla").click(timeout=60_000)
+    ekrana_git(sayfa, "piyasa", "takip")
+    sayfa.locator("#k-islemler summary").click()
+
+    def yaz(kutu, deger):
+        sayfa.locator(f"#k-{kutu}").fill(" ".join([deger] * 24))
+
+    for kutu, deger in (
+        ("gercek", "3"),
+        ("ptf", "2000"),
+        ("smf", "2500"),
+        ("gop_mwh", "5"),
+        ("gip_mwh", "-1"),
+        ("gip_fiyat", "2100"),
+        ("kgup_mwh", "4"),
+    ):
+        yaz(kutu, deger)
+    sayfa.locator("#k-ariza").fill("30")
+    sayfa.get_by_role("button", name="Karşılaştır").click()
+    tablo = sayfa.locator("#uzlastirma")
+    # 120 x 2000; -24 x 2100; eksik 24 MWh x 2500 x 1,06; sapma (1 - 0,2) x 24 x 2500 x 0,08 (30 arıza)
+    for tutar in ("240.000", "-50.400", "-63.600", "-3.840", "122.160"):
+        expect(tablo).to_contain_text(tutar)
+    expect(sayfa.locator("#k-gip_mwh")).to_be_visible()  # yazılan işlemler açık kalır
+    sayfa.locator("#piyasa-kurallari summary").click()
+    expect(sayfa.locator("#piyasa-kurallari")).to_contain_text("14030 sayılı karar")
+    ekrana_git(sayfa, "ekonomi", "finans")
+    sayfa.locator("#finans-kurallari summary").click(timeout=30_000)
+    expect(sayfa.locator("#finans-kurallari")).to_contain_text("YEKDEM")
+
+
+def test_yalniz_gip_verisi_varken_kalite_tablosu(sayfa):
+    """GİP miktarının zamanı, fiyat ve hacimden eski olanın zamanıdır."""
+    gun = datetime.now(epias.TR).date().isoformat()
+    epias._yaz(
+        {
+            "gip": {gun: [2000.0] * 24},
+            "gip_tl": {gun: [10_000.0] * 20 + [None] * 4},
+            "alindi": {"gip": "2026-01-03T10:00+03:00", "gip_tl": "2026-01-02T09:30+03:00"},
+            "denendi": {"gip": "2026-01-03T10:00+03:00", "gip_tl": "2026-01-02T09:30+03:00"},
+        }
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.get_by_role("button", name="3 gün").click()
+    sayfa.locator("#piyasa-kalite summary").click()
+    satir = sayfa.locator("#piyasa-kalite tr", has_text="GİP miktarı")
+    expect(satir).to_contain_text("MWh")
+    expect(satir).to_contain_text("2026-01-02 09:30")
+    expect(satir.locator("td").nth(3)).to_have_text("52")  # iki boş gün ve bugünün dört saati
+    expect(satir.locator("td").nth(4)).to_have_text("0")

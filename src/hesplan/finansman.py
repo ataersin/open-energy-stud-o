@@ -129,10 +129,9 @@ def nakit(p: Proje, mw: float, k: Kosullar, yekdem: bool) -> dict:
     bakiye = 0.0
     for x in borc:  # inşaatta faiz ödenmez, borca eklenir; çekilen kredi yıl sonunda bakiyeye girer
         bakiye = bakiye * (1 + k.faiz) + x
-    insaat_faizi = bakiye - math.fsum(borc)
-    # Aktife giren tutar: yatırım ve inşaat dönemi faizi
+    # Aktife giren tutar: yatırım, inşaat dönemi faizi ve o dönemde borcun kur farkı
     cevrim = kur[insaat - 1] if k.kredi_dolar else 1.0
-    maliyet = math.fsum(yatirim) + insaat_faizi * cevrim
+    maliyet = math.fsum(yatirim) * (1 - k.kredi_orani) + bakiye * cevrim
     vade = min(k.vade_yil, p.omur_yil)
     taksit = bakiye / vade
     satirlar = [
