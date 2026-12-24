@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HES Planlayıcı</title>
+<link rel="stylesheet" href="uygulama.css">
+<link rel="stylesheet" href="kabuk.css">
+</head>
+<body>
+<header>
+  <button class="marka" data-is="baslangic" title="Başlangıç ekranı">HES Planlayıcı</button>
+  <div class="dugmeler">
+    <button data-is="ac">Aç</button>
+    <button data-is="kaydet">Kaydet</button>
+    <button data-is="geri" disabled>Geri al</button>
+    <button data-is="rapor">Rapor</button>
+  </div>
+</header>
+<div id="cubuk" role="toolbar" aria-label="Proje ve hesap">
+  <label>Proje <input id="proje-adi" aria-label="Proje adı" maxlength="80" spellcheck="false"></label>
+  <label>Çalışma türü <select id="yol-sec"></select></label>
+  <label id="santral-kutu">Santral <select id="santral-sec"></select></label>
+  <label>Senaryo <select id="senaryo-sec"></select></label>
+  <button id="calistir" class="ana">Planı hesapla</button>
+  <button id="panel-dugme" aria-controls="panel" aria-expanded="false">Denetim</button>
+</div>
+<div id="govde">
+  <nav aria-label="Proje ağacı"></nav>
+  <main tabindex="-1"></main>
+  <div id="panel-kulp" role="separator" aria-orientation="vertical" aria-label="Sağ panelin genişliği" tabindex="0"></div>
+  <aside id="panel" aria-label="Sağ panel"></aside>
+</div>
+<footer><span class="mod">Araştırma ve eğitim. Canlı kumanda yok.</span><span id="durum" role="status"></span><span id="cozucu"></span></footer>
+<dialog></dialog>
+<script type="module" src="uygulama.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""Komut satırı: `hesplan senaryo.json`, `hesplan kaskat kaskat.json`, `hesplan ekonomi proje.json`"""
+"""Komut satırı: `hesplan ac`, `hesplan senaryo.json`, `hesplan kaskat kaskat.json`, `hesplan ekonomi proje.json`"""
 
 import argparse
 import sys
@@ -12,6 +12,7 @@ from hesplan.proje import proje_oku
 from hesplan.rapor import sayi, yaz
 from hesplan.senaryo import SenaryoHatasi, senaryo_oku
 from hesplan.simulator import duz_isletme
+from hesplan.uygulama import pencere
 
 
 def main(argumanlar: list[str] | None = None) -> int:
@@ -21,11 +22,14 @@ def main(argumanlar: list[str] | None = None) -> int:
     argumanlar = sys.argv[1:] if argumanlar is None else argumanlar
     if argumanlar[:1] == ["ekonomi"]:
         return _ekonomi(argumanlar[1:])
+    if argumanlar[:1] == ["ac"]:
+        return pencere.main(argumanlar[1:])
     if argumanlar[:1] == ["kaskat"]:
         return _kaskat(argumanlar[1:])
     ayristirici = argparse.ArgumentParser(
         prog="hesplan",
         description="Bir HES için saatlik üretim planı çıkarır ve rapor yazar. "
+        "Pencereli uygulama için: hesplan ac. "
         "Ardışık santraller için: hesplan kaskat kaskat.json. "
         "Ekonomik analiz için: hesplan ekonomi proje.json",
     )

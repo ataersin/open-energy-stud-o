@@ -1,0 +1,479 @@
+"""Uygulamanın ekranını gerçek tarayıcıda dener. Tarayıcı yoksa atlanır, GitHub'da atlanmaz."""
+
+import copy
+import os
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Error, expect, sync_playwright
+
+from hesplan.denetim import SenaryoHatasi
+from hesplan.makine import kurulu_guc_mw
+from hesplan.senaryo import Santral
+from hesplan.uygulama import model
+from hesplan.uygulama import sunucu as sunucu_modulu
+from hesplan.uygulama.sunucu import Sunucu
+
+YEREL = Path("/opt/pw-browsers/chromium")
+
+
+@pytest.fixture(scope="module")
+def tarayici():
+    with sync_playwright() as p:
+        yol = {"executable_path": str(YEREL)} if YEREL.exists() else {"channel": "chrome"}
+        try:
+            t = p.chromium.launch(**yol)
+        except Error:
+            if os.environ.get("CI"):
+                raise
+            pytest.skip("Chrome yok")
+        yield t
+        t.close()
+
+
+@pytest.fixture
+def olcumler(monkeypatch):
+    """Sahte SCADA: her okumada sıradaki işlev çalışır, istekler `istekler` listesinde kalır."""
+    islevler, istekler = [], []
+
+    def oku(g):
+        istekler.append(g)
+        return islevler.pop(0)()
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "olcum", oku)
+    return islevler, istekler
+
+
+def proje():
+    p = model.yeni_proje()
+    ilk = p["santraller"][0]
+    ilk["ad"] = "Birinci"
+    ikinci = {**copy.deepcopy(ilk), "ad": "İkinci", "ulasim_saat": 0, "gecmis_birakilan_m3s": 0}
+    ilk["santral"]["makine"]["boru_kaybi_m"] = 5
+    p["santraller"] = [ilk, ikinci]
+    return p
+
+
+@pytest.fixture
+def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
+    monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path / "p"))
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: proje())
+    s = Sunucu()
+    s.baslat()
+    # Bilgisayarın saat dilimi sonucu değiştirmemeli: plan Türkiye saatiyledir
+    p = tarayici.new_page(
+        viewport={"width": 1400, "height": 900}, locale="tr-TR", timezone_id="America/New_York"
+    )
+    p.set_default_timeout(10_000)
+    hatalar = []
+    p.on("pageerror", lambda e: hatalar.append(str(e)))
+    alinamayan = []
+    p.on("requestfailed", lambda i: alinamayan.append(f"{i.url.split('?')[0]}: {i.failure}"))
+    p.goto(s.adres)
+    try:
+        p.wait_for_selector("body[data-hazir]")
+    except Error as e:
+        pytest.fail(f"Ekran açılmadı. Alınamayan: {alinamayan}, sayfa hatası: {hatalar}\n{e}")
+    p.get_by_text("Örnek projeyle dene").click()
+    p.get_by_role("button", name="Tek santral, 24 saat").click()
+    expect(yaprak(p, "genel")).to_have_attribute("aria-current", "page")
+    yield p
+    p.close()
+    s.shutdown()
+    s.server_close()
+    assert hatalar == []
+
+
+def yaprak(p, ekran):
+    return p.locator(f"nav [data-ekran={ekran}]")
+
+
+def ekrana_git(p, grup, ekran):
+    """Sol ağaçta grubu açar, ekranı seçer."""
+    if p.locator(f"[data-grup={grup}]").get_attribute("aria-expanded") == "false":
+        p.locator(f"[data-grup={grup}]").click()
+    yaprak(p, ekran).click()
+    expect(yaprak(p, ekran)).to_have_attribute("aria-current", "page")
+
+
+def scada_dosyadan(p):
+    ekrana_git(p, "isletme", "scada")
+    p.get_by_label("Kaynak").select_option(label="SCADA'nın yazdığı CSV dosyası")
+    p.get_by_label("Gelen akış sütunu").fill("q")
+    p.keyboard.press("Tab")
+
+
+def olcum(akis, yas_s=0):
+    dogru = {"zaman_kaynagi": "sutun", "kalite": "GOOD"}
+    return lambda: {"deger": {"akis": akis}, "hata": {}, "zaman": time.time() - yas_s} | dogru
+
+
+PLANA = "Gün içi plana yaz"
+
+
+def test_belirsiz_sayi_modele_girmez(sayfa):
+    ekrana_git(sayfa, "model", "turbin")
+    kutu, uyari = sayfa.get_by_label("En büyük türbin debisi"), sayfa.locator(".uyari:not(:empty)")
+    kutu.fill("12.345")
+    kutu.press("Tab")
+    expect(uyari).to_contain_text("12345 veya 12,345")
+    ekrana_git(sayfa, "model", "turbin")  # ekran modeldeki değerle yeniden çizilir
+    expect(kutu).to_have_value("40")
+    kutu.fill("12,345")
+    kutu.press("Tab")
+    expect(uyari).to_have_count(0)
+    ekrana_git(sayfa, "model", "turbin")
+    expect(kutu).to_have_value("12,345")
+
+
+def test_ekrandaki_guc_motorunki(sayfa):
+    # İki ünitenin toplam gücü; 5 m boru kaybı ve verim eğrisi dahil. Q x H x verim 17,7 MW verir.
+    mw = kurulu_guc_mw(Santral(**proje()["santraller"][0]["santral"]))
+    assert mw < 16.5
+    yazi = f"{mw:.1f}".replace(".", ",")
+    ozet = sayfa.locator("[data-grup=model]")
+    expect(ozet).to_contain_text(f"{mw:.0f} MW")
+    ekrana_git(sayfa, "proje", "genel")
+    expect(sayfa.locator(".olculer").first).to_contain_text(yazi)
+    ekrana_git(sayfa, "model", "turbin")
+    expect(sayfa.locator(".olculer").first).to_contain_text(yazi)
+
+
+def test_okurken_santral_degisirse_olcum_atilir(sayfa, olcumler):
+    islevler, istekler = olcumler
+    birak = threading.Event()
+
+    def yavas():
+        birak.wait(10)
+        return olcum(77.7)()
+
+    islevler += [yavas, olcum(33.3)]
+    scada_dosyadan(sayfa)
+    with sayfa.expect_response("**/api/olcum") as yanit:
+        sayfa.get_by_role("button", name="Şimdi oku").click()
+        sayfa.locator("#santral-sec").select_option("1")
+        expect(sayfa.get_by_text("Şu an gösterilen ölçümler uydurmadır")).to_be_visible()
+        birak.set()
+    assert "77.7" in yanit.value.text()
+    sayfa.wait_for_timeout(300)
+    expect(sayfa.locator("main")).not_to_contain_text("77,7")
+    expect(sayfa.get_by_role("button", name=PLANA)).to_be_disabled()
+    # Birinci santrale dönünce eski yanıt değil yeni okuma görünür
+    sayfa.locator("#santral-sec").select_option("0")
+    expect(sayfa.get_by_label("Gelen akış sütunu")).to_have_value("q")
+    expect(sayfa.locator("main")).not_to_contain_text("77,7")
+    sayfa.get_by_role("button", name="Şimdi oku").click()
+    expect(sayfa.locator(".olculer")).to_contain_text("33,3")
+    assert len(istekler) == 2
+
+
+def test_geri_donulunce_geciken_yanit_atilir(sayfa, olcumler):
+    islevler, istekler = olcumler
+    birak = threading.Event()
+
+    def yavas():
+        birak.wait(10)
+        return olcum(77.7)()
+
+    islevler += [yavas, olcum(33.3)]
+    scada_dosyadan(sayfa)
+    oku = sayfa.get_by_role("button", name="Şimdi oku")
+    oku.click()
+    for sira in ("1", "0"):  # A santralinden B'ye geçip geri dönülür
+        sayfa.locator("#santral-sec").select_option(sira)
+    expect(sayfa.get_by_label("Gelen akış sütunu")).to_have_value("q")
+    oku.click()
+    expect(sayfa.locator(".olculer")).to_contain_text("33,3")
+    with sayfa.expect_response("**/api/olcum") as yanit:
+        birak.set()
+    assert "77.7" in yanit.value.text()
+    sayfa.wait_for_timeout(300)
+    expect(sayfa.locator(".olculer")).to_contain_text("33,3")
+    assert len(istekler) == 2
+
+
+def kotu_kalite():
+    raise SenaryoHatasi("SCADA son ölçümü iyi saymıyor (kalite: BAD)")
+
+
+def test_son_okuma_basarisizsa_onceki_olcum_yazilmaz(sayfa, olcumler):
+    olcumler[0].extend([olcum(21.5), kotu_kalite, olcum(22.5)])
+    scada_dosyadan(sayfa)
+    oku = sayfa.get_by_role("button", name="Şimdi oku")
+    plana = sayfa.get_by_role("button", name=PLANA)
+    oku.click()
+    expect(plana).to_be_enabled()
+    oku.click()
+    expect(sayfa.locator("main")).to_contain_text("kalite: BAD")
+    expect(sayfa.locator(".olculer")).to_contain_text("21,5")  # son bilinen değer görünür
+    expect(sayfa.locator("main")).to_contain_text("son bilinen değerdir")
+    expect(plana).to_be_disabled()
+    plana.evaluate("e => { e.disabled = false; e.click(); }")  # düğme aşılsa da işlev yazmaz
+    expect(sayfa.locator("footer")).to_contain_text("Son okuma başarısız")
+    expect(yaprak(sayfa, "scada")).to_have_attribute("aria-current", "page")
+    oku.click()
+    expect(plana).to_be_enabled()
+    plana.click()
+    expect(sayfa.get_by_label("Ölçülen akış")).to_have_value("22,5")
+    main = sayfa.locator("main")
+    expect(main).to_contain_text("Ölçüm zamanı doğrulandı. Kalite: GOOD.")
+    expect(main).not_to_contain_text("sonra elle değiştirildi")  # yalnız akış ölçüldü
+    sayfa.get_by_label("Ölçülen akış").fill("30")
+    sayfa.keyboard.press("Tab")
+    expect(main).to_contain_text("sonra elle değiştirildi")
+
+
+def test_zamani_dogrulanmamis_olcum_sorulur(sayfa, olcumler):
+    olcumler[0].append(lambda: olcum(21.5)() | {"zaman_kaynagi": "dosya", "kalite": None})
+    scada_dosyadan(sayfa)
+    sayfa.get_by_role("button", name="Şimdi oku").click()
+    sayfa.get_by_role("button", name=PLANA).click()
+    sayfa.get_by_role("button", name="Vazgeç").click()
+    expect(yaprak(sayfa, "scada")).to_have_attribute("aria-current", "page")
+    sayfa.get_by_role("button", name=PLANA).click()
+    sayfa.get_by_role("button", name="Doğrulanmadan yaz").click()
+    expect(sayfa.locator("main")).to_contain_text("Ölçüm zamanı doğrulanmadı. Kalite bilinmiyor.")
+
+
+def test_uc_guc_ayri_yazilir(sayfa):
+    ekrana_git(sayfa, "model", "sebeke")
+    kayip = sayfa.locator("main").get_by_label("Hesapta kullanılan kayıp")
+    kayip.fill("10")
+    kayip.press("Tab")
+    ekrana_git(sayfa, "model", "turbin")
+    mw = kurulu_guc_mw(Santral(**proje()["santraller"][0]["santral"]))
+    olculer = sayfa.locator(".olculer").first
+    for ad, x in (("Hesaplanan en büyük güç", mw), ("Hesaplanan en büyük net güç", 0.9 * mw)):
+        satir = olculer.locator("div", has_text=ad)
+        expect(satir).to_contain_text(f"{x:.1f}".replace(".", ","))
+    etiket = sayfa.get_by_label("Etiket gücü")
+    etiket.fill("30")
+    etiket.press("Tab")
+    expect(olculer).to_contain_text("Etiket gücü")
+    expect(sayfa.locator("main")).to_contain_text("etiket gücünden %")
+    expect(olculer).to_contain_text(f"{mw:.1f}".replace(".", ","))  # hesap değişmez
+
+
+def test_eski_olcum_plana_yazilmaz(sayfa, olcumler):
+    olcumler[0].append(olcum(77.7, 3 * 3600))
+    scada_dosyadan(sayfa)
+    sayfa.get_by_role("button", name="Şimdi oku").click()
+    expect(sayfa.locator("main")).to_contain_text("180 dakika eski")
+    expect(sayfa.get_by_role("button", name=PLANA)).to_be_disabled()
+
+
+def test_ekranda_beklerken_eskiyen_olcum_yazilmaz(sayfa, olcumler):
+    olcumler[0].append(olcum(77.7))
+    scada_dosyadan(sayfa)
+    sayfa.get_by_role("button", name="Şimdi oku").click()
+    dugme = sayfa.get_by_role("button", name=PLANA)
+    expect(dugme).to_be_enabled()
+    sayfa.evaluate("() => { const t = Date.now; Date.now = () => t() + 16 * 60000; }")
+    dugme.click()
+    expect(sayfa.locator("footer")).to_contain_text("dakika eski")
+    expect(yaprak(sayfa, "scada")).to_have_attribute("aria-current", "page")
+
+
+def test_baglanti_degisince_eski_olcum_yazilmaz(sayfa, olcumler):
+    olcumler[0].append(olcum(77.7))
+    scada_dosyadan(sayfa)
+    sayfa.get_by_role("button", name="Şimdi oku").click()
+    expect(sayfa.locator(".olculer")).to_contain_text("77,7")
+    sayfa.get_by_label("Gelen akış carpan").fill("2")
+    sayfa.keyboard.press("Tab")
+    sayfa.get_by_role("button", name=PLANA).click()
+    expect(sayfa.locator("footer")).to_contain_text("Yeniden okuyun")
+
+
+def test_plana_olcumun_saati_yazilir(sayfa, olcumler):
+    tr = timezone(timedelta(hours=3))
+    zaman = datetime(2026, 3, 31, 23, 58, tzinfo=tr)  # ölçüm gece yarısından önce, düğme sonra
+    ani = zaman.timestamp()
+    sayfa.clock.set_fixed_time(datetime(2026, 4, 1, 0, 5, tzinfo=tr))
+    olcumler[0].append(lambda: olcum(21.5)() | {"zaman": ani})
+    scada_dosyadan(sayfa)
+    sayfa.get_by_role("button", name="Şimdi oku").click()
+    sayfa.get_by_role("button", name=PLANA).click()
+    expect(sayfa.get_by_label("Ölçülen akış")).to_have_value("21,5")
+    expect(sayfa.locator("#gi-gun")).to_have_value(f"{zaman:%Y-%m-%d}")
+    assert sayfa.get_by_label("Saat", exact=True).evaluate("e => e.selectedIndex") == zaman.hour
+
+
+def test_uydurma_olcum_sorulmadan_yazilmaz(sayfa):
+    ekrana_git(sayfa, "isletme", "scada")
+    sayfa.get_by_role("button", name="Şimdi oku").click()
+    dugme = sayfa.get_by_role("button", name=PLANA)
+    dugme.click()
+    sayfa.get_by_role("button", name="Vazgeç").click()
+    expect(yaprak(sayfa, "scada")).to_have_attribute("aria-current", "page")
+    dugme.click()
+    sayfa.get_by_role("button", name="Uydurma değeri yaz").click()
+    expect(sayfa.locator("#gi-gun")).to_be_visible()
+
+
+def saatlik_coz(p):
+    ekrana_git(p, "plan", "veri")
+    p.locator("#calistir").click()
+    expect(yaprak(p, "sonuc")).to_have_attribute("aria-current", "page", timeout=30_000)
+
+
+def ekran_kodlari(p):
+    return p.evaluate("async () => Object.keys((await import('/uygulama.js')).CIZIMLER)")
+
+
+def test_butun_ekranlar_agacta_ve_aciliyor(sayfa):
+    agac = sayfa.evaluate(
+        "async () => (await import('/kabuk.js')).AGAC.flatMap((g) => g.ekranlar.map((e) => [g.id, e]))"
+    )
+    # Başlangıç ekranı "HES Planlayıcı" düğmesinden, sihirbaz başlangıç ekranından açılır
+    assert sorted(e for _, e in agac) == sorted(
+        set(ekran_kodlari(sayfa)) - {"baslangic", "sihirbaz"}
+    )
+    saatlik_coz(sayfa)
+    ekrana_git(sayfa, "proje", "genel")
+    sayfa.locator("main").get_by_label("En yüksek verim").fill("80")
+    sayfa.keyboard.press("Tab")
+    saatlik_coz(sayfa)  # karşılaştırma ekranı iki simülasyon ister
+    for grup, ekran in agac:
+        ekrana_git(sayfa, grup, ekran)
+        sayfa.wait_for_timeout(150)
+        yazi = sayfa.locator("main").inner_text()
+        assert yazi.strip(), ekran
+        assert "NaN" not in yazi and "undefined" not in yazi, ekran
+
+
+def test_agacta_arama_ve_klavye(sayfa):
+    ara = sayfa.get_by_label("Ekran ara")
+    ara.fill("denge")
+    expect(sayfa.locator("nav .yaprak")).to_have_text(["Denge bacası"])
+    for _ in range(3):  # grup, birinci santral, ekran
+        sayfa.keyboard.press("ArrowDown")
+    expect(yaprak(sayfa, "denge")).to_be_focused()
+    sayfa.keyboard.press("Enter")
+    expect(yaprak(sayfa, "denge")).to_have_attribute("aria-current", "page")
+    ara.fill("böyle bir ekran yok")
+    expect(sayfa.locator(".agac")).to_contain_text("Bu adda ekran yok")
+
+
+def test_denetim_motorun_sonucunu_gosterir(sayfa):
+    with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
+        saatlik_coz(sayfa)
+    beklenen = yanit.value.json()
+    maddeler = beklenen["denetim"]["maddeler"]
+    ad = {"gecti": "Geçti", "kaldi": "Kaldı", "belirsiz": "Belirsiz", "bilgi": "Bilgi"}
+    satirlar = sayfa.locator("#panel .denetim li")
+    expect(satirlar.locator("b")).to_have_text([m["ad"] for m in maddeler])
+    expect(satirlar.locator(".sonuc")).to_have_text([ad[m["durum"]] for m in maddeler])
+    expect(sayfa.locator("#sonuc-durumu")).to_have_text("Güncel")
+    expect(sayfa.locator("#cozucu")).to_contain_text(beklenen["denetim"]["yontem"])
+
+
+def test_girdi_degisince_sonuc_eski_gorunur(sayfa):
+    saatlik_coz(sayfa)
+    sayfa.locator("#ps-ozellik").click()
+    kutu = sayfa.locator("#panel").get_by_label("En yüksek verim")
+    kutu.fill("50")
+    kutu.press("Tab")
+    sayfa.locator("#ps-denetim").click()
+    expect(sayfa.locator("#sonuc-durumu")).to_have_text("Güncelliğini yitirdi")
+    expect(sayfa.locator("#senaryo-sec")).to_contain_text("(eski model)")
+    # Paneldeki alan ayrı bir kopya değildir: kendi ekranında da aynı değer görünür
+    ekrana_git(sayfa, "proje", "genel")
+    expect(sayfa.locator("main").get_by_label("En yüksek verim")).to_have_value("50")
+
+
+def test_plan_ekrani_tablo_ve_imlec(sayfa):
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.get_by_role("button", name="Günlük", exact=True).click()
+    satirlar = sayfa.locator(".saat-tablolari tbody tr")
+    expect(satirlar).to_have_count(24, timeout=30_000)
+    satirlar.nth(5).click()
+    expect(satirlar.nth(5)).to_have_class("secili")
+    expect(sayfa.locator(".saat-tablolari tr.secili")).to_have_count(1)
+    # Kutudaki üretim, tablodaki saatlik güçlerin toplamıdır
+    guc = [
+        float(x.replace(".", "").replace(",", "."))
+        for x in sayfa.locator(".saat-tablolari tbody td:nth-child(3)").all_inner_texts()
+    ]
+    kutu = sayfa.locator(".kpi > div", has_text="Üretim").locator("b").inner_text()
+    assert float(kutu.split()[0].replace(".", "").replace(",", ".")) == pytest.approx(
+        sum(guc), abs=24 * 0.05 + 0.05
+    )
+
+
+@pytest.mark.parametrize(("en", "boy", "acik"), [(1920, 1080, True), (1280, 720, False)])
+def test_sag_panel_ekrana_uyar(sayfa, en, boy, acik):
+    sayfa.set_viewport_size({"width": en, "height": boy})
+    panel, dugme, main = (sayfa.locator(x) for x in ("#panel", "#panel-dugme", "main"))
+    expect(panel).to_be_visible(visible=acik)
+    ilk_en = main.bounding_box()["width"]
+    dugme.click()
+    expect(panel).to_be_visible(visible=not acik)
+    if acik:
+        assert main.bounding_box()["width"] > ilk_en
+        dugme.click()
+        kulp = sayfa.locator("#panel-kulp")
+        once = panel.bounding_box()["width"]
+        kulp.press("ArrowLeft")
+        assert panel.bounding_box()["width"] == pytest.approx(once + 20, abs=1)
+    else:
+        assert main.bounding_box()["width"] == ilk_en  # çekmece ortadaki alanı daraltmaz
+        sayfa.keyboard.press("Escape")
+        expect(panel).to_be_hidden()
+        expect(dugme).to_be_focused()
+    tasma = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    assert sayfa.evaluate(tasma) <= 0
+
+
+def test_proje_kaydedilip_acilir(sayfa):
+    sayfa.locator("#proje-adi").fill("Deneme projesi")
+    sayfa.keyboard.press("Tab")
+    ekrana_git(sayfa, "model", "turbin")
+    debi = sayfa.locator("main").get_by_label("En büyük türbin debisi")
+    debi.fill("33")
+    debi.press("Tab")
+    sayfa.get_by_role("button", name="Kaydet", exact=True).click()
+    expect(sayfa.locator("footer")).to_contain_text("Kaydedildi")
+    debi.fill("22")
+    debi.press("Tab")
+    sayfa.get_by_role("button", name="Aç", exact=True).click()
+    sayfa.get_by_role("dialog").get_by_role("button", name="Deneme projesi").click()
+    sayfa.get_by_role("button", name="Kaydetmeden devam et").click()
+    expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
+    ekrana_git(sayfa, "model", "turbin")
+    expect(debi).to_have_value("33")
+
+
+def test_eski_planin_veri_kaynagi_degismez(sayfa):
+    ekrana_git(sayfa, "plan", "takvim")
+    durum, listeler = sayfa.locator("#sonuc-durumu"), sayfa.locator("#panel .veri-kaynagi")
+    expect(durum).to_have_text("Güncel", timeout=30_000)
+    sayfa.get_by_role(
+        "button", name="Aylık", exact=True
+    ).click()  # aylık plan kendiliğinden çözülmez
+    sayfa.locator("#calistir").click()
+    expect(sayfa.locator("#panel")).to_contain_text("30 günlük plan", timeout=60_000)
+    expect(durum).to_have_text("Güncel", timeout=60_000)
+    expect(listeler).to_have_count(1)
+    expect(listeler).not_to_contain_text("Bugünkü akış")
+    akis = sayfa.locator("main").get_by_label("Ölçülen akış")
+    akis.fill("12")
+    akis.press("Tab")
+    expect(durum).to_have_text("Güncelliğini yitirdi")
+    expect(listeler).to_have_count(2)
+    expect(listeler.first).not_to_contain_text("Bugünkü akış")
+    expect(listeler.last).to_contain_text("Bugünkü akış")
+    sayfa.locator("#calistir").click()
+    expect(durum).to_have_text("Güncel", timeout=60_000)
+    expect(listeler).to_have_count(1)
+    expect(listeler).to_contain_text("Bugünkü akış")
+
+
+def test_iki_yol_korunur(sayfa):
+    sayfa.locator("#yol-sec").select_option(label="Yeni santral")
+    expect(sayfa.locator("#calistir")).to_have_text("Mantıklı mı? Hesapla")
+    sayfa.locator("#yol-sec").select_option(label="Santralimi işlet")
+    expect(sayfa.locator("#calistir")).to_have_text("Planı hesapla")

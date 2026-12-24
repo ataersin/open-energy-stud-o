@@ -7,7 +7,53 @@ bulur ve grafikli bir rapor yazar.
 Bu araç araştırma ve eğitim içindir. Gerçek santral işletme kararlarında kullanılmamalıdır.
 Depodaki bütün veriler sentetiktir.
 
-## Kurulum ve ilk çalıştırma
+## Windows uygulaması
+
+Model kurma, simülasyon, grafikler, çalışmaları karşılaştırma ve ekonomik analiz tek pencerededir. Python
+gerekmez. İnternet yalnız harita, hava tahmini ve EPİAŞ verisi için gerekir.
+[Deneme sürümünün kurulum dosyasını indirin](https://github.com/ataersin/open-energy-stud-o/releases/download/deneme/HES-Planlayici-Kurulum.exe)
+ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
+
+- **Başlangıç ekranı:** "Hazır santralimi simüle et" veya "Yeni santral mantıklı mı?" yolunu seçin. Solda
+  bütün ekranların bulunduğu proje ağacı, ortada seçilen ekran, sağda model denetimi, santralin özellikleri ve formüller
+  vardır. [Kurallar](docs/kararlar/0028-uc-panelli-arayuz.md)
+- **Piyasa fiyatları:** ücretsiz EPİAŞ hesabınızla PTF, GİP, SMF ve eşleşme miktarları; bugün ve yarın, 3 gün, 1 hafta, 1 ay,
+  1 yıl. Yarının fiyatı açıklanmadıysa tahmin edilir. [Kurallar](docs/kararlar/0017-epias-ve-arayuz.md)
+- **Harita:** yer arayın, akarsuya baraj kurun. Yağış alanı, göl hacmi, düşü ve yaklaşık akış bulunur, model
+  tek düğmeyle kurulur, baraj 3B görülür. [Yöntem, kaynaklar ve sınırlar](docs/kararlar/0007-harita.md)
+- **Adım adım yeni HES:** yer, su, baraj, türbin ve boru, bağlantı. Sonunda "Mantıklı mı?" cevabı, gelir,
+  maliyet ve grafikler; Tasarım ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0008-fizibilite.md)
+- **Su yolu:** boruda türbülanslı akış, yerel kayıplar, Moody eğrisi ve ani kapanmada su darbesi. [Kurallar](docs/kararlar/0012-su-yolu.md)
+- **Türbinin içi:** dönen çark, su hızları, kısmi yükte girdap halatı, devir, çark çapı ve kavitasyon sınırı.
+- **Santral dinamiği:** şebeke kopması, takılan vana, talep değişimi ve devreye almada saniye saniye hız, basınç ve güç; güvenli kapanma süresi. [Kurallar](docs/kararlar/0018-santral-dinamigi.md)
+- **Saatlik model (uzman):** saatlik plan; düşü göl seviyesiyle değişir. İnce ayarlar Hesap ayarları ekranındadır.
+- **Kredi ve YEKDEM:** enflasyon, kur, kredi, YEKDEM, DSİ ve iletim bedelleriyle yıl yıl para akışı, borç karşılama ve kötü durum denemeleri. [Kurallar](docs/kararlar/0013-turkiye-ekonomisi.md)
+- **Suyun özellikleri:** sıcaklık, kum, buz ve çözünmüş gazın yıllık üretime etkisi, çark aşınması ve en ucuz onarım aralığı. [Kurallar](docs/kararlar/0015-su-ozellikleri.md)
+- **Gün içi plan:** şu anki göl, akış ve ünite durumundan saat saat ünite ve yük kararı; planı gün içinde yenilemenin kazancı. [Kurallar](docs/kararlar/0016-gun-ici-plan.md)
+- **Satış teklifi:** planın ilk gününden lotlu saatlik ve blok teklif tablosu; satmayıp saklamanın daha kârlı olduğu en düşük fiyat; Excel dosyası.
+- **Ortak teklif:** aynı akarsudaki santraller birlikte planlanır; saat saat, hangi fiyattan kaç MWh satılacağı.
+- **Gün içi piyasası (GİP):** satılmış üretimin üstüne hangi saatte alım, hangi saatte satım kârlı ve kazancı ne kadar. [Kurallar](docs/kararlar/0020-gip-ve-ortak-teklif.md)
+- **Plan ve gerçek:** sayaç değerleriyle planın farkı, fiyat ve üretim etkisi, dengesizlik bedeli.
+- **Denge bacası:** türbin kapanınca tünelde ve bacada suyun salınımı, gereken baca çapı ve yüksekliği; borudaki basınç dalgasının hareketli çizimi. [Kurallar](docs/kararlar/0023-denge-bacasi.md)
+- **Gövde hesabı:** beton ağırlık barajın kayma ve devrilme dengesi, dolgunun şevi, dalga ve hava payı ([0025](docs/kararlar/0025-govde-ve-karlilik.md)).
+- **SCADA:** göl kotu, akış, güç ve çalışan üniteyi Modbus TCP cihazından veya CSV dosyasından okur, gün içi plana yazar. Komut göndermez ([0026](docs/kararlar/0026-scada.md)).
+- **Tahmin karnesi ve 15 dakikalık program:** fiyat tahmini geçmiş günlerde ne kadar tuttu, üniteler hangi çeyrekte kaç MW yüklenecek ([0024](docs/kararlar/0024-ceyrek-ve-karne.md)).
+- **Göl kotları:** her ay gölün kalması gereken en düşük ve en yüksek kot, gelen ve giden debiyle kotun gidişi, kuyruksuyu, su alma ağzı ve kret kotu. [Kurallar](docs/kararlar/0021-kotlar-ve-kural-egrisi.md)
+- **Bugün mü, sonra mı?:** yağış belirsizken gölde saklanan suyun değeri ve bu haftanın kararı. [Kurallar](docs/kararlar/0022-suyun-degeri.md)
+- **Yere göre baraj:** haritada seçilen arazi için yükseklik, göl hacmi, güç ve gövde tipi önerisi.
+- **Bakım zamanı:** üniteyi durdurmanın en az kaybettirdiği hafta. [Kurallar](docs/kararlar/0019-isletme-masasi.md)
+- **Fizibilite raporu:** "Yeni santral" yolunda Rapor düğmesi, yazdırılabilir tek dosya yazar.
+- **Üretim planı:** üç hava modeli, 30 günlük akarsu tahmini ve PTF tahminiyle günlük, haftalık, aylık plan. Her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)
+- **Taşkın denemesi:** büyük yağmurda gölün ne kadar yükseldiğini ve yeterli savak genişliğini bulur. Gölün
+  kaç yılda çamurla dolacağını gösterir. [Kurallar](docs/kararlar/0011-piyasa-fikirleri.md)
+- **Kurak yıl riski:** 1991'den bu yana yağışla her yılın üretimi, P90 ve 5.000 denemede zarar olasılığı.
+- **PTF tahmini:** geçmiş fiyat, tatiller, mevsim, gaz, talep, su ve kurdan saatlik tahmin; olasılık aralığı,
+  "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md)
+- **Türbin ve üniteler:** tip, verim eğrisi, boru kaybı, en az çalışma ve duruş süresi. [Kurallar](docs/kararlar/0005-makine.md)
+
+Kaynak koddan açmak için, aşağıdaki kurulumdan sonra: `uv run hesplan ac`
+
+## Komut satırı: kurulum ve ilk çalıştırma
 
 1. [uv](https://docs.astral.sh/uv/getting-started/installation/) kurun.
 2. Bu sayfada **Code > Download ZIP** ile dosyaları indirip klasöre çıkarın.
@@ -54,7 +100,7 @@ havzadan gelen sudur.
 | `ulasim_saat` | Suyun üst santralden buraya ulaşma süresi, adım süresinin katı |
 | `gecmis_birakilan_m3s` | Dönem başlamadan önceki `ulasim_saat` içinde üstten bırakılan debi: tek sayı veya en eskiden yeniye liste |
 
-Ekonomik analiz şimdilik yalnız tek santral senaryosu alır.
+Kaskatın ekonomik analizi için `uv run hesplan ekonomi ornekler/kaskat_yatirim.json` çalıştırın.
 
 ## Ekonomik analiz
 
@@ -72,7 +118,7 @@ Yatırım, gider ve vergi girdilerinden NPV, IRR, LCOE, geri ödeme süresi ve d
 | `sabit_gider_tl_yil`, `degisken_gider_tl_mwh` | İşletme giderleri; değişken gider isteğe bağlı |
 | `vergi_orani`, `amortisman_yil`, `zarar_devir_yil` | Vergi girdileri, isteğe bağlı |
 | `yenileme_tl`, `hurda_tl` | `[[20, 250000000]]` 20. işletme yılındaki yenileme demektir; isteğe bağlı |
-| `uretim` | Yıllık senaryo dosyası ile `gelir_gerceklesme_orani`, ya da `yillik_enerji_mwh` ile `ortalama_fiyat_tl_mwh` |
+| `uretim` | Yıllık `senaryo_dosyasi` veya `kaskat_dosyasi` ile `gelir_gerceklesme_orani`, ya da `yillik_enerji_mwh` ile `ortalama_fiyat_tl_mwh` |
 
 Saatlik plan fiyatı önceden bildiği için geliri bir üst sınırdır. `gelir_gerceklesme_orani`, bunun ne
 kadarına ulaşılacağına dair sizin varsayımınızdır.
@@ -82,6 +128,10 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Hesap kuralları ve sınırlamalar](docs/kararlar/0001-hesap-kurallari.md)
 - [Ekonomik analiz kuralları](docs/kararlar/0002-ekonomik-analiz.md)
 - [Kaskat kuralları](docs/kararlar/0003-kaskat.md)
+- [Uygulama kararları](docs/kararlar/0004-uygulama.md)
+- [Türbin ve ünite kuralları](docs/kararlar/0005-makine.md)
+- [Fiyat tahmini](docs/kararlar/0006-fiyat-tahmini.md)
+- [Harita ve akış tahmini](docs/kararlar/0007-harita.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme
@@ -90,3 +140,5 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 uv run pytest
 uv run ruff check .
 ```
+
+Benzer programlarla karşılaştırma: [0014](docs/kararlar/0014-rakipler.md)

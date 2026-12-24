@@ -27,6 +27,13 @@ class Kaskat:
     ad: str
     santraller: tuple[Senaryo, ...]  # yukarıdan aşağıya
     baglantilar: tuple[Baglanti, ...] = ()
+    # Yalnız planlayıcının iç turları için, santral başına: suyun değeri düşülmüş fiyat ve türbin tavanı
+    plan_fiyati: tuple[tuple[float, ...], ...] | None = None
+    turbin_tavani_m3s: tuple[tuple[float, ...], ...] | None = None
+    # Gün içi plan: ilk adımlarda satılmış güç (MW) ve ondan sapmanın fiyata oranla cezası
+    satilan_mw: tuple[float, ...] | None = None
+    sapma_orani: float | tuple[float, ...] = 0.0  # tek değer veya her satılan adım için
+    egri_hatasi: float = 1e-3  # planın güç eğrisini en çok ne kadar yüksek sanabileceği, orana göre
 
     def __post_init__(self):
         if not self.santraller or len(self.baglantilar) != len(self.santraller) - 1:
@@ -60,6 +67,9 @@ class KaskatSonucu:
     yolda_ilk_hm3: tuple[float, ...]  # her bağlantı için
     yolda_son_hm3: tuple[float, ...]
     hacim_artigi_m3: float  # bütün sistem
+    sabit_dusu_plani_tl: float | None = None  # düşü sabit sanılarak yapılan planın gerçek geliri
+    en_iyi: bool = False  # doğrusal modelde en yüksek gelir olduğunu çözücü kanıtladı
+    ust_sinir_tl: float | None = None  # ünite kararlı planda hiçbir planın aşamayacağı gelir
 
     @property
     def gelir_tl(self) -> float:
@@ -98,17 +108,24 @@ def kaskat_oku(yol: str | Path) -> Kaskat:
         senaryo = senaryo_oku(yol.parent / s["senaryo_dosyasi"])
         senaryolar.append(senaryo)
         if i:
-            _sayi("ulasim_saat", s["ulasim_saat"])
-            adim = max(0, round(s["ulasim_saat"] / senaryo.adim_saat))
-            gecmis = s.get("gecmis_birakilan_m3s", [] if adim == 0 else None)
-            if gecmis is None:
-                raise SenaryoHatasi(
-                    f"{yer}: gecmis_birakilan_m3s yazılmalı. Dönem başlamadan önceki "
-                    f"{s['ulasim_saat']:g} saatte üst santralin bıraktığı debidir"
-                )
-            gecmis = tuple(gecmis) if isinstance(gecmis, list) else (gecmis,) * adim
-            baglantilar.append(Baglanti(s["ulasim_saat"], gecmis))
+            gecmis = s.get("gecmis_birakilan_m3s")
+            baglantilar.append(baglanti_kur(s["ulasim_saat"], gecmis, senaryo.adim_saat, yer))
     return Kaskat(veri["ad"], tuple(senaryolar), tuple(baglantilar))
+
+
+def baglanti_kur(ulasim_saat, gecmis, adim_saat: float, yer: str) -> Baglanti:
+    """`gecmis`: tek sayı, gecikme adımı kadar sayı içeren liste veya gecikme yoksa None."""
+    _sayi("ulasim_saat", ulasim_saat)
+    adim = max(0, round(ulasim_saat / adim_saat))
+    if gecmis is None:
+        if adim:
+            raise SenaryoHatasi(
+                f"{yer}: gecmis_birakilan_m3s yazılmalı. Dönem başlamadan önceki "
+                f"{ulasim_saat:g} saatte üst santralin bıraktığı debidir"
+            )
+        gecmis = []
+    gecmis = tuple(gecmis) if isinstance(gecmis, list) else (gecmis,) * adim
+    return Baglanti(ulasim_saat, gecmis)
 
 
 def simule_kaskat(kaskat: Kaskat, planlar) -> KaskatSonucu:

@@ -1,19 +1,19 @@
 """Senaryo dosyasını okur ve denetler. Kurallar: docs/kararlar/0001-hesap-kurallari.md"""
 
+import bisect
 import csv
 import json
-import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
+
+from hesplan.denetim import SenaryoHatasi, _alanlar, _sayi
+from hesplan.makine import Makine
 
 HM3_CARPANI = 3600 / 1e6  # 1 m3/s debinin bir saatteki hm3 karşılığı
 SUTUNLAR = ("zaman", "giris_m3s", "can_suyu_m3s", "fiyat_tl_mwh")
 CAN_SUYU_YOLLARI = ("baypas", "turbin")
-
-
-class SenaryoHatasi(ValueError):
-    """Kullanıcının düzeltebileceği girdi hatası."""
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,8 @@ class Santral:
     turbin_maks_m3s: float
     savak_maks_m3s: float | None = None
     can_suyu_yolu: str = "baypas"
+    makine: Makine | None = None  # yoksa türbin 0 ile en büyük debi arasında serbesttir
+    iletim_kaybi_orani: float = 0.0  # satış noktasına kadar kaybolan enerjinin üretime oranı
 
     def __post_init__(self):
         _sayi("net_dusu_m", self.net_dusu_m)
@@ -36,6 +38,11 @@ class Santral:
             )
         if self.turbin_maks_m3s <= 0:
             raise SenaryoHatasi(f"turbin_maks_m3s pozitif olmalı: {self.turbin_maks_m3s}")
+        _sayi("iletim_kaybi_orani", self.iletim_kaybi_orani)
+        if not 0 <= self.iletim_kaybi_orani < 1:
+            raise SenaryoHatasi(
+                f"iletim_kaybi_orani 0 ile 1 arasında olmalı: {self.iletim_kaybi_orani}"
+            )
         if self.savak_maks_m3s is not None:
             _sayi("savak_maks_m3s", self.savak_maks_m3s)
             if self.savak_maks_m3s < 0:
@@ -44,6 +51,19 @@ class Santral:
             raise SenaryoHatasi(
                 f"can_suyu_yolu 'baypas' veya 'turbin' olmalı: {self.can_suyu_yolu!r}"
             )
+        if isinstance(self.makine, dict):
+            object.__setattr__(self, "makine", Makine.sozlukten(self.makine))
+        if self.makine and self.makine.boru_kaybi(self.turbin_maks_m3s) >= self.net_dusu_m / 3:
+            raise SenaryoHatasi(
+                "Boru kaybı tam debide düşünün üçte birinden az olmalı: "
+                f"{self.makine.boru_kaybi(self.turbin_maks_m3s):.1f} m kayıp, "
+                f"{self.net_dusu_m:g} m düşü. Boru çapını büyütün veya kaybı düzeltin"
+            )
+
+    @property
+    def satis_verimi(self) -> float:
+        """Sudan satış noktasına kadar en yüksek toplam verim."""
+        return self.verim * (1 - self.iletim_kaybi_orani)
 
 
 @dataclass(frozen=True)
@@ -52,6 +72,8 @@ class Rezervuar:
     maks_hm3: float
     baslangic_hm3: float
     son_min_hm3: float | None = None  # yazılmazsa başlangıç hacmi
+    # [[hacim hm3, düşü m], ...]: göl seviyesine göre boru kaybından önceki düşü; yoksa düşü sabittir
+    dusu_egrisi: tuple[tuple[float, float], ...] | None = None
 
     def __post_init__(self):
         for ad in ("min_hm3", "maks_hm3", "baslangic_hm3"):
@@ -71,6 +93,32 @@ class Rezervuar:
                     f"{ad} ({getattr(self, ad)}) en az ve en çok hacim arasında olmalı: "
                     f"{self.min_hm3} - {self.maks_hm3} hm3"
                 )
+        if self.dusu_egrisi is not None:
+            object.__setattr__(self, "dusu_egrisi", _dusu_egrisi(self.dusu_egrisi))
+
+    def dusu(self, hacim_hm3: float) -> float | None:
+        """Göl hacmindeki düşü (m); eğri yoksa None. Eğrinin dışında uç değer geçerlidir."""
+        e = self.dusu_egrisi
+        if e is None:
+            return None
+        i = bisect.bisect_right(e, hacim_hm3, key=lambda n: n[0])
+        if i in (0, len(e)):
+            return e[min(i, len(e) - 1)][1]
+        (a, x), (b, y) = e[i - 1], e[i]
+        return x + (y - x) * (hacim_hm3 - a) / (b - a)
+
+
+def _dusu_egrisi(egri) -> tuple[tuple[float, float], ...]:
+    if not isinstance(egri, (list, tuple)) or len(egri) < 2:
+        raise SenaryoHatasi("Düşü eğrisi en az iki [hacim, düşü] noktası içermeli")
+    for n in egri:
+        if not isinstance(n, (list, tuple)) or len(n) != 2:
+            raise SenaryoHatasi("Düşü eğrisi [[hacim, düşü], ...] biçiminde olmalı")
+        for x in n:
+            _sayi("dusu_egrisi", x)
+    if any(b[0] <= a[0] or b[1] < a[1] for a, b in pairwise(egri)) or egri[0][1] <= 0:
+        raise SenaryoHatasi("Düşü eğrisinde hacim artmalı, düşü pozitif olmalı ve azalmamalı")
+    return tuple((float(a), float(b)) for a, b in egri)
 
 
 @dataclass(frozen=True)
@@ -135,7 +183,7 @@ def senaryo_oku(yol: str | Path) -> Senaryo:
         santral,
         "santral",
         {"net_dusu_m", "verim", "turbin_maks_m3s"},
-        {"savak_maks_m3s", "can_suyu_yolu"},
+        {"savak_maks_m3s", "can_suyu_yolu", "makine", "iletim_kaybi_orani"},
     )
     _alanlar(rezervuar, "rezervuar", {"min_hm3", "maks_hm3", "baslangic_hm3"}, {"son_min_hm3"})
     for ad in ("ad", "seri_dosyasi"):
@@ -164,17 +212,23 @@ def _seri_oku(yol: Path, baslangic: datetime, adim_saat: float) -> dict[str, tup
         raise SenaryoHatasi(f"Seri dosyası bulunamadı: {yol}") from None
     except UnicodeDecodeError:
         raise SenaryoHatasi(f"{yol.name} UTF-8 olarak kaydedilmeli") from None
+    return seri_coz(metin, yol.name, baslangic, adim_saat)
+
+
+def seri_coz(
+    metin: str, dosya: str, baslangic: datetime, adim_saat: float
+) -> dict[str, tuple[float, ...]]:
     satirlar = metin.splitlines()
     turkce = bool(satirlar) and ";" in satirlar[0]
     okuyucu = csv.DictReader(satirlar, delimiter=";" if turkce else ",")
     if sorted(okuyucu.fieldnames or []) != sorted(SUTUNLAR):
         raise SenaryoHatasi(
-            f"{yol.name} sütunları şunlar olmalı: {', '.join(SUTUNLAR)}. "
+            f"{dosya} sütunları şunlar olmalı: {', '.join(SUTUNLAR)}. "
             f"Bulunan: {', '.join(okuyucu.fieldnames or ['yok'])}"
         )
     seriler = {ad: [] for ad in SUTUNLAR[1:]}
     for i, satir in enumerate(okuyucu):
-        yer = f"{yol.name}, {i + 2}. satır"
+        yer = f"{dosya}, {i + 2}. satır"
         if None in satir or None in satir.values():
             raise SenaryoHatasi(f"{yer}: sütun sayısı başlıktakiyle aynı değil")
         beklenen = baslangic + i * timedelta(hours=adim_saat)
@@ -214,20 +268,3 @@ def _zaman(metin, yer: str) -> datetime:
     if zaman.utcoffset() != timedelta(hours=3):
         raise SenaryoHatasi(f"{yer}: zaman +03:00 ile bitmeli: {metin}")
     return zaman
-
-
-def _sayi(ad: str, deger) -> None:
-    if isinstance(deger, bool) or not isinstance(deger, (int, float)) or not math.isfinite(deger):
-        raise SenaryoHatasi(f"{ad} bir sayı olmalı: {deger!r}")
-
-
-def _alanlar(veri, yer: str, zorunlu: set[str], istege_bagli: set[str] = frozenset()) -> None:
-    if not isinstance(veri, dict):
-        raise SenaryoHatasi(f"{yer} bölümü {{...}} biçiminde olmalı")
-    if eksik := zorunlu - veri.keys():
-        raise SenaryoHatasi(f"{yer} bölümünde eksik alan: {', '.join(sorted(eksik))}")
-    if fazla := veri.keys() - zorunlu - istege_bagli:
-        raise SenaryoHatasi(
-            f"{yer} bölümünde bilinmeyen alan: {', '.join(sorted(fazla))}. "
-            "Alan adındaki birimi de kontrol edin"
-        )

@@ -1,0 +1,110 @@
+from datetime import date, timedelta
+
+import pytest
+from test_fizibilite import takvim_girdisi
+
+from hesplan import isletme
+from hesplan.denetim import SenaryoHatasi
+from hesplan.uygulama import cevrim_ici, model
+
+ILK = date(2026, 4, 1)
+GUNLER = [ILK + timedelta(days=i) for i in range(7)]
+TARIH = [d.isoformat() for d in GUNLER]
+
+
+def test_cok_modelli_hava():
+    g = {
+        "time": ["2026-04-01", "2026-04-02", "2026-04-03"],
+        "precipitation_sum_ecmwf_ifs025": [0.0, 6.0, None],
+        "precipitation_sum_gfs_seamless": [3.0, 12.0, 4.0],
+        "temperature_2m_mean_ecmwf_ifs025": [5.0, 6.0, None],
+        "temperature_2m_mean_gfs_seamless": [7.0, 6.0, 9.0],
+        "precipitation_probability_max_ecmwf_ifs025": [10, 80, None],
+        "precipitation_probability_max_gfs_seamless": [None, None, None],
+    }
+    r = cevrim_ici.hava_coz({"daily": g, "elevation": 900})
+    assert r["yagis_mm"] == [1.5, 9.0, 4.0] and r["yagis_az_mm"] == [0.0, 6.0, None]
+    assert r["yagis_cok_mm"] == [3.0, 12.0, None] and r["sicaklik"] == [6.0, 6.0, 9.0]
+    assert r["olasilik"] == [10, 80, None] and r["model_sayisi"] == 2
+    with pytest.raises(SenaryoHatasi):
+        cevrim_ici.hava_coz({"daily": g | {"precipitation_sum_gfs_seamless": [1.0]}})
+
+
+def test_hava_cok_model_olmazsa_tek_model(monkeypatch):
+    istekler = []
+
+    def getir(adres, *_):
+        istekler.append(adres)
+        if "models=" in adres:
+            raise SenaryoHatasi("Hava tahmini verisine ulaşılamadı. (400)")
+        return (
+            b'{"daily":{"time":["2026-04-01"],"precipitation_sum":[2],"temperature_2m_mean":[5]}}'
+        )
+
+    monkeypatch.setattr(cevrim_ici, "_getir", getir)
+    assert cevrim_ici.hava_tahmini(39, 35)["yagis_mm"] == [2]
+    assert len(istekler) == 2
+
+    def sinir(*_):
+        istekler.append("x")
+        raise SenaryoHatasi("günlük kullanım sınırı doldu (429)")
+
+    istekler.clear()
+    monkeypatch.setattr(cevrim_ici, "_getir", sinir)
+    with pytest.raises(SenaryoHatasi):
+        cevrim_ici.hava_tahmini(39, 35)
+    assert len(istekler) == 1  # sınır dolduysa ikinci kez istenmez
+
+
+def test_nehir_orani():
+    g = {
+        "time": ["2026-04-14", "2026-04-15"],
+        "river_discharge_median": [20.0, 5.0],
+        "river_discharge_p25": [15.0, 6.0],
+        "river_discharge_p75": [30.0, 500.0],
+    }
+    r = cevrim_ici.nehir_coz({"daily": g}, [10.0] * 12)
+    assert r["oran"] == [2.0, 0.5] and r["oran_az"] == [1.5, 0.5] and r["oran_cok"] == [3.0, 8.0]
+    with pytest.raises(SenaryoHatasi):
+        cevrim_ici.nehir_coz({"daily": g}, [0.0] * 12)
+
+
+def nehir(o, az, cok):
+    return {"tarih": TARIH, "oran": [o] * 7, "oran_az": [az] * 7, "oran_cok": [cok] * 7}
+
+
+def test_su_tahmini_birlesim():
+    g = {"akis_m3s": [10.0] * 12, "yagis_normal_mm": [60.0] * 12}
+    s = isletme.su_tahmini(g, GUNLER)
+    assert s["az"] == s["orta"] == s["cok"] == pytest.approx([10] * 7)
+    s = isletme.su_tahmini(g | {"nehir": nehir(1.5, 1.2, 2.0)}, GUNLER)
+    assert (s["az"][3], s["orta"][3], s["cok"][3]) == pytest.approx((12, 15, 20))
+    # Hava: normalde günde 2 mm; tahmin de 2 mm, akış normal (10). Nehirle ortalaması 12,5
+    hava = {"tarih": TARIH, "yagis_mm": [2.0] * 7, "sicaklik": [10.0] * 7}
+    hava |= {"yagis_az_mm": [0.0] * 7, "yagis_cok_mm": [4.0] * 7}
+    s = isletme.su_tahmini(g | {"nehir": nehir(1.5, 1.2, 1.6), "hava": hava}, GUNLER)
+    assert s["orta"][0] == pytest.approx(12.5) and s["cok"][0] == pytest.approx(16)
+    assert s["az"][6] < s["az"][0] < 10  # kuraklık uzadıkça alt sınır düşer
+    # Ölçüm yazılınca bant bugün kapanır, sonra açılır
+    s = isletme.su_tahmini(g | {"nehir": nehir(1.5, 1.2, 2.0), "bugunku_akis_m3s": 11.0}, GUNLER)
+    assert s["az"][0] == pytest.approx(11) == s["cok"][0]
+    assert s["cok"][6] - s["az"][6] > s["cok"][1] - s["az"][1] > 0
+
+
+@pytest.mark.parametrize("hedef", [None, 3.0])
+def test_takvimde_su_araligi(hedef):
+    g = takvim_girdisi()
+    bas = date.fromisoformat(g["baslangic"])
+    t = [(bas + timedelta(days=i)).isoformat() for i in range(7)]
+    n = nehir(1.0, 0.5, 1.8) | {"tarih": t}
+    r = isletme.takvim(g | {"nehir": n, "son_hacim_hm3": hedef}, model.calistir)
+    a = r["aralik"]
+    assert (
+        a["az"]["enerji_mwh"] < sum(x["enerji_mwh"] for x in r["gunler"]) < a["cok"]["enerji_mwh"]
+    )
+    assert (
+        r["gunler"][2]["gelen_az_m3s"]
+        < r["gunler"][2]["gelen_m3s"]
+        < r["gunler"][2]["gelen_cok_m3s"]
+    )
+    assert isletme.takvim(g, model.calistir)["aralik"] is None

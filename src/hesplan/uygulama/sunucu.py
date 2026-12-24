@@ -1,0 +1,353 @@
+"""Ekranları ve hesap isteklerini yalnız bu bilgisayara sunan küçük sunucu."""
+
+import base64
+import json
+import logging
+import re
+import secrets
+import sys
+import threading
+import time
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+
+from hesplan import (
+    ceyrek,
+    denge,
+    dinamik,
+    finansman,
+    fiyat,
+    fizibilite,
+    govde,
+    gun_ici,
+    havza,
+    isletme,
+    kot,
+    masa,
+    risk,
+    su_degeri,
+    su_ozellikleri,
+    taskin,
+)
+from hesplan.makine import TIPLER
+from hesplan.planlayici import CozumYok
+from hesplan.senaryo import SenaryoHatasi
+from hesplan.su_yolu import MALZEMELER, YEREL
+from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum
+
+gunluk = logging.getLogger(__name__)
+DOSYALAR = {
+    "/uygulama.js": "text/javascript",
+    "/sayioku.js": "text/javascript",
+    "/kabuk.js": "text/javascript",
+    "/olcumkural.js": "text/javascript",
+    "/grafik.js": "text/javascript",
+    "/uygulama.css": "text/css",
+    "/kabuk.css": "text/css",
+    "/arazi.js": "text/javascript",
+    "/arazi-isci.js": "text/javascript",
+    "/harita.js": "text/javascript",
+    "/uc_boyut.js": "text/javascript",
+    "/karo-isci.js": "text/javascript",
+    "/kesit.js": "text/javascript",
+    "/ikon.js": "text/javascript",
+    "/ekranlar.js": "text/javascript",
+    "/takvim.js": "text/javascript",
+    "/baslangic.js": "text/javascript",
+    "/neden.js": "text/javascript",
+    "/suyolu.js": "text/javascript",
+    "/dinamik.js": "text/javascript",
+    "/masa.js": "text/javascript",
+    "/gip.js": "text/javascript",
+    "/kotlar.js": "text/javascript",
+    "/karne.js": "text/javascript",
+    "/scada.js": "text/javascript",
+    "/govde.js": "text/javascript",
+    "/denge.js": "text/javascript",
+    "/sudegeri.js": "text/javascript",
+    "/finans.js": "text/javascript",
+    "/suozellik.js": "text/javascript",
+    "/gunici.js": "text/javascript",
+    "/ptf.js": "text/javascript",
+    "/ayarlar.js": "text/javascript",
+    "/taskin.js": "text/javascript",
+    "/piyasa.js": "text/javascript",
+    "/turkiye.json": "application/json",
+}
+EN_BUYUK_ISTEK = 200_000_000
+# Hata mesajlarındaki dosya alanı adlarının ekrandaki karşılıkları
+ALAN_ADLARI = {
+    "net_dusu_m": "Net düşü",
+    "verim": "Verim",
+    "turbin_maks_m3s": "En büyük türbin debisi",
+    "savak_maks_m3s": "Savak kapasitesi",
+    "can_suyu_yolu": "Can suyu yolu",
+    "turbin_tipi": "Türbin tipi",
+    "unite_sayisi": "Ünite sayısı",
+    "en_az_debi_orani": "En az yük",
+    "en_az_calisma_saat": "Açılınca en az çalışma",
+    "en_az_durus_saat": "Durunca en az bekleme",
+    "start_gideri_tl": "Bir açılışın gideri",
+    "bastaki_unite": "Başta çalışan ünite",
+    "jet_sayisi": "Jet sayısı",
+    "verim_egrisi": "Verim eğrisi",
+    "boru_kaybi_m": "Boru kaybı",
+    "boru_capi_m": "Boru çapı",
+    "boru_boyu_m": "Boru boyu",
+    "boru_puruzlulugu_mm": "Boru pürüzlülüğü",
+    "asinma_kaybi_orani": "Aşınma kaybı",
+    "su_agirligi_orani": "Suyun ağırlık oranı",
+    "iletim_kaybi_orani": "İletim kaybı",
+    "min_hm3": "En az hacim",
+    "maks_hm3": "En çok hacim",
+    "baslangic_hm3": "Başlangıç hacmi",
+    "son_min_hm3": "Dönem sonu en az hacim",
+    "giris_m3s": "Gelen su",
+    "can_suyu_m3s": "Can suyu",
+    "fiyat_tl_mwh": "Fiyat",
+    "adim_saat": "Adım süresi",
+    "ulasim_saat": "Suyun ulaşım süresi",
+    "gecmis_birakilan_m3s": "Önceden bırakılan debi",
+    "yatirim_tl": "Yatırım",
+    "omur_yil": "İşletme süresi",
+    "iskonto_orani": "İskonto oranı",
+    "sabit_gider_tl_yil": "Yıllık sabit gider",
+    "degisken_gider_tl_mwh": "Değişken gider",
+    "vergi_orani": "Vergi oranı",
+    "amortisman_yil": "Amortisman süresi",
+    "zarar_devir_yil": "Zarar devir süresi",
+    "hurda_tl": "Hurda değeri",
+    "yenileme_tl": "Yenileme",
+    "gelir_gerceklesme_orani": "Gelir gerçekleşme oranı",
+}
+
+
+def ekran_dili(mesaj: str) -> str:
+    mesaj = mesaj.replace('"yila_olcekle": true yazın', '"Bir yıla oranla" kutusunu işaretleyin')
+    return re.sub(r"[a-z0-9_]+", lambda m: ALAN_ADLARI.get(m[0], m[0]), mesaj)
+
+
+def _disa_aktar(istek):
+    klasor = depo.disa_aktar(istek["proje"])
+    if istek.get("goster"):
+        try:
+            depo.klasoru_goster(klasor)
+        except OSError:  # dosyalar yazıldı; klasör penceresi açılamasa da yolu ekranda yazar
+            gunluk.exception("Klasör gösterilemedi")
+    return {"klasor": str(klasor)}
+
+
+def _belge_yaz(istek):
+    """Ekranda hazırlanan raporu veya tabloyu projenin rapor klasörüne yazar."""
+    yol = depo.belge_yaz(istek["proje_adi"], istek["ad"], istek["metin"])
+    if istek.get("goster"):
+        try:
+            depo.klasoru_goster(yol.parent)
+        except OSError:
+            gunluk.exception("Klasör gösterilemedi")
+    return {"dosya": str(yol)}
+
+
+def _akis(i):
+    sicaklik = havza.sicaklik_tasi(i["sicaklik"], i["olcum_kotu"], i["hedef_kot"])
+    return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"])
+
+
+def _ptf_dosya(i: dict) -> dict:
+    try:
+        dosyalar = [(d["ad"], base64.b64decode(d["veri"], validate=True)) for d in i["dosyalar"]]
+    except ValueError:
+        raise SenaryoHatasi("Dosya okunamadı") from None
+    return fiyat.dosyalardan(dosyalar, i.get("ptf"))
+
+
+ISLEMLER = {
+    "acilis": lambda i: {
+        "yeni": model.yeni_proje(),
+        "ornekler": [{"kod": k, "ad": a} for k, a in depo.ORNEKLER.items()],
+        "klasor": str(depo.ana_klasor()),
+        "son": depo.otomatik_ac(),
+        "bugun": isletme.bugun(),
+        "yerel_kayip": YEREL,
+        "ptf_tavan": fiyat.AZAMI_FIYAT_TL_MWH,
+        "boru_malzemeleri": list(MALZEMELER.values()),
+        "birim": fizibilite.BIRIM,
+        "finans": asdict(finansman.Kosullar()),
+        "yekdem": finansman.YEKDEM,
+        "turbinler": [[ad, *aralik] for ad, _, aralik in TIPLER.values() if aralik],
+    },
+    "projeler": lambda i: depo.listele(),
+    "ornek": lambda i: depo.ornek_ac(i["kod"]),
+    "ac": lambda i: depo.ac(i["ad"]),
+    "denetle": lambda i: depo.denetle(i["proje"]),
+    "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True),
+    "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
+    "calistir": lambda i: model.calistir(i["proje"]),
+    "ekonomi": lambda i: model.ekonomi_hesapla(i["proje"]),
+    "makine": lambda i: model.makine_bilgisi(i["santral"]),
+    "ptf_oku": lambda i: fiyat.metinden(i["metin"], i.get("baslangic")),
+    "ptf_dosya": _ptf_dosya,
+    "ptf_etken": lambda i: fiyat.etken_oku(i["metin"]),
+    "ptf_analiz": lambda i: fiyat.cozumle(fiyat.gecmis_kur(i["ptf"])),
+    "ptf_ornek": lambda i: fiyat.sentetik_gecmis(),
+    "ptf_tahmin": lambda i: fiyat.tahmin_et(fiyat.gecmis_kur(i["ptf"]), i["gun"]),
+    "ptf_oran": lambda i: fiyat.gerceklesme_orani(
+        fiyat.gecmis_kur(i["ptf"]), model.kaskata_cevir(i["proje"])
+    ),
+    "epias_durum": lambda i: epias.durum(),
+    "epias_giris": lambda i: epias.giris(i["kullanici"], i["sifre"], i.get("hatirla") is True),
+    "epias_cikis": lambda i: epias.cikis(),
+    "epias_cek": lambda i: epias.cek(i["seri"], i["gun"]),
+    "epias_goster": lambda i: epias.goster(i["gun"]),
+    "epias_ptf": lambda i: epias.ptf_gecmisi(),
+    "kurulu_guc": lambda i: model.kurulu_guc(i["santral"]),
+    "iklim": lambda i: cevrim_ici.iklim(i["enlem"], i["boylam"]),
+    "akis": _akis,
+    "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),
+    "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
+    "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
+    "nehir": lambda i: cevrim_ici.nehir_tahmini(i["enlem"], i["boylam"]),
+    "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
+    "fizibilite": fizibilite.fizibilite,
+    "finansman": finansman.santral_finansmani,
+    "boru_egrisi": fizibilite.boru_egrisi,
+    "su_ozellikleri": su_ozellikleri.incele,
+    "gun_ici": gun_ici.simdiki_plan,
+    "gun_ici_deneme": gun_ici.deneme,
+    "su_yolu": fizibilite.su_yolu_incele,
+    "teklif": masa.teklif,
+    "ortak_teklif": lambda i: isletme.ortak(i, model.calistir),
+    "gip": gun_ici.gip,
+    "ceyrek": ceyrek.program,
+    "ptf_karne": lambda i: fiyat.karne(fiyat.gecmis_kur(i["ptf"])),
+    "govde": govde.hesapla,
+    "olcum": olcum.oku,
+    "kotlar": kot.kotlar,
+    "denge": denge.denge,
+    "kot_seyir": kot.seyir,
+    "su_degeri": su_degeri.su_degeri,
+    "gerceklesen": masa.gerceklesen,
+    "bakim": masa.bakim,
+    "belge_yaz": _belge_yaz,
+    "dinamik": dinamik.dinamik,
+    "turbin_ici": dinamik.turbin_ici,
+    "tasarim": fizibilite.tasarim,
+    "gecmis": lambda i: cevrim_ici.gecmis(i["enlem"], i["boylam"]),
+    "risk": risk.risk,
+    "dolma": risk.dolma,
+    "taskin": taskin.deneme,
+    "takvim": lambda i: isletme.takvim(i, model.calistir),
+    "csv": lambda i: model.csv_al(i["metin"]),
+    "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
+    "disa_aktar": _disa_aktar,
+    "nabiz": lambda i: {},
+}
+
+
+def _dizi(x):
+    """json.dumps için numpy dizisi ve sayısı."""
+    return x.tolist()
+
+
+class Sunucu(ThreadingHTTPServer):
+    daemon_threads = True
+    # Ekran açılırken 30'a yakın dosya birden istenir. Varsayılan 5'lik kuyruk dolunca Windows
+    # bağlantıyı reddeder ve ekran açılmaz.
+    request_queue_size = 128
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), _Istek)
+        self.anahtar = secrets.token_urlsafe(24)
+        self.son_istek = time.monotonic()
+
+    @property
+    def adres(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}/?a={self.anahtar}"
+
+    def baslat(self) -> None:
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def handle_error(self, request, client_address):
+        # Ekran yanıtı beklemeden kapandıysa hata değildir
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
+
+
+class _Istek(BaseHTTPRequestHandler):
+    server: Sunucu
+
+    def log_message(self, *_):  # pencereli sürümde stderr yoktur
+        pass
+
+    def _yanit(self, kod: int, govde: bytes, tur: str) -> None:
+        self.send_response(kod)
+        self.send_header("Content-Type", tur + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(govde)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(govde)
+
+    def _json(self, kod: int, veri) -> None:
+        self._yanit(
+            kod, json.dumps(veri, ensure_ascii=False, default=_dizi).encode(), "application/json"
+        )
+
+    def _yerel(self) -> bool:
+        """Başka bir sitenin bu sunucuya ad çözümleme oyunuyla ulaşmasını önler."""
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+
+    def do_GET(self):
+        yol, _, sorgu = self.path.partition("?")
+        web = files("hesplan.uygulama") / "web"
+        if not self._yerel():
+            self._yanit(403, b"", "text/plain")
+        elif yol == "/" and secrets.compare_digest(sorgu, f"a={self.server.anahtar}"):
+            self._yanit(200, (web / "index.html").read_bytes(), "text/html")
+        elif yol.startswith("/karo/"):
+            self._karo(yol)
+        elif yol in DOSYALAR:
+            self._yanit(200, (web / yol[1:]).read_bytes(), DOSYALAR[yol])
+        else:
+            self._yanit(404, b"", "text/plain")
+
+    def _karo(self, yol: str) -> None:
+        """Yükseklik karosu: /karo/zoom/x/y. Yalnız uygulamanın kendi penceresi isteyebilir."""
+        eslesme = re.fullmatch(r"/karo/(\d{1,2})/(\d{1,5})/(\d{1,5})", yol)
+        if not eslesme or not secrets.compare_digest(
+            self.headers.get("X-Anahtar", ""), self.server.anahtar
+        ):
+            return self._yanit(404, b"", "text/plain")
+        try:
+            self._yanit(200, cevrim_ici.karo(*map(int, eslesme.groups())), "image/png")
+        except (SenaryoHatasi, OSError) as hata:
+            self._yanit(502, str(hata).encode(), "text/plain")
+
+    def do_POST(self):
+        self.server.son_istek = time.monotonic()
+        anahtar = self.headers.get("X-Anahtar", "")
+        if not self._yerel() or not secrets.compare_digest(anahtar, self.server.anahtar):
+            return self._json(403, {"hata": "Bu istek uygulamadan gelmedi"})
+        islem = ISLEMLER.get(self.path.removeprefix("/api/"))
+        if islem is None:
+            return self._json(404, {"hata": "Bilinmeyen işlem"})
+        uzunluk = int(self.headers.get("Content-Length") or 0)
+        if uzunluk > EN_BUYUK_ISTEK:
+            return self._json(413, {"hata": "Dosya çok büyük"})
+        try:
+            self._json(200, islem(json.loads(self.rfile.read(uzunluk) or b"{}")))
+        except (SenaryoHatasi, CozumYok) as hata:
+            self._json(400, {"hata": ekran_dili(str(hata))})
+        except OSError as hata:
+            self._json(400, {"hata": f"Dosya yazılamadı veya okunamadı: {hata}"})
+        except Exception:  # noqa: BLE001 - hata ekranda ve günlükte görünsün
+            gunluk.exception("Beklenmeyen hata: %s", self.path)
+            self._json(
+                500, {"hata": "Beklenmeyen bir hata oldu. Projeyi kaydedip yeniden deneyin."}
+            )

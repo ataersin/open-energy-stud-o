@@ -1,0 +1,428 @@
+"""Hava ve PTF tahminiyle işletme takvimi: günlük gelen su tahmini ve saatlik üretim planı.
+
+Kurallar ve kabuller: docs/kararlar/0009-isletme-takvimi.md
+"""
+
+import math
+from datetime import date, datetime, timedelta
+
+import numpy as np
+
+from hesplan import fiyat, kot, masa
+from hesplan.denetim import SenaryoHatasi, _sayi
+from hesplan.fizibilite import AY, ay_serisi, yil_fiyati
+from hesplan.havza import AY_GUN, YERALTI_PAYI
+
+HIZLI_GUN = 3.0  # yağıştan gelen suyun akarsuda boşalma süresi, gün
+ERIME_MM_DERECE = 3.0  # kar erimesi, mm / derece / gün
+EN_COK_KAT = 10.0  # aşırı yağışta hızlı akış payının üst sınırı
+UFUKLAR = (1, 3, 7, 30)
+
+
+def gelen_su(
+    akis_m3s: list[float],
+    gunler: list[date],
+    yagis_normal_mm: list[float] | None = None,
+    hava: dict | None = None,
+    bugunku_akis_m3s: float | None = None,
+) -> list[float]:
+    """Günlük gelen su, m3/s.
+
+    Mevsim normali Q'nun %40'ı yeraltından gelir ve yağıştan etkilenmez. %60'ı, son günlerin
+    yağışının mevsim normaline oranıyla çarpılır; oran üç günlük doğrusal depodan geçer. Sıcaklık 0
+    derecenin altındaysa yağış kar sayılır ve birikir; hava ısınınca derece başına günde
+    ERIME_MM_DERECE erir ve o günün yağmuruna eklenir. Hava tahmini olmayan gün normaldir."""
+    yil = ay_serisi(akis_m3s)
+    normal = [float(yil[min(364, g.timetuple().tm_yday - 1)]) for g in gunler]
+    oranlar = [1.0] * len(gunler)
+    if hava and yagis_normal_mm and sum(yagis_normal_mm) > 0:
+        kayit = {
+            date.fromisoformat(t): (y, s)
+            for t, y, s in zip(hava["tarih"], hava["yagis_mm"], hava["sicaklik"], strict=True)
+            if y is not None
+        }
+        # Kurak ayın normali sıfıra yakınsa tek yağış akışı uçurmasın diye yıl ortalamasının beşte biri
+        taban = sum(yagis_normal_mm) / 365.25 / 5
+        depo, kar, ilk = 1.0, 0.0, min([*kayit, gunler[0]])
+        a = 1 - math.exp(-1 / HIZLI_GUN)
+        for i in range((gunler[-1] - ilk).days + 1):
+            g = ilk + timedelta(days=i)
+            kat = 1.0
+            if g in kayit:
+                y, s = kayit[g]
+                gunluk = max(taban, yagis_normal_mm[g.month - 1] / AY_GUN[g.month - 1])
+                if s is not None and s < 0:
+                    kar, y = kar + y, 0.0
+                elif s is not None:
+                    erime = min(kar, ERIME_MM_DERECE * s)
+                    kar, y = kar - erime, y + erime
+                kat = y / gunluk
+            depo += a * (min(EN_COK_KAT, kat) - depo)
+            if g >= gunler[0]:
+                oranlar[(g - gunler[0]).days] = depo
+    q = [n * (YERALTI_PAYI + (1 - YERALTI_PAYI) * o) for n, o in zip(normal, oranlar, strict=True)]
+    return _olcumle(q, bugunku_akis_m3s)
+
+
+def _olcumle(q: list[float], olculen: float | None) -> list[float]:
+    """Tahmini bugünkü ölçümden başlatır; fark on günde yavaşça kaybolur."""
+    if olculen is None:
+        return q
+    _sayi("Bugünkü akış", olculen)
+    if olculen < 0:
+        raise SenaryoHatasi("Bugünkü akış negatif olamaz")
+    if q[0] <= 0:
+        return q
+    fark = olculen / q[0] - 1
+    return [x * (1 + fark * math.exp(-i / 10)) for i, x in enumerate(q)]
+
+
+def su_tahmini(g: dict, gunler: list[date]) -> dict:
+    """Gelen su tahmini ve aralığı, m3/s: {"orta", "az", "cok", "kaynak"}.
+
+    İki bağımsız tahmin birleştirilir: yağıştan hesaplanan akış ve GloFAS'ın normale oranı. İkisi de
+    olan günde orta, ikisinin ortalamasıdır; aralık en düşük ve en yüksek tahmindir. Yağışın az ve çok
+    hali hava modellerinin arasındaki farktır. Hiç tahmin olmayan gün normaldir, aralığı yoktur."""
+    akis, normal_yagis = g["akis_m3s"], g.get("yagis_normal_mm")
+    hava, nehir, olculen = g.get("hava"), g.get("nehir"), g.get("bugunku_akis_m3s")
+    if not (normal_yagis and sum(normal_yagis) > 0):
+        hava = None
+    if hava:
+        orta = gelen_su(akis, gunler, normal_yagis, hava)
+        uc = {}
+        for ad in ("az", "cok"):
+            dizi = hava.get(f"yagis_{ad}_mm") or [None] * len(hava["tarih"])
+            secilen = [y if x is None else x for x, y in zip(dizi, hava["yagis_mm"], strict=True)]
+            uc[ad] = gelen_su(akis, gunler, normal_yagis, hava | {"yagis_mm": secilen})
+        son_hava = max(hava["tarih"])
+    else:
+        orta, son_hava = gelen_su(akis, gunler), ""
+        uc = {"az": list(orta), "cok": list(orta)}
+    if nehir:
+        yil = ay_serisi(akis)
+        sira = {t: i for i, t in enumerate(nehir["tarih"])}
+        for n, d in enumerate(gunler):
+            i = sira.get(d.isoformat())
+            if i is None:
+                continue
+            normal = float(yil[min(364, d.timetuple().tm_yday - 1)])
+            az, o, cok = (normal * nehir[k][i] for k in ("oran_az", "oran", "oran_cok"))
+            if d.isoformat() <= son_hava:
+                az, o, cok = min(az, uc["az"][n]), (o + orta[n]) / 2, max(cok, uc["cok"][n])
+            orta[n], uc["az"][n], uc["cok"][n] = o, az, cok
+    orta, az, cok = (_olcumle(q, olculen) for q in (orta, uc["az"], uc["cok"]))
+    adlar = [a for a, v in (("yağış tahmini", hava), ("GloFAS akarsu tahmini", nehir)) if v]
+    return {
+        "orta": orta,
+        "az": [min(x, y) for x, y in zip(az, orta, strict=True)],
+        "cok": [max(x, y) for x, y in zip(cok, orta, strict=True)],
+        "kaynak": " ve ".join(adlar) or "mevsim normali",
+    }
+
+
+def fiyat_tahmini(ptf: dict | None, ortalama: float | None, ilk: date, gun: int) -> dict:
+    """İstenen günlerin 24 saatlik fiyatları. Geçmiş eskiyse aradaki günler de tahmin edilir."""
+    if not ptf:
+        if ortalama is None:
+            raise SenaryoHatasi("PTF geçmişi yapıştırın veya ortalama fiyat yazın")
+        _sayi("Ortalama fiyat", ortalama)
+        yil, kaynak = yil_fiyati(None, ortalama)
+        gunler = [(ilk + timedelta(days=i)).timetuple().tm_yday for i in range(gun)]
+        return {
+            "fiyat": [yil[min(364, g - 1)].tolist() for g in gunler],
+            "kaynak": kaynak,
+            "uyari": "Gerçek PTF geçmişi yok; saatlik fiyatlar örnek biçimdir.",
+        }
+    if ptf.get("sentetik"):  # uydurma geçmişin tarihi yoktur; başlangıçtan bir gün önce bitirilir
+        once = timedelta(days=len(ptf["fiyat_tl_mwh"]) // 24)
+        yeni = {"ilk_gun": f"{ilk - once}T00:00+03:00"}
+        ptf = ptf | yeni | ({"etken": ptf["etken"] | yeni} if ptf.get("etken") else {})
+    g = fiyat.gecmis_kur(ptf)
+    bosluk = (ilk - g.son.date()).days
+    if bosluk < 0:  # geçmiş bu günleri içeriyor
+        bas = len(g.fiyat) + bosluk
+        if bas < 0:
+            raise SenaryoHatasi("Başlangıç günü PTF geçmişinden önce")
+        bilinen = g.fiyat[bas : bas + gun].tolist()
+        eksik = gun - len(bilinen)
+        if eksik:
+            t = fiyat.tahmin_et(g, eksik)["tahmin"]
+            bilinen += np.reshape(t, (-1, 24)).tolist()
+        return {"fiyat": bilinen, "kaynak": "geçmişteki gerçek fiyat ve tahmin", "uyari": None}
+    if bosluk + gun > 366:
+        raise SenaryoHatasi("PTF geçmişi çok eski. Daha yeni fiyatları yapıştırın")
+    t = fiyat.tahmin_et(g, bosluk + gun)
+    seri = np.reshape(t["tahmin"], (-1, 24))[bosluk:].tolist()
+    uyari = f"PTF geçmişi {bosluk} gün önce bitiyor; tahmin zayıflar." if bosluk > 7 else None
+    return {"fiyat": seri, "kaynak": t["yontem"], "uyari": uyari}
+
+
+def takvim(g: dict, calistir) -> dict:
+    """Bugünden başlayan günlük, haftalık veya aylık plan. calistir: uygulamanın hesap işlevi."""
+    gun = g["gun"]
+    if gun not in UFUKLAR:
+        raise SenaryoHatasi("Plan 1, 3, 7 veya 30 gün olabilir")
+    ilk = date.fromisoformat(g["baslangic"])
+    gunler = [ilk + timedelta(days=i) for i in range(gun)]
+    f = fiyat_tahmini(g.get("ptf"), g.get("ortalama_fiyat_tl_mwh"), ilk, gun)
+    kayit, su, son, can_m3s, ort = _santral_kaydi(g, gunler)
+    akis = su["orta"]
+    proje = {
+        "ad": "Üretim planı",
+        "baslangic": f"{ilk}T00:00+03:00",
+        "adim_saat": 1,
+        "fiyat_tl_mwh": [x for d in f["fiyat"] for x in d],
+        "santraller": [kayit],
+    }
+    r = calistir(proje)
+    aralik = None
+    if max(c - a for a, c in zip(su["az"], su["cok"], strict=True)) > 1e-9:
+        aralik = _su_araligi(g, proje, su, son, can_m3s, ort, calistir, r["ozet"])
+    s = r["santraller"][0]
+    guc = np.reshape(s["guc"], (gun, 24))
+    hava = dict(zip((g.get("hava") or {}).get("tarih", []), range(10**6), strict=False))
+    satirlar = []
+    for i, d in enumerate(gunler):
+        j = hava.get(d.isoformat())
+        satirlar.append(
+            {
+                "tarih": d.isoformat(),
+                "yagis_mm": g["hava"]["yagis_mm"][j] if j is not None else None,
+                "sicaklik": g["hava"]["sicaklik"][j] if j is not None else None,
+                "gelen_m3s": akis[i],
+                "gelen_az_m3s": su["az"][i],
+                "gelen_cok_m3s": su["cok"][i],
+                "fiyat_tl_mwh": float(np.mean(f["fiyat"][i])),
+                "enerji_mwh": float(guc[i].sum()),
+                "gelir_tl": float(np.sum(s["gelir"][24 * i : 24 * i + 24])),
+                "calisma_saati": int((guc[i] > 1e-6).sum()),
+                "araliklar": _araliklar(guc[i]),
+                "son_hacim_hm3": s["hacim"][24 * i + 23],
+                "savak_hm3": float(np.sum(s["savak"][24 * i : 24 * i + 24]) * 0.0036),
+            }
+        )
+    return {
+        "gunler": satirlar,
+        "sonuc": r,
+        "proje": proje,
+        "fiyat_kaynagi": f["kaynak"],
+        "uyari": f["uyari"],
+        "su_kaynagi": su["kaynak"],
+        "aralik": aralik,
+        "son_hacim_hm3": son,
+    }
+
+
+def _santral_kaydi(g: dict, gunler: list[date]):
+    """Bir santralin plan girdisi: (kayıt, su tahmini, dönem sonu hacmi, can suyu, ortalama akış)."""
+    su = su_tahmini(g, gunler)
+    akis = su["orta"]
+    ort = float(np.bincount(AY, ay_serisi(g["akis_m3s"]), 12) @ np.ones(12) / 365)
+    can_m3s = g.get("can_suyu_orani", 0.1) * ort
+    can = [min(q, can_m3s) for q in akis]
+    rez = g["rezervuar"] | {"baslangic_hm3": g["baslangic_hm3"]}
+    rez["dusu_egrisi"] = g.get("dusu_egrisi")
+    son = g.get("son_hacim_hm3")
+    if son is None:
+        son = _son_hacim(rez, akis, can, ort)
+    if g.get("kural") and rez["maks_hm3"] - rez["min_hm3"] > 1e-6:
+        son = _kurala_uy(g, rez, gunler, su, can_m3s, son)
+    kayit = {
+        "ad": g.get("ad") or "Santral",
+        "santral": g["santral"],
+        "rezervuar": rez | {"son_min_hm3": son},
+        "giris_m3s": np.repeat(akis, 24).tolist(),
+        "can_suyu_m3s": np.repeat(can, 24).tolist(),
+    }
+    return kayit, su, son, can_m3s, ort
+
+
+def _kurala_uy(g, rez, gunler, su, can_m3s, son) -> float:
+    """Rezervuarı kural eğrisinin bu günlerdeki bandına daraltır (0021). Dönem sonu hacmini verir.
+
+    Bant dönem boyunca tek aralıktır. Göl bandın dışındaysa veya az suda bandı tutmak
+    olanaksızsa aralık, tutulabilen seviyeye kadar açılır."""
+    b = kot.bant(g | g["kural"] | {"turbin_maks_m3s": g["santral"]["turbin_maks_m3s"]})
+    sira = [min(364, d.timetuple().tm_yday - 1) for d in gunler]
+    bitis = (sira[-1] + 1) % 365
+    az, v, en_dusuk = su["az"], rez["baslangic_hm3"], rez["baslangic_hm3"]
+    for q in az:
+        v = min(rez["maks_hm3"], v + (q - min(q, can_m3s)) * 0.0864)
+        en_dusuk = min(en_dusuk, v)
+    alt = min(float(min(b["alt"][sira].min(), b["alt"][bitis])), en_dusuk)
+    ust = max(float(max(b["ust"][sira].max(), b["ust"][bitis])), rez["baslangic_hm3"])
+    can = [min(q, can_m3s) for q in az]
+    rez["min_hm3"], rez["maks_hm3"] = alt, max(ust, alt + 1e-6)
+    taban = min(float(b["alt"][bitis]), _tutulabilir(rez, az, can))
+    if g.get("son_hacim_hm3") is None:  # göl üst sınırın üstündeyse sınıra kadar inebilir
+        son = min(son, max(taban, float(b["ust"][bitis])))
+    return min(max(son, taban, alt), rez["maks_hm3"])
+
+
+def ortak(g: dict, calistir) -> dict:
+    """Aynı akarsudaki bütün santrallerin birlikte planı ve ilk gün için ortak teklif.
+
+    Üstteki santralin bıraktığı su, yolculuk süresi sonunda alttakine gelir."""
+    gun, girdiler = g["gun"], g["santraller"]
+    if gun not in (1, 3, 7):
+        raise SenaryoHatasi("Ortak plan 1, 3 veya 7 gün olabilir")
+    if len(girdiler) < 2:
+        raise SenaryoHatasi("Ortak plan için en az iki santral gerekir")
+    ilk = date.fromisoformat(g["baslangic"])
+    gunler = [ilk + timedelta(days=i) for i in range(gun)]
+    f = fiyat_tahmini(g.get("ptf"), g.get("ortalama_fiyat_tl_mwh"), ilk, gun)
+    kayitlar, ust, ust_can = [], None, None
+    for i, s in enumerate(girdiler):
+        kayit, su, son, can_m3s, _ = _santral_kaydi(s, gunler)
+        toplam = np.array(su["orta"])
+        can = np.minimum(can_m3s, toplam)
+        if i:  # santralin akışı üstten geleni de içerir; kendi suyu aradaki farktır
+            ara = np.maximum(0.0, toplam - ust)
+            can = np.minimum(can, ara + ust_can)
+            kayit |= {
+                "giris_m3s": np.repeat(ara, 24).tolist(),
+                "can_suyu_m3s": np.repeat(can, 24).tolist(),
+                "ulasim_saat": s.get("ulasim_saat", 0),
+                "gecmis_birakilan_m3s": float(ust[0]),  # yoldaki su: üstün bugünkü akışı
+            }
+            if s.get("son_hacim_hm3") is None:  # üstteki göl dolarken alttaki de dolamayabilir
+                kayit["rezervuar"]["son_min_hm3"] = min(son, s["baslangic_hm3"])
+        ust, ust_can = toplam, can
+        kayitlar.append(kayit)
+    fiyat_dizi = [x for d in f["fiyat"] for x in d]
+    r = calistir(
+        {
+            "ad": "Ortak plan",
+            "baslangic": f"{ilk}T00:00+03:00",
+            "adim_saat": 1,
+            "fiyat_tl_mwh": fiyat_dizi,
+            "santraller": kayitlar,
+        }
+    )
+    santraller = []
+    for s, y in zip(girdiler, r["santraller"], strict=True):
+        t = s["santral"]
+        guc = np.array(y["guc"])
+        teklifi = masa.teklif(
+            {
+                "fiyat": fiyat_dizi,
+                "guc": guc.tolist(),
+                "hacim": y["hacim"],
+                "maks_hm3": s["rezervuar"]["maks_hm3"],
+                "guc_maks": max(
+                    9.81e-3 * t["turbin_maks_m3s"] * t["net_dusu_m"] * t["verim"], float(guc.max())
+                ),
+                "mwh_hm3": 9.81 / 3.6 * t["net_dusu_m"] * t["verim"],
+                "start_gideri_tl": (t.get("makine") or {}).get("start_gideri_tl") or 0,
+            }
+        )
+        santraller.append(
+            {
+                "ad": s.get("ad") or "Santral",
+                "guc": guc.tolist(),
+                "hacim": y["hacim"],
+                "gelir_tl": float(np.sum(y["gelir"])),
+                "enerji_mwh": float(guc.sum()),
+                "teklif": teklifi,
+            }
+        )
+    return {
+        "gun": ilk.isoformat(),
+        "gun_sayisi": gun,
+        "fiyat": fiyat_dizi,
+        "fiyat_kaynagi": f["kaynak"],
+        "santraller": santraller,
+        "gelir_tl": r["ozet"]["gelir_tl"],
+        "saatler": _ortak_saatler([s["teklif"]["satirlar"] for s in santraller]),
+    }
+
+
+def _ortak_saatler(teklifler: list[list[dict]]) -> list[dict]:
+    """Her saatin basamaklı satış teklifi: fiyat yükseldikçe daha çok santral satar."""
+    sonuc = []
+    for saat in range(24):
+        satirlar = [(i, x) for i, t in enumerate(teklifler) for x in t if x["saat"] == saat]
+        toplam, basamak = 0.0, []
+        for _, x in sorted(satirlar, key=lambda ix: ix[1]["taban_tl_mwh"]):
+            toplam = round(toplam + x["mwh"], 1)
+            if basamak and basamak[-1][0] == x["taban_tl_mwh"]:
+                basamak[-1][1] = toplam
+            else:
+                basamak.append([x["taban_tl_mwh"], toplam])
+        if basamak:
+            sonuc.append(
+                {
+                    "saat": saat,
+                    "mwh": toplam,
+                    "basamak": basamak,
+                    "santral_mwh": {i: x["mwh"] for i, x in satirlar},
+                }
+            )
+    return sonuc
+
+
+def _son_hacim(rez: dict, akis: list[float], can: list[float], ort: float) -> float:
+    """Dönem sonunda istenen hacim. Kurak mevsimde akışın ortalamadan eksiği depodan karşılanır,
+    ama kullanılabilir hacim en az 120 güne yayılır. Bol suda hacim en az korunur."""
+    gelen = sum(akis) / len(akis)
+    gun = len(akis)
+    bas = rez["baslangic_hm3"]
+    cekis = min(max(0.0, ort - gelen) * gun * 0.0864, (bas - rez["min_hm3"]) * gun / 120)
+    acik = max(0.0, sum(c - q for c, q in zip(can, akis, strict=True)) * 0.0864)
+    return max(rez["min_hm3"], bas - max(cekis, acik))
+
+
+def _su_araligi(g, proje, su, son, can_m3s, ort, calistir, ozet) -> dict:
+    """Az ve çok suda gelir ve üretim. Ünite kuralı ve verim eğrisi olmayan hızlı planla üç durum
+    hesaplanır; asıl plan bu üçün birbirine oranıyla çarpılır."""
+    st = proje["santraller"][0]
+    sade = {k: v for k, v in st["santral"].items() if k != "makine"}
+
+    def hesapla(akis):
+        can = [min(q, can_m3s) for q in akis]
+        if g.get("son_hacim_hm3") is None:
+            hedef = _son_hacim(st["rezervuar"], akis, can, ort)
+        else:
+            hedef = min(son, _tutulabilir(st["rezervuar"], akis, can))
+        x = st | {
+            "santral": sade,
+            "rezervuar": st["rezervuar"] | {"son_min_hm3": hedef},
+            "giris_m3s": np.repeat(akis, 24).tolist(),
+            "can_suyu_m3s": np.repeat(can, 24).tolist(),
+        }
+        return calistir(proje | {"santraller": [x]})["ozet"]
+
+    orta = hesapla(su["orta"])
+    sonuc = {}
+    for ad in ("az", "cok"):
+        o = hesapla(su[ad])
+        sonuc[ad] = {
+            k: ozet[k] * o[k] / orta[k] if orta[k] > 0 and ozet[k] > 0 else o[k]
+            for k in ("gelir_tl", "enerji_mwh")
+        }
+    return sonuc
+
+
+def _tutulabilir(rez: dict, akis: list[float], can: list[float]) -> float:
+    """Yalnız can suyu bırakılırsa dönem sonunda kalabilecek en yüksek hacim."""
+    v = rez["baslangic_hm3"]
+    for q, c in zip(akis, can, strict=True):
+        v = min(rez["maks_hm3"], v + (q - c) * 0.0864)
+    return max(rez["min_hm3"], v)
+
+
+def _araliklar(guc) -> list[list[int]]:
+    """Çalışılan saat aralıkları: [[başlangıç, bitiş], ...]."""
+    acik = [bool(x > 1e-6) for x in guc]
+    sonuc = []
+    for saat, a in enumerate(acik):
+        if a and (saat == 0 or not acik[saat - 1]):
+            sonuc.append([saat, saat + 1])
+        elif a:
+            sonuc[-1][1] = saat + 1
+    return sonuc
+
+
+def bugun() -> str:
+    """Türkiye'de bugünün tarihi."""
+    return (datetime.now(fiyat.TR)).date().isoformat()

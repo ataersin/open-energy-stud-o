@@ -5,3 +5,6 @@ __pycache__/
 .ruff_cache/
 dist/
 sonuclar/
+build/
+*.spec
+src/hesplan/uygulama/web/barajlar.json
