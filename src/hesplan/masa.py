@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
-from hesplan.fizibilite import ADIM_SAAT, _girdi, _katsayi, _oku, _oran, _yil_plani
+from hesplan.fizibilite import ADIM_SAAT, _girdi, _guc, _guc_veya_hata, _oku, _oran, _yil_plani
 
 LOT_MWH = 0.1
 EN_AZ_BLOK_SAAT = 3
@@ -150,21 +150,32 @@ def bakim(g: dict) -> dict:
         raise SenaryoHatasi("Bakım süresi 1 ile 120 gün arasında tam sayı olmalı")
     unite = int((g["santral"].get("makine") or {}).get("unite_sayisi") or 1)
     akis, can, yil_f, kaynak = _girdi(g)
-    k, _ = _katsayi(o, o["debi"], o["cap"], g)
+    egri = _guc_veya_hata(o, g)
     adim, can = 24 // ADIM_SAAT, np.minimum(akis, can)
 
-    def gelir(acik) -> float:
-        p = _yil_plani(o["debi"], g["rezervuar"], akis, can, yil_f, acik=acik)
-        return float((p["debi"] * p["fiyat"]).sum() * k * ADIM_SAAT) * _oran(g)
+    az = _guc(o, o["debi"], o["cap"], g, unite - 1) if unite > 1 else None  # kalan ünitelerle
 
-    tam, satirlar = gelir(1.0), []
+    def gelir(bakim) -> float:
+        p = _yil_plani(
+            o["debi"],
+            g["rezervuar"],
+            akis,
+            can,
+            yil_f,
+            egri=egri,
+            santral=g["santral"],
+            bakim=bakim,
+        )
+        return float((egri.uret(p, bakim) * p["fiyat"]).sum() * ADIM_SAAT) * _oran(g)
+
+    tam, satirlar = gelir(None), []
     for bas in range(0, 365, 7):
-        acik = np.ones(365 * adim)
-        acik[[i % len(acik) for i in range(bas * adim, (bas + int(gun)) * adim)]] = 1 - 1 / unite
+        kapali = np.zeros(365 * adim, bool)
+        kapali[[i % len(kapali) for i in range(bas * adim, (bas + int(gun)) * adim)]] = True
         satirlar.append(
             {
                 "tarih": (date(2027, 1, 1) + timedelta(days=bas)).isoformat()[5:],
-                "kayip_tl": max(0.0, tam - gelir(acik)),
+                "kayip_tl": max(0.0, tam - gelir((kapali, az))),
             }
         )
     sira = sorted(satirlar, key=lambda x: x["kayip_tl"])
