@@ -234,6 +234,11 @@ def kurulu_guc_mw(santral) -> float:
     return _anma_gucu(replace(santral, iletim_kaybi_orani=0.0))
 
 
+def net_guc_mw(santral) -> float:
+    """Santralin net_dusu_m düşüsünde satış noktasına verebileceği en büyük güç (MW)."""
+    return _anma_gucu(santral)
+
+
 def dusu_ve_verim(
     santral, debi_m3s: float, unite: int, dusu_m: float | None = None
 ) -> tuple[float, float]:

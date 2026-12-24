@@ -11,7 +11,7 @@ export function sayiOku(metin) {
   if (/^-?[1-9]\d{0,2}(\.\d{3})+,\d*$/.test(m) || /^-?[1-9]\d{0,2}(\.\d{3}){2,}$/.test(m)) m = m.replace(/\./g, "");
   else if (/^-?[1-9]\d{0,2}(,\d{3})+\.\d*$/.test(m) || /^-?[1-9]\d{0,2}(,\d{3}){2,}$/.test(m)) m = m.replace(/,/g, "");
   m = m.replace(",", ".");
-  return /^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(m) ? Number(m) : NaN;
+  return /^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(m) && Number.isFinite(Number(m)) ? Number(m) : NaN;
 }
 
 // Okunamayan yazı için kullanıcıya gösterilecek açıklama

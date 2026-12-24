@@ -73,5 +73,5 @@ export function suyoluEkrani() {
   })();
   return [baslik("suyolu", "Su yolu ve boru", h("button", { onclick: () => u.git("tasarim") }, "En kârlı çapı bul")), h("div", { class: "sol-form" },
     m ? boruKarti() : kart("Cebri boru", bilgi("Boru ve türbin henüz seçilmedi."), h("div", { class: "ust" }, h("button", { class: "ana", onclick: () => boruOner() }, "Uygun boru ve türbini öner"), h("button", { onclick: () => u.git("turbin") }, "Kendim seçeceğim"))),
-    h("div", {}, kart(null, kesit(kesitVerisi()).el, not(`Kurulu güç ${sayi(guc(s), 1)} MW, düşü ${sayi(t.net_dusu_m, 1)} m, türbin debisi ${sayi(t.turbin_maks_m3s, 1)} m³/s.`), ozet))), yer];
+    h("div", {}, kart(null, kesit(kesitVerisi()).el, not(`Hesaplanan en büyük güç ${sayi(guc(s), 1)} MW, düşü ${sayi(t.net_dusu_m, 1)} m, türbin debisi ${sayi(t.turbin_maks_m3s, 1)} m³/s.`), ozet))), yer];
 }

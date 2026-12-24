@@ -1,4 +1,5 @@
 // Gün içi plan: şimdiki durumdan saatlik ünite ve yük kararı, yenilenen planın denemesi. Kurallar: docs/kararlar/0016-gun-ici-plan.md
+import { kayitNotu, olcumAni } from "./olcumkural.js";
 import { cubuk, egri, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, debiYaz, dusuEgrisi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
 import { sayiUyarisi } from "./sayioku.js";
@@ -11,7 +12,7 @@ const VARSAYILAN = { sapma_orani: 0.03, deneme_gunu: 5, su_hatasi: 0.2, fiyat_ha
 
 function ayar() {
   const s = santral(), t = tesis(), a = (t.gunici ??= {});
-  a.saat ??= new Date().getHours(); a.unite ??= s.santral.makine?.bastaki_unite ?? 0; a.sure_saat ??= 12;
+  a.saat ??= olcumAni(Date.now() / 1000).saat; a.unite ??= s.santral.makine?.bastaki_unite ?? 0; a.sure_saat ??= 12;
   a.hacim_hm3 = Math.min(s.rezervuar.maks_hm3, Math.max(s.rezervuar.min_hm3, a.hacim_hm3 ?? t.isletme?.hacim_hm3 ?? s.rezervuar.baslangic_hm3));
   a.unite = Math.min(a.unite, s.santral.makine?.unite_sayisi ?? 1);
   return a;
@@ -30,7 +31,7 @@ export function seriKutusu(k, ad, ipucu) {
 }
 
 export function gunIciEkrani() {
-  const a = ayar(), s = santral(), m = s.santral.makine, r = s.rezervuar, ciz = () => setTimeout(u.ciz, 0), kp = anahtar(DENEME), kd = anahtar(SIMDI, tohum);
+  const a = ayar(), t = tesis(), s = santral(), m = s.santral.makine, r = s.rezervuar, ciz = () => setTimeout(u.ciz, 0), kp = anahtar(DENEME), kd = anahtar(SIMDI, tohum);
   const isle = (ad, op, harita, k) => u.dene(async () => {
     if (calisan) return;
     calisan = ad; u.bildir(ad === "plan" ? "Plan hesaplanıyor" : "Günler deneniyor, bir dakikayı bulabilir"); u.ciz();
@@ -43,7 +44,7 @@ export function gunIciEkrani() {
     not("Santralin şu anki durumunu yazın. Kalan saatlerde kaç ünitenin hangi yükte çalışacağını bulur. Akış veya fiyat değişince yeni değeri yazıp yeniden planlayın."),
     ...(p ? planGorunumu(p, m) : [bilgi(planlar.size ? "Girdiler değişti. Şu andan planla düğmesine basın." : "Şu andan planla düğmesine basın.")]),
     h("div", { class: "izgara" },
-      kart("Şu anki durum", h("div", { class: "alan genis" }, h("label", { for: "gi-gun" }, "Gün"), gun), secim("Saat", a.saat, Array.from({ length: 24 }, (_, k) => [k, ss(k)]), (v) => { a.saat = v; }), alan("hacim_hm3", { ad: "Göl hacmi", birim: "hm³", alt: r.min_hm3, ust: r.maks_hm3 }), alan("akis_simdi_m3s", { ad: "Ölçülen akış", birim: "m³/s", bos: true, ipucu: "Boş bırakılırsa tahmin kullanılır." }),
+      kart("Şu anki durum", t.olcum_kaydi && (t.olcum_kaydi.zaman_kaynagi === "sutun" && t.olcum_kaydi.kaynak !== "deneme" ? not : bilgi)(kayitNotu(t.olcum_kaydi, a)), h("div", { class: "alan genis" }, h("label", { for: "gi-gun" }, "Gün"), gun), secim("Saat", a.saat, Array.from({ length: 24 }, (_, k) => [k, ss(k)]), (v) => { a.saat = v; }), alan("hacim_hm3", { ad: "Göl hacmi", birim: "hm³", alt: r.min_hm3, ust: r.maks_hm3 }), alan("akis_simdi_m3s", { ad: "Ölçülen akış", birim: "m³/s", bos: true, ipucu: "Boş bırakılırsa tahmin kullanılır." }),
         alan("unite", { ad: "Çalışan ünite", birim: "adet", ust: m?.unite_sayisi ?? 1, tam: true }), alan("sure_saat", { ad: "Son açma kapamadan beri", birim: "saat", ust: 1000 }), !m && bilgi("Türbin tipi seçilmediği için santral tek ünite ve sabit verimle hesaplanır.")),
       kart("Fiyat ve satış", seriKutusu("bilinen_fiyat", "Açıklanan PTF", "Saat 00:00'dan başlayarak, TL/MWh. Yarın da açıklandıysa 48 saat yazın. Boşsa tahmin kullanılır."), seriKutusu("satilan_mw", "Bugün için satılan üretim", "Saat 00:00'dan başlayarak, MW. Yazılırsa plan sattığınızdan sapmanın bedelini de hesaplar."), alan("sapma_orani", { ad: "Sapmanın bedeli, fiyatın", birim: "%", carpan: 0.01, ust: 100, varsayilan: 0.03 })),
       kart("Yeniden planlamayı dene", alan("deneme_gunu", { ad: "Denenecek gün", birim: "gün", alt: 1, ust: 20, tam: true, varsayilan: 5 }), alan("su_hatasi", { ad: "Akış tahmin hatası", birim: "%", carpan: 0.01, ust: 100, varsayilan: 0.2 }), alan("fiyat_hatasi", { ad: "Fiyat tahmin hatası", birim: "%", carpan: 0.01, ust: 100, varsayilan: 0.1 }), h("button", { disabled: !!calisan, onclick: isle("deneme", "gun_ici_deneme", denemeler, kd) }, calisan === "deneme" ? "Deneniyor…" : "Günleri dene"), d && h("button", { class: "sade", onclick: () => { tohum++; u.ciz(); } }, "Başka günler üret"),

@@ -65,15 +65,24 @@ export function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve 
   delete t.varsayim;
 }
 // Kurulu güç (MW) hesap motorundan gelir. gucAl değeri ister, guc son alınanı verir; alınamadıysa NaN döner.
-const gucler = new Map(), gucAnahtari = (s) => JSON.stringify({ ...s.santral, iletim_kaybi_orani: 0 });
+const gucler = new Map(), netler = new Map(), gucAnahtari = (s) => JSON.stringify({ ...s.santral, iletim_kaybi_orani: 0 });
 export async function gucAl(s) {
   const k = gucAnahtari(s);
-  if (!gucler.has(k)) {
-    const mw = await u.istek("kurulu_guc", { santral: s.santral }).then((r) => r.mw, () => NaN);
+  const kn = JSON.stringify(s.santral);
+  if (!gucler.has(k) || !netler.has(kn)) {
+    const r = await u.istek("kurulu_guc", { santral: s.santral }).catch(() => null);
     if (gucler.size > 200) gucler.clear();
-    if (!Number.isNaN(mw)) gucler.set(k, mw);
+    if (netler.size > 200) netler.clear();
+    if (r) { gucler.set(k, r.mw); netler.set(kn, r.net_mw); }
   }
   return gucler.get(k) ?? NaN;
+}
+export const netGuc = (s) => netler.get(JSON.stringify(s.santral)) ?? NaN;  // iletim kaybından sonra, motordan
+// Etiket gücü üreticinin yazdığı değerdir; hesaba girmez, yalnız modelin gücüyle karşılaştırılır
+const ETIKET_FARKI = 0.05;
+function etiketNotu(mw, etiket) {
+  const fark = mw / etiket - 1;
+  return etiket && Math.abs(fark) > ETIKET_FARKI ? bilgi(`Modelin gücü etiket gücünden %${sayi(100 * Math.abs(fark))} ${fark > 0 ? "yüksek" : "düşük"}. Düşüyü, türbin debisini ve verimi denetleyin.`) : "";
 }
 export const gucleriAl = () => Promise.all(p().santraller.map(gucAl));
 export const guc = (s) => gucler.get(gucAnahtari(s)) ?? NaN;
@@ -147,7 +156,7 @@ export function genelEkrani() {
   const ad = h("input", { id: "g-ad", value: s.ad, maxlength: 60, onchange: () => { u.degistir(() => { s.ad = ad.value.trim() || s.ad; }); u.ciz(); } });
   return [h("div", { class: "ust" }, h("h1", {}, s.ad), h("div", { class: "sag ust" }, islet ? [h("button", { class: "ana", onclick: gunluk(1) }, "Günlük simüle et"), h("button", { class: "ana", onclick: gunluk(7) }, "Haftalık simüle et")] : [h("button", { onclick: () => sihirbazAc() }, "Adım adım gir"), h("button", { class: "ana", onclick: () => u.git("fizibilite") }, "Mantıklı mı? Hesapla")])),
     h("div", { style: "margin-top:12px" }, kesit(kesitVerisi()).el),
-    h("div", { class: "olculer" }, olcu("Kurulu güç", sayi(guc(s), guc(s) < 10 ? 2 : 1), "MW"), olcu("Ortalama akış", debiYaz(ort(t.akis_m3s)), "m³/s"), olcu("Düşü", sayi(st.net_dusu_m, 1), "m"), olcu("Göl hacmi", sayi(r.maks_hm3, r.maks_hm3 < 10 ? 2 : 0), "hm³"), f && olcu("NPV", sayi(f.ekonomi.npv_tl / MN), "milyon TL")),
+    h("div", { class: "olculer" }, olcu("Hesaplanan en büyük güç", sayi(guc(s), guc(s) < 10 ? 2 : 1), "MW"), t.etiket_mw && olcu("Etiket gücü", sayi(t.etiket_mw, 1), "MW"), olcu("Ortalama akış", debiYaz(ort(t.akis_m3s)), "m³/s"), olcu("Düşü", sayi(st.net_dusu_m, 1), "m"), olcu("Göl hacmi", sayi(r.maks_hm3, r.maks_hm3 < 10 ? 2 : 0), "hm³"), f && olcu("NPV", sayi(f.ekonomi.npv_tl / MN), "milyon TL")),
     h("div", { class: "izgara" },
       kart("Santralin temel değerleri", h("div", { class: "alan genis" }, h("label", { for: "g-ad" }, "Ad"), ad), alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "net_dusu_m", { ad: "Düşü", birim: "m", alt: 0.01 }, () => { t.baraj.ek_dusu_m = r4(st.net_dusu_m - ortaSeviye(i)); u.ciz(); }), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })),
       kart("Göl", alan(r, "maks_hm3", { ad: "Dolu göl", birim: "hm³", alt: 0 }), alan(r, "min_hm3", { ad: "Kullanılamayan dip hacmi", birim: "hm³", alt: 0 }), not(depoYorumu(r, t))),
@@ -194,7 +203,7 @@ export function sihirbazEkrani() {
   return [h("h1", {}, "Yeni santral, adım adım"), h("div", { class: "adimlar", role: "group", "aria-label": "Adımlar" }, ADIMLAR.map(([k, a], n) => h("button", { "aria-current": n === adim ? "step" : null, onclick: () => { adim = n; u.ciz(); } }, ikon(k), `${n + 1}. ${a}`))),
     h("div", { class: "sihirbaz" }, h("section", { class: "kart" }, ...icerik.filter(Boolean),
       h("div", { class: "ust", style: "margin-top:16px" }, adim > 0 && h("button", { onclick: () => { adim--; u.ciz(); } }, "Geri"), h("button", { class: adim ? "ana sag" : "sag", onclick: () => { if (son) u.git("fizibilite"); else { adim++; u.ciz(); } } }, son ? "Bitir ve hesapla" : "Sonraki adım"))),
-      h("section", { class: "kart" }, kesit(kesitVerisi()).el, h("div", { class: "olculer" }, olcu("Kurulu güç", sayi(guc(s), 1), "MW"), olcu("Düşü", sayi(st.net_dusu_m, 1), "m"), olcu("Ortalama akış", debiYaz(o), "m³/s"), olcu("Göl", sayi(s.rezervuar.maks_hm3, 1), "hm³")), yan))];
+      h("section", { class: "kart" }, kesit(kesitVerisi()).el, h("div", { class: "olculer" }, olcu("Hesaplanan en büyük güç", sayi(guc(s), 1), "MW"), olcu("Düşü", sayi(st.net_dusu_m, 1), "m"), olcu("Ortalama akış", debiYaz(o), "m³/s"), olcu("Göl", sayi(s.rezervuar.maks_hm3, 1), "hm³")), yan))];
 }
 
 // ---- Hidroloji ----
@@ -242,13 +251,14 @@ function turbinSecimi(dusu) {
       svg("line", { x1: x(dusu), x2: x(dusu), y1: 16, y2: boy - 22, stroke: RENK.turuncu, "stroke-width": 2 }), svg("text", { x: x(dusu), y: 12, "text-anchor": dusu > 900 ? "end" : "middle", class: "kalin" }, `düşü ${sayi(dusu)} m`)));
 }
 export function turbinEkrani() {
-  const s = santral(), t = s.santral, tt = tesis(), o = ort(tt.akis_m3s), gucYeri = h("b", {}, sayi(guc(s), 1));
+  const s = santral(), t = s.santral, tt = tesis(), o = ort(tt.akis_m3s), gucYeri = h("b", {}, sayi(guc(s), 1)), netYeri = h("b", {}, sayi(netGuc(s), 1)), etiketYeri = h("div", {}, etiketNotu(guc(s), tt.etiket_mw));
   return [baslik("turbin", "Türbin ve jeneratör"),
-    h("div", { class: "olculer" }, h("div", {}, h("span", {}, "En büyük güç"), gucYeri, " MW"), olcu("Türbin debisi / ortalama akış", sayi(t.turbin_maks_m3s / (o || 1), 1), "kat"), olcu("Dolu göl tam yükte", sayi((s.rezervuar.maks_hm3 - s.rezervuar.min_hm3) * 1e6 / 3600 / t.turbin_maks_m3s, 1), "saat yeter")),
+    h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Hesaplanan en büyük güç"), gucYeri, " MW"), h("div", {}, h("span", {}, "Hesaplanan en büyük net güç"), netYeri, " MW"), tt.etiket_mw && olcu("Etiket gücü", sayi(tt.etiket_mw, 1), "MW"), olcu("Türbin debisi / ortalama akış", sayi(t.turbin_maks_m3s / (o || 1), 1), "kat"), olcu("Dolu göl tam yükte", sayi((s.rezervuar.maks_hm3 - s.rezervuar.min_hm3) * 1e6 / 3600 / t.turbin_maks_m3s, 1), "saat yeter")),
     h("div", { class: "izgara" }, kart("Santral",
       alan(t, "net_dusu_m", { ad: t.makine ? "Düşü (boru kaybından önce)" : "Net düşü", birim: "m", alt: 0.01 }, () => { tt.baraj.ek_dusu_m = r4(t.net_dusu_m - ortaSeviye(sira())); u.ciz(); }),
       alan(t, "verim", { ad: t.makine ? "En yüksek toplam verim" : "Toplam verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }), alan(t, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }),
-      not("Düşü, baraj yüksekliği değişince kendiliğinden güncellenir.")), u.makineKarti(t, (mw) => { gucYeri.textContent = sayi(mw, 1); })),
+      alan(tt, "etiket_mw", { ad: "Etiket gücü (üreticinin yazdığı)", birim: "MW", alt: 0.001, bos: true }), etiketYeri, not("Etiket gücü hesaba girmez, modelin bulduğu güçle karşılaştırılır. Düşü, baraj yüksekliği değişince kendiliğinden güncellenir.")),
+      u.makineKarti(t, (mw, net) => { gucYeri.textContent = sayi(mw, 1); netYeri.textContent = sayi(net, 1); etiketYeri.replaceChildren(etiketNotu(mw, tt.etiket_mw)); })),
     h("div", { class: "ikili" }, kart(null, turbinSecimi(t.net_dusu_m)), kart(null, sureklilik(aylikSureklilik(tt), t.turbin_maks_m3s, "Türbin debisi eğrinin ne kadar üstündeyse, tam güçte o kadar az çalışır.")))];
 }
 

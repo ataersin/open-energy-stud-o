@@ -1,7 +1,7 @@
 // Üç panelli kabuk: solda proje ağacı, üstte proje ve hesap çubuğu, sağda model denetimi.
 // Ekranların içini çizmez, sonuç üretmez. Kurallar: docs/kararlar/0028-uc-panelli-arayuz.md
 import { YOLLAR, EKRANLAR, yol } from "./baslangic.js";
-import { akisiYaz, bilgi, guc, not, tesis } from "./ekranlar.js";
+import { akisiYaz, bilgi, guc, netGuc, not, tesis } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 import { ikon } from "./ikon.js";
 
@@ -119,7 +119,7 @@ function ozellikSekmesi() {
     alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }),
     alan(r, "min_hm3", { ad: "En az göl hacmi", birim: "hm³", ust: r.maks_hm3 }), alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, ust: 100 }, () => akisiYaz(i)),
     m && alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), m && alan(m, "start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", bos: true }),
-    h("h2", {}, "Hesaplanan"), oku("Modelin bulduğu en büyük güç", `${sayi(guc(s), 1)} MW`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${sayi(r.maks_hm3, 2)} hm³`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];
+    h("h2", {}, "Hesaplanan"), oku("Hesaplanan en büyük güç", `${sayi(guc(s), 1)} MW`, "turbin"), oku("Hesaplanan en büyük net güç", `${sayi(netGuc(s), 1)} MW`, "sebeke"), t.etiket_mw && oku("Etiket gücü", `${sayi(t.etiket_mw, 1)} MW`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${sayi(r.maks_hm3, 2)} hm³`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];
 }
 function formulSekmesi() {
   const f = (ad, formul, aciklama, kaynak) => h("section", { class: "formul" }, h("b", {}, ad), h("code", {}, formul), h("small", {}, aciklama), h("small", { class: "yer" }, kaynak));

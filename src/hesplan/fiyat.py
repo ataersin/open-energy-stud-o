@@ -13,11 +13,10 @@ from xml.etree import ElementTree
 
 import numpy as np
 
-from hesplan import tatil
+from hesplan import sayi, tatil
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import Kaskat, simule_kaskat
 from hesplan.planlayici import CozumYok, planla_kaskat
-from hesplan.sayi import belirsiz, belirsiz_yazisi
 
 TR = timezone(timedelta(hours=3))
 EN_AZ_GUN = 14
@@ -68,7 +67,25 @@ class Gecmis:
 # ---- Okuma ----
 _TARIH = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _SAAT = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?(?:[+-]\d{2}:?\d{2})?")
-_SAYI = re.compile(r"[-−]?\d[\d.,]*")
+_PARA = re.compile(r"^(?:₺|TL)|(?:₺|TL(?:/MWh)?)$", re.IGNORECASE)
+_BINLIK_BOSLUK = re.compile(r"(?<=\d)[\u00a0\u202f](?=\d{3})")
+_DEGER_YOK = {"nan", "inf", "infinity", "null", "none", "yok", "na", "n/a"}
+
+
+def _fiyat_hucresi(kalan: str, no: int) -> str:
+    """Satırın tarih ve saatten sonraki ilk alanı. Alan yeriyle bulunur, sayıya benzemesiyle değil:
+    fiyat boş veya bozuksa yandaki sütun fiyat sanılmasın."""
+    kalan = _BINLIK_BOSLUK.sub("", kalan)
+    sutunlu = re.search(r"[;|\t]", kalan)
+    if sutunlu:
+        kalan = re.sub(r"(?<=\d) (?=\d{3}(?!\d))", "", re.split(r"[;|\t]", kalan)[0])
+    parcalar = [x for x in (_PARA.sub("", x) for x in re.split(r"[\s\"']+", kalan)) if x]
+    if not sutunlu and re.match(r"[-−]?\d{1,3} \d{3}(?:[.,]\d+)?(?: |$)", " ".join(parcalar[:2])):
+        raise SenaryoHatasi(
+            f"{no}. satır: {' '.join(parcalar[:2])!r} tek sayı mı iki sütun mu belli değil. "
+            "Binlik boşluğu silin veya sütunları noktalı virgülle ayırın"
+        )
+    return parcalar[0] if parcalar else ""
 
 
 def metinden(metin: str, baslangic: str | None = None) -> dict:
@@ -84,17 +101,23 @@ def metinden(metin: str, baslangic: str | None = None) -> dict:
     tarihsiz = []
     for no, satir in enumerate(satirlar, 1):
         tarih = _TARIH.search(satir)
-        kalan = _TARIH.sub(" ", satir, count=1) if tarih else satir
-        saat = _SAAT.search(kalan) if tarih else None
-        kalan = _SAAT.sub(" ", kalan) if tarih else kalan
-        sayilar = _SAYI.findall(kalan)
-        if not sayilar:
-            if no == 1:
-                continue  # başlık
+        saat = (
+            _SAAT.search(satir[: tarih.start()] + " " * len(tarih[0]) + satir[tarih.end() :])
+            if tarih
+            else None
+        )
+        kalan = satir
+        if tarih:
+            # Tarihe ve saate bitişik virgül sütun ayırıcıdır; ayrı duran ",5" ise sayıdır
+            kalan = satir[max(tarih.end(), saat.end() if saat else 0) :]
+            kalan = re.sub(r"""^["']?(?:,|[^\S\t]*[;|\t])?""", "", kalan)
+        hucre = _fiyat_hucresi(kalan, no)
+        bozuk = hucre.lstrip("+-−").lower() in _DEGER_YOK
+        if tarih is None and no == 1 and not bozuk and re.match(r"$|[^\W\d_]|\(", hucre):
+            continue  # başlık
+        if not hucre:
             raise SenaryoHatasi(f"{no}. satırda fiyat bulunamadı: {satir.strip()[:60]!r}")
-        if tarih is None and no == 1 and re.search(r"[A-Za-zÇĞİÖŞÜçğıöşü]{3}", satir):
-            continue  # içinde sayı geçen başlık
-        deger = _sayi_oku(sayilar[0], no)
+        deger = _sayi_oku(hucre, no)
         if tarih is None:
             tarihsiz.append(deger)
             continue
@@ -393,18 +416,14 @@ def _gece_yarisi(metin: str) -> datetime:
 
 def _sayi_oku(metin: str, no: int, binlik: bool = False) -> float:
     """`binlik`: 14.000 on dört bindir (gaz fiyatı ve MW gibi hep büyük olan değerler)."""
-    m = metin.replace("−", "-").rstrip(".,")
-    if "," in m and "." in m:  # sondaki ayraç ondalıktır: 1.234,56 veya 1,234.56
-        binlik = "." if m.rfind(",") > m.rfind(".") else ","
-        m = m.replace(binlik, "")
-    if belirsiz(m) and not binlik:
-        raise SenaryoHatasi(f"{no}. satır: {belirsiz_yazisi(m)}")
-    if re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", m):
-        m = m.replace(".", "")
+    m = sayi.temizle(metin).rstrip(".,")
     try:
-        return float(m.replace(",", "."))
-    except ValueError:
-        raise SenaryoHatasi(f"{no}. satırdaki {metin!r} sayı değil") from None
+        x = sayi.oku(m, "," if binlik and sayi.belirsiz(m) else None)
+    except SenaryoHatasi as e:
+        raise SenaryoHatasi(f"{no}. satır: {e}") from None
+    if x is None:
+        raise SenaryoHatasi(f"{no}. satırdaki {metin!r} sayı değil")
+    return x
 
 
 def gecmis_kur(veri: dict) -> Gecmis:

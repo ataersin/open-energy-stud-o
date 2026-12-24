@@ -5,19 +5,24 @@ Kurallar: docs/kararlar/0026-scada.md
 
 import csv
 import math
+import re
 import socket
 import struct
 import time
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
+from hesplan import sayi
 from hesplan.denetim import SenaryoHatasi
-from hesplan.sayi import belirsiz, belirsiz_yazisi
+from hesplan.fiyat import TR
 
 SURE_S = 3.0
 SON_BAYT = 200_000
 BICIM = {"int16": "h", "uint16": "H", "int32": "i", "uint32": "I", "float32": "f"}
 ISLEV = {"holding": 3, "input": 4}  # yalnız okuma işlevleri
 HATA = {1: "işlev desteklenmiyor", 2: "kayıt numarası yok", 3: "istek geçersiz", 4: "cihaz arızası"}
+
+IYI_KALITE = "GOOD, OK, İYİ, 192"  # 192, OPC DA'nın "Good" kodudur
 
 
 def istek(sira: int, birim: int, islev: int, ilk: int, adet: int) -> bytes:
@@ -84,39 +89,58 @@ def modbus(g: dict) -> dict:
         raise SenaryoHatasi(f"{adres}:{port} {SURE_S:g} saniyede yanıt vermedi") from None
     except OSError as e:
         raise SenaryoHatasi(f"{adres}:{port} adresine bağlanılamadı: {e.strerror or e}") from None
-    return {"deger": deger, "hata": hata, "zaman": time.time()}
-
-
-def _temiz(metin: str) -> str:
-    return metin.strip().replace("\u00a0", "").replace(" ", "")
+    return {"deger": deger, "hata": hata, "zaman": time.time(), "zaman_kaynagi": "okuma"}
 
 
 def ondalik_bul(metinler) -> str | None:
-    """Sütundaki öbür değerlerden ondalık ayırıcı. Kanıt yoksa veya çelişiyorsa None."""
+    """Sütundaki değerlerin ondalık ayırıcısı; kanıt yoksa None, kanıtlar çelişiyorsa hata.
+
+    12.345 ve 12,345 iki türlü de kurallı olduğu için kanıt sayılmaz.
+    """
     kanit = set()
-    for m in map(_temiz, metinler):
-        if "," in m:
-            kanit.add("." if m.rfind(".") > m.rfind(",") else ",")
-        elif m.count(".") > 1:
-            kanit.add(",")
-        elif "." in m and not belirsiz(m):
-            kanit.add(".")
-    return kanit.pop() if len(kanit) == 1 else None
+    for m in metinler:
+        uygun = sayi.uygun_ondaliklar(m)
+        if len(uygun) == 1:
+            kanit |= uygun
+    if len(kanit) > 1:
+        raise SenaryoHatasi("sütunda hem noktalı hem virgüllü ondalık var")
+    return kanit.pop() if kanit else None
 
 
-def sayi(metin: str, ondalik: str | None = None) -> float | None:
-    """1.234,5 ve 1234.5 biçimleri. `ondalik` bilinmiyorsa 12.345 gibi belirsiz yazı hata verir."""
-    m = _temiz(metin)
-    if ondalik is None:
-        if belirsiz(m):
-            raise SenaryoHatasi(belirsiz_yazisi(m))
-        ondalik = "," if m.rfind(",") > m.rfind(".") or m.count(".") > 1 else "."
-    m = m.replace("." if ondalik == "," else ",", "").replace(ondalik, ".")
+_ZAMAN = re.compile(
+    r"(?:(?P<y>\d{4})-(?P<a>\d{1,2})-(?P<g>\d{1,2})|(?P<g2>\d{1,2})[./](?P<a2>\d{1,2})[./](?P<y2>\d{4}))"
+    r"[T ]+(?P<sa>\d{1,2}):(?P<dk>\d{2})(?::(?P<sn>\d{2})(?:[.,]\d+)?)?\s*(?P<dilim>Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?"
+)
+DILIM = {"tr": TR, "utc": UTC}
+
+
+def zaman_oku(metin: str, dilim: str = "tr") -> float:
+    """Ölçüm zamanı (epoch saniyesi). Yazıda dilim varsa o, yoksa `dilim` geçerlidir. Gün önce gelir."""
+    if dilim not in DILIM:
+        raise SenaryoHatasi("Saat dilimi tr veya utc olmalı")
+    m = _ZAMAN.fullmatch(metin.strip())
+    if not m:
+        raise SenaryoHatasi(
+            f"Ölçüm zamanı okunamadı: {metin.strip()!r}. Tarih ve saat gerekir: 31.03.2026 23:58"
+        )
+    tz = DILIM[dilim]
+    if x := m["dilim"]:
+        fark = timedelta(hours=int(x[1:3]), minutes=int(x[-2:])) if x != "Z" else timedelta()
+        tz = timezone(-fark if x[0] == "-" else fark)
     try:
-        x = float(m)
-    except ValueError:
-        return None
-    return x if math.isfinite(x) else None
+        return datetime(
+            *(int(m[k] or m[k + "2"]) for k in "yag"),
+            int(m["sa"]),
+            int(m["dk"]),
+            int(m["sn"] or 0),
+            tzinfo=tz,
+        ).timestamp()
+    except (ValueError, OverflowError):
+        raise SenaryoHatasi(f"Ölçüm zamanı geçersiz: {metin.strip()!r}") from None
+
+
+def _harf(metin: str) -> str:
+    return metin.strip().replace("İ", "i").replace("ı", "i").casefold()
 
 
 def dosya(g: dict) -> dict:
@@ -155,6 +179,23 @@ def dosya(g: dict) -> dict:
     secilen = {"nokta": ".", "virgul": ","}.get(g.get("ondalik"))
     if ayrac == ",":
         secilen = "."  # virgül sütun ayırıcıysa ondalık noktadır
+    son_satir = satirlar[-1]
+
+    def hucre(istenen):
+        """Sütunun son değeri; tarih ve saat ayrı sütunlardaysa "Tarih + Saat" yazılır."""
+        adlar = [istenen] if istenen in sutun else [x.strip() for x in istenen.split("+")]
+        if yok := [x for x in adlar if x not in sutun]:
+            raise SenaryoHatasi(f"Dosyada {yok[0]!r} adında sütun yok")
+        return " ".join(son_satir[sutun.index(x)].strip() for x in adlar)
+
+    if zaman_sutunu := str(g.get("zaman_sutunu") or "").strip():
+        zaman = zaman_oku(hucre(zaman_sutunu), g.get("saat_dilimi") or "tr")
+    kalite = None
+    if kalite_sutunu := str(g.get("kalite_sutunu") or "").strip():
+        kalite = hucre(kalite_sutunu)
+        iyi = str(g.get("kalite_iyi") or "").strip() or IYI_KALITE
+        if _harf(kalite) not in {_harf(x) for x in re.split("[,;]", iyi) if x.strip()}:
+            raise SenaryoHatasi(f"SCADA son ölçümü iyi saymıyor (kalite: {kalite or 'boş'})")
     deger, hata = {}, {}
     for ad, k in g["sinyaller"].items():
         s = str(k.get("sutun") or "").strip()
@@ -163,15 +204,22 @@ def dosya(g: dict) -> dict:
             continue
         i = sutun.index(s)
         try:
-            x = sayi(satirlar[-1][i], secilen or ondalik_bul(r[i] for r in satirlar))
+            x = sayi.oku(son_satir[i], secilen or ondalik_bul(r[i] for r in satirlar))
         except SenaryoHatasi as e:
-            hata[ad] = f"{e} veya dosyanın ondalık ayırıcısını seçin"
+            hata[ad] = f"{e}; dosyanın ondalık ayırıcısını seçin"
             continue
         if x is None:
-            hata[ad] = "değer sayı değil"
+            hata[ad] = f"{son_satir[i].strip()!r} sayı değil veya ondalık ayırıcıya uymuyor"
         else:
             deger[ad] = x
-    return {"deger": deger, "hata": hata, "zaman": zaman, "sutunlar": sutun}
+    return {
+        "deger": deger,
+        "hata": hata,
+        "zaman": zaman,
+        "zaman_kaynagi": "sutun" if zaman_sutunu else "dosya",
+        "kalite": kalite,
+        "sutunlar": sutun,
+    }
 
 
 def oku(g: dict) -> dict:

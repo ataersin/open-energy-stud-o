@@ -91,3 +91,48 @@ def test_buyuk_dosyanin_sonu(tmp_path):
 def test_baska_dosya_turu_okunmaz(tmp_path):
     with pytest.raises(SenaryoHatasi):
         olcum.oku({"kaynak": "dosya", "dosya": str(tmp_path / "a.json"), "sinyaller": {"q": {}}})
+
+
+# 31.03.2026 20:58:00 UTC = 23:58 Türkiye; 1.1.1970'ten 20.543 gün 75.480 saniye sonra
+ANI = 20_543 * 86_400 + 75_480
+
+
+@pytest.mark.parametrize(
+    ("metin", "dilim"),
+    [
+        ("31.03.2026 23:58", "tr"),
+        ("31/03/2026 23:58:00", "tr"),
+        ("2026-03-31T23:58:00.000", "tr"),
+        ("2026-03-31 20:58", "utc"),
+        ("2026-03-31T20:58:00Z", "tr"),  # yazıdaki dilim seçilenden önce gelir
+        ("2026-03-31T23:58+03:00", "utc"),
+        ("2026-03-31T16:58-04:00", "tr"),
+    ],
+)
+def test_zaman_sutunu(metin, dilim):
+    assert olcum.zaman_oku(metin, dilim) == ANI
+
+
+@pytest.mark.parametrize(
+    "metin",
+    ["23:58", "31.03.2026", "03/31/2026 10:00", "31.02.2026 10:00", ""]
+    + [f"2026-03-31T20:58{x}" for x in ("+02:60", "-00:99", "+24:00", "+3")],
+)
+def test_eksik_veya_yanlis_zaman_tahmin_edilmez(metin):
+    with pytest.raises(SenaryoHatasi, match="zamanı"):
+        olcum.zaman_oku(metin)
+
+
+def test_dosyada_zaman_ve_kalite(tmp_path):
+    d = tmp_path / "s.csv"
+    d.write_text("Tarih;Saat;q;Kalite\n31.03.2026;23:58;7,5;iyi\n", encoding="utf-8")
+    g = {"kaynak": "dosya", "dosya": str(d), "sinyaller": {"q": {"sutun": "q"}}}
+    r = olcum.oku(g)
+    assert (r["zaman_kaynagi"], r["zaman"]) == ("dosya", d.stat().st_mtime)
+    g |= {"zaman_sutunu": "Tarih + Saat", "kalite_sutunu": "Kalite"}
+    r = olcum.oku(g)
+    assert (r["zaman_kaynagi"], r["zaman"], r["kalite"]) == ("sutun", ANI, "iyi")
+    with pytest.raises(SenaryoHatasi, match="iyi saymıyor"):
+        olcum.oku(g | {"kalite_iyi": "GOOD"})
+    with pytest.raises(SenaryoHatasi, match="'Zaman' adında sütun yok"):
+        olcum.oku(g | {"zaman_sutunu": "Zaman"})

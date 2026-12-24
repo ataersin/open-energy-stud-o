@@ -10,8 +10,28 @@ export function olcumSorunu(olcumZamani, simdi) {
   return null;
 }
 
+// Plan Türkiye saatiyledir (UTC+3, yaz saati yok); bilgisayarın saat dilimi sonucu değiştirmez
+const trSaati = (zaman) => new Date(1000 * (zaman + 3 * 3600)).toISOString();
+export const saatYaz = (zaman) => trSaati(zaman).slice(11, 19);
+
 // Ölçümün alındığı gün ve saat: gece yarısını geçince plan yanlış güne yazılmasın
 export function olcumAni(olcumZamani) {
-  const t = new Date(1000 * olcumZamani), iki = (x) => String(x).padStart(2, "0");
-  return { gun: `${t.getFullYear()}-${iki(t.getMonth() + 1)}-${iki(t.getDate())}`, saat: t.getHours() };
+  const t = trSaati(olcumZamani);
+  return { gun: t.slice(0, 10), saat: +t.slice(11, 13) };
+}
+
+const ZAMAN_NOTU = {
+  sutun: "Ölçüm zamanı dosyadaki sütundan okundu.",
+  dosya: "Ölçüm zamanı bilinmiyor; dosyanın yazıldığı an kullanılıyor. SCADA eski değeri yeniden yazarsa fark edilmez. Zaman sütununu yazın.",
+  okuma: "Cihazın okunduğu an kullanılıyor; cihazdaki değerin ne zaman ölçüldüğü bilinmez.",
+};
+export const zamanNotu = (o) => [ZAMAN_NOTU[o.zaman_kaynagi], o.zaman_kaynagi && (o.kalite ? `Kalite: ${o.kalite}.` : "Kalite bilgisi yok.")].filter(Boolean).join(" ");
+
+// Plana yazılan ölçümün kaydı. `deger` yalnız ölçümden yazılan alanlardır; `simdi` planın şu anki değerleri
+const KAYNAK = { deneme: "uydurma deneme ölçümü", dosya: "SCADA dosyası", modbus: "Modbus cihazı" };
+export function kayitNotu(o, simdi) {
+  if (!o) return null;
+  const { gun } = olcumAni(o.zaman), degisti = Object.entries(o.deger).some(([k, x]) => simdi[k] !== x);
+  const guven = o.kaynak === "deneme" ? "Gerçek ölçüm değildir." : `${o.zaman_kaynagi === "sutun" ? "Ölçüm zamanı doğrulandı." : "Ölçüm zamanı doğrulanmadı."} ${o.kalite ? `Kalite: ${o.kalite}.` : "Kalite bilinmiyor."}`;
+  return `Son aktarım: ${KAYNAK[o.kaynak]}, ${gun.split("-").reverse().join(".")} ${saatYaz(o.zaman)}, ${o.yazilan.join(", ")}. ${guven}${degisti ? " Bu değerler sonra elle değiştirildi." : ""}`;
 }
