@@ -6,6 +6,7 @@ gösterir, modelin gerçek santrale uyduğunu göstermez. Kurallar: docs/kararla
 
 from hesplan.kaskat import Kaskat, KaskatSonucu
 from hesplan.simulator import DEBI_TOLERANSI_M3S, HACIM_TOLERANSI_HM3
+from hesplan.uniteler import DUSU_TOLERANSI_M
 
 GECTI, KALDI, BELIRSIZ, BILGI = "gecti", "kaldi", "belirsiz", "bilgi"
 SU_DENGESI_TOLERANSI_M3 = 1.0
@@ -41,7 +42,7 @@ SINIRLAR = {
             "ünite en çok düşünün üstünde",
             "düşü performans tablosunun dışında",
         ),
-        1e-6,
+        DUSU_TOLERANSI_M,
         "m",
         1.0,
     ),

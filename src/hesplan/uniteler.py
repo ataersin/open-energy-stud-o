@@ -18,6 +18,7 @@ from hesplan.verim import TIPLER, egri_denetle, goreli_verim
 DURUMLAR = {"hazir": "Çalışabilir", "bakim": "Bakımda", "ariza": "Arızalı"}
 EN_COK_DURUM = 64  # birlikte çalışma seçeneği (eş üniteler tek sayılır)
 DEBI_PAYI = 1e-6  # m3/s; çözücünün yuvarlama payı
+DUSU_TOLERANSI_M = 1e-4  # 0,1 mm: göl hacminin çözücü yuvarlaması düşü sınırında ihlal sayılmaz
 _EGRI_NOKTASI = 4001
 _ADAY = 65
 _KAFES = 40
@@ -367,7 +368,8 @@ def _guc_dizi(santral, i: int, q: np.ndarray, net: np.ndarray, sinirli: np.ndarr
     sinir = anma_gucleri(santral)[i] * (1 - _iletim(santral, u))
     guc = np.where(sinirli | (u.etiket_mw is not None), np.minimum(guc, sinir), guc)
     alt, ust = max(alt, u.dusu_min_m or 0.0), min(ust, u.dusu_maks_m or math.inf)
-    return np.where((net > 0) & (net >= alt) & (net <= ust), guc, -np.inf)
+    izinli = (net >= alt - DUSU_TOLERANSI_M) & (net <= ust + DUSU_TOLERANSI_M)
+    return np.where((net > 0) & izinli, guc, -np.inf)
 
 
 # ---------------------------------------------------------------- paylaşım

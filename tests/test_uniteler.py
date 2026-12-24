@@ -169,6 +169,47 @@ def test_dusu_siniri_her_adimda_gol_hacmiyle_gozetilir():
         planla(olmaz)
 
 
+@pytest.mark.parametrize("sinir", ["dusu", "tablo"])
+@pytest.mark.parametrize(
+    ("alt", "ust", "olur"), [(60, 70, True), (50, 60, True), (60.01, 70, False)]
+)
+def test_dusu_sinirinin_tam_ucu_izinlidir(sinir, alt, ust, olur):
+    # Göl sabit, net düşü tam 60 m; savak yok, 12 m3/s geçmek zorunda: 8 + 4 ile 6,12144 MW
+    def unite(u, eta):
+        if sinir == "dusu":
+            return u | {"dusu_min_m": alt, "dusu_maks_m": ust, "etiket_mw": 9}
+        q = [u["debi_min_m3s"], u["debi_maks_m3s"]]
+        tablo = {"debi_m3s": q, "dusu_m": [alt, ust], "verim": [[eta] * 2] * 2}
+        return {k: v for k, v in u.items() if k != "verim"} | {"performans": tablo, "etiket_mw": 9}
+
+    s = replace(santral(unite(A, 0.9), unite(B, 0.8)), savak_maks_m3s=0)
+    x = senaryo(s, [1000], 12, bas=1.0, en_az=1.0, en_cok=1.0 + 1e-9, egri=((0, 60), (2, 60)))
+    if not olur:
+        with pytest.raises(CozumYok):
+            planla(x)
+        return
+    plan = planla(x)
+    assert not plan.ihlaller and plan.unite_debisi_m3s[0] == pytest.approx((8, 4), abs=1e-3)
+    assert plan.guc_mw[0] == pytest.approx(9.81 * 60 * (8 * 0.9 + 4 * 0.8) / 1000, rel=1e-5)
+
+
+@pytest.mark.parametrize(("fiyat", "debiler"), [(1000, (8, 4)), (-1000, (6, 6))])
+def test_paylasim_ilk_denetimden_once_adimin_kendi_dususuyle_yapilir(fiyat, debiler):
+    # 20 m3/s gelir, göl 1'den 1,0288 hm3'e dolar: 12 m3/s geçer, ortalama düşü 65 m.
+    # Başlangıçtaki 50 m'de hiçbir ünite çalışamaz; A'nın 6-7,5 m3/s arası yasak
+    dusu = {"dusu_min_m": 60, "dusu_maks_m": 70, "etiket_mw": 9}
+    s = santral(A | dusu | {"yasak_bolgeler": [[6, 7.5]]}, B | dusu)
+    egri = ((1, 50), (1.0288, 80))
+    x = senaryo(
+        replace(s, savak_maks_m3s=0), [fiyat], 20, bas=1.0, en_az=1.0, en_cok=1.0288, egri=egri
+    )
+    x = replace(x, rezervuar=replace(x.rezervuar, son_min_hm3=1.0288))
+    plan = planla(x)
+    assert not plan.ihlaller and plan.unite_debisi_m3s[0] == pytest.approx(debiler, abs=1e-3)
+    beklenen = 9.81 * 65 * (debiler[0] * 0.9 + debiler[1] * 0.8) / 1000
+    assert plan.guc_mw[0] == pytest.approx(beklenen, rel=1e-4)
+
+
 def test_gol_sinirin_iki_yanindayken_yalniz_izinli_adimda_calisir():
     # B 52 m'nin altında çalışamaz; göl boşalırken düşü 55'ten 45 m'ye iner
     s = santral(A, B | {"dusu_min_m": 52, "en_az_calisma_saat": 1})
@@ -178,7 +219,9 @@ def test_gol_sinirin_iki_yanindayken_yalniz_izinli_adimda_calisir():
     hacim = [1.2, *plan.hacim_hm3]
     dusuler = [45 + 50 * ((a + b) / 2 - 1.0) for a, b in pairwise(hacim)]
     b = [q[1] for q in plan.unite_debisi_m3s]
-    assert any(q > 0 for q in b) and all(h >= 52 for h, q in zip(dusuler, b, strict=True) if q)
+    assert any(q > 0 for q in b) and all(
+        h >= 52 - 1e-4 for h, q in zip(dusuler, b, strict=True) if q
+    )
     assert min(dusuler) < 52
 
 

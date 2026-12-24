@@ -13,6 +13,7 @@ import numpy as np
 from hesplan.makine import Makine, santral_gucu_mw
 from hesplan.senaryo import Senaryo
 from hesplan.uniteler import (
+    DUSU_TOLERANSI_M,
     debileri_dagit,
     gruplar,
     guc_egrileri,
@@ -191,7 +192,7 @@ def _unite_asimlari(u, debi: float, net: float) -> list[tuple[str, float, float,
     """Çalışan bir ünitenin kendi sınırları: (tür, aşım, tolerans, birim)."""
     if debi <= 0:
         return []
-    m3s, m = (DEBI_TOLERANSI_M3S, "m3/s"), (1e-6, "m")
+    m3s, m = (DEBI_TOLERANSI_M3S, "m3/s"), (DUSU_TOLERANSI_M, "m")
     sonuc = [
         ("ünite en az debinin altında", u.debi_min_m3s - debi, *m3s),
         ("ünite kapasitesi aşıldı", debi - u.debi_maks_m3s, *m3s),

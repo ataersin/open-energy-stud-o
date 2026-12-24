@@ -21,6 +21,7 @@ from hesplan.kaskat import Kaskat
 from hesplan.makine import santral_gucu_mw
 from hesplan.senaryo import Santral
 from hesplan.uniteler import (
+    DUSU_TOLERANSI_M,
     debileri_dagit,
     durum_uniteleri,
     dusu_penceresi,
@@ -29,7 +30,6 @@ from hesplan.uniteler import (
 )
 
 TEK_SEFERDE_ADIM = 240  # daha uzun dönem pencerelere bölünür
-DUSU_PAYI_M = 1e-4  # çözücü toleransı ünitenin düşü sınırını aşmasın
 PENCERE_ADIM, BINDIRME_ADIM = 120, 48
 KABA_NOKTA, SIK_NOKTA = 17, 65
 PARCA_PAYI = 1e-3  # bir parçada modelin gerçek gücü aşabileceği en büyük pay
@@ -87,7 +87,10 @@ def en_iyi_plan(
             None
             if k is None
             else _unite_serisi(
-                s, _sayilar(s.santral, *_egri_ayari(kaskat, i))[k], q, _plan_dusu(kaskat, i)
+                s,
+                _sayilar(s.santral, *_egri_ayari(kaskat, i))[k],
+                q,
+                _adim_dususu(kaskat, i, x[_kaydir(son.yerler[i][0].hacim, son.yerler[i][1])]),
             )
             for i, (s, k, q) in enumerate(zip(kaskat.santraller, secim, turbin, strict=True))
         ],
@@ -95,15 +98,23 @@ def en_iyi_plan(
     )
 
 
-def _unite_serisi(s, sayilar: np.ndarray, turbin: np.ndarray, brut: float | None):
+def _unite_serisi(s, sayilar: np.ndarray, turbin: np.ndarray, brut: np.ndarray | None):
     if s.santral.makine.uniteler:
-        dusu = None if brut is None else np.full(len(turbin), brut)
-        return debileri_dagit(s.santral, sayilar.tolist(), turbin, dusu, s.fiyat_tl_mwh)
+        return debileri_dagit(s.santral, sayilar.tolist(), turbin, brut, s.fiyat_tl_mwh)
     return sayilar[:, 0]
 
 
 def _plan_dusu(kaskat: Kaskat, i: int) -> float | None:
     return kaskat.plan_dusu_m and kaskat.plan_dusu_m[i]
+
+
+def _adim_dususu(kaskat: Kaskat, i: int, hacim_farki_hm3: np.ndarray) -> np.ndarray | None:
+    """Her adımın brüt düşüsü, m: göl seviyesi düşüyü değiştiriyorsa planın kendi hacminden."""
+    if not (kaskat.plan_egrisi and kaskat.plan_egrisi[i]):
+        dusu = _plan_dusu(kaskat, i)
+        return None if dusu is None else np.full(len(hacim_farki_hm3), dusu)
+    hacim = kaskat.santraller[i].rezervuar.baslangic_hm3 + np.r_[0, hacim_farki_hm3]
+    return np.interp((hacim[:-1] + hacim[1:]) / 2, *np.array(kaskat.plan_egrisi[i]).T)
 
 
 def _egri_ayari(kaskat: Kaskat, i: int) -> tuple[float, float | None, bool]:
@@ -368,6 +379,7 @@ class _Model(_KaskatModeli):
                 ]
                 self._dusu_siniri_ekle(
                     s,
+                    kaskat.plan_egrisi[i],
                     bas + blok.hacim.start,
                     adim[grup],
                     agirlik,
@@ -407,7 +419,7 @@ class _Model(_KaskatModeli):
         self._gelir = np.concatenate(self._maliyet)
 
     def _dusu_siniri_ekle(
-        self, s, hacim_bas, adim, agirlik, noktalar, tablo_no, kucuk, kucuk_sag
+        self, s, egri, hacim_bas, adim, agirlik, noktalar, tablo_no, kucuk, kucuk_sag
     ) -> None:
         """Adımın ortalama göl hacmi, çalışan ünitelerin düşü sınırlarının istediği aralıkta kalır.
 
@@ -420,12 +432,16 @@ class _Model(_KaskatModeli):
         t = np.arange(n)
         satir = np.concatenate([t, t[1:], adim])
         sutun = np.concatenate([hacim_bas + t, hacim_bas + t[:-1], agirlik])
-        yarim = np.full(2 * n - 1, 0.5)
+        # Satırlar metreye çevrilir: çözücünün toleransı dik eğride de düşü toleransının altında kalır
+        v, h = np.array(egri).T
+        carpan = max(1.0, float(np.max(np.diff(h) / np.diff(v), initial=0.0)))
+        en_az, en_cok = carpan * (en_az - rez.min_hm3), carpan * (rez.maks_hm3 - en_cok)
+        yarim = np.full(2 * n - 1, 0.5 * carpan)
         bas = rez.baslangic_hm3
-        kucuk.append((satir, sutun, np.concatenate([-yarim, en_az - rez.min_hm3]), n))
-        kucuk_sag.append(np.full(n, bas - rez.min_hm3))
-        kucuk.append((satir, sutun, np.concatenate([yarim, rez.maks_hm3 - en_cok]), n))
-        kucuk_sag.append(np.full(n, rez.maks_hm3 - bas))
+        kucuk.append((satir, sutun, np.concatenate([-yarim, en_az]), n))
+        kucuk_sag.append(np.full(n, carpan * (bas - rez.min_hm3)))
+        kucuk.append((satir, sutun, np.concatenate([yarim, en_cok]), n))
+        kucuk_sag.append(np.full(n, carpan * (rez.maks_hm3 - bas)))
 
     def _sapma_ekle(self, kaskat, adim, agirlik, p, esit, esit_sag) -> None:
         """Üretim - satılan = fazla - eksik. İkisi de fiyatın `sapma_orani` kadarına mal olur."""
@@ -640,7 +656,8 @@ def _hacim_penceresi(s, egri, sayilar, debi) -> tuple[np.ndarray, np.ndarray]:
     h = np.interp(v, *np.array(egri).T)
     kayip = np.array([santral.makine.boru_kaybi(float(q), santral.turbin_maks_m3s) for q in debi])
     genislik = rez.maks_hm3 - rez.min_hm3 + 1.0
-    en_az, en_cok = alt + kayip + DUSU_PAYI_M, ust + kayip - DUSU_PAYI_M
+    # Sınırın kendisi izinlidir; toleransın yarısı düz eğride yuvarlama yüzünden uç kaybettirmez
+    en_az, en_cok = alt + kayip - DUSU_TOLERANSI_M / 2, ust + kayip + DUSU_TOLERANSI_M / 2
     # Gölün hiç veremediği düşü, ulaşılamayan bir hacim ister
     return (
         np.where(

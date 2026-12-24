@@ -50,7 +50,8 @@ başına yazılır. En çok 64 birlikte çalışma durumu olabilir. Sayılardan 
 Göl seviyesi düşüyü değiştiriyorsa çalışma kararı 0010'daki yinelemeyle, paylaşım ise her adımın kendi düşüsüyle
 yapılır. Güç eğrileri ve performans tablosu planın kendi düşüsünden okunur: önce başlangıç seviyesi, sonra önceki turun
 ortalaması. Düşü sınırları ise her adımda ayrı uygulanır: bir ünite, ancak o adımın ortalama göl hacmi ona izinli net
-düşüyü veriyorsa çalışır. Sınır, güç eğrisinin debi noktalarında düşü-hacim eğrisinden okunur (pay 0,0001 m), iki nokta
+düşüyü veriyorsa çalışır. Sınırın kendisi izinlidir; tolerans 0,0001 m'dir ve simülatörde de aynıdır. Debi paylaşımı,
+ilk denetimden önce her adımın kendi düşüsüyle yapılır. Sınır, güç eğrisinin debi noktalarında düşü-hacim eğrisinden okunur, iki nokta
 arasında doğrusal alınır; boru kaybı büyükse arada küçük fark kalabilir ve simülatör her planı yeniden denetler. Güç
 eğrisi tek düşüde çizildiği için gelir en iyi olmayabilir.
 
@@ -68,6 +69,9 @@ yeten debinin üstü güç vermez; plan bunu tercih olarak kullanır, geçmesi z
 
 - Düşü sınırı 59 m, göl 1-1,036 hm³ iken 50-70 m, 15 m³/s gelen su, savak yok: tek saatlik planda ortalama düşü tam 59 m,
   debi 6 m³/s, güç 3,1255 MW. Aynı göl en çok 58 m verirse plan yoktur.
+- Net düşü sınırın tam üstünde (60 m), 12 m³/s zorunlu: 6,12144 MW; alt ve üst sınırda, sınır performans tablosundayken de.
+- Başta 50 m, adımın ortalaması 65 m, sınır 60-70 m, A'da 6-7,5 m³/s yasak, 12 m³/s zorunlu: 8 + 4 ile 6,63156 MW; fiyat
+  eksiyken 6 + 6 ile 6,50403 MW.
 - Performans tablosunun köşesi 7,35 m³/s: 50 m'de 3,42492 MW; 50,01 m'de de aynı.
 
 ## Hesaplanmayanlar
