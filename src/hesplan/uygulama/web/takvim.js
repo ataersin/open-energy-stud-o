@@ -39,10 +39,10 @@ let sonGosterilen = null;  // girdi değişince "güncelliğini yitirdi" denebil
 const planYeri = () => `${u.projeNo()}|${u.secili()}`, planAdi = (v) => `${v.gunler.length === 1 ? "24 saatlik plan" : `${v.gunler.length} günlük plan`}, ilk gün ${kisa(v.gunler[0].tarih)}`;
 export function durum() {
   const k = anahtar(), v = sonuclar.get(k);
-  if (v) { sonGosterilen = { yer: planYeri(), plan: v }; return { durum: "guncel", ad: planAdi(v), veri: v.sonuc, kaynaklar: v.kaynaklar }; }
+  if (v) { sonGosterilen = { yer: planYeri(), plan: v }; return { durum: "guncel", ad: planAdi(v), veri: v.sonuc, proje: v.proje, kaynaklar: v.kaynaklar }; }
   if (hesapliyor) return { durum: "suruyor" };
   if (hata?.k === k) return { durum: "hata", hata: hata.metin };
-  if (sonGosterilen?.yer === planYeri()) return { durum: "eski", ad: planAdi(sonGosterilen.plan), veri: sonGosterilen.plan.sonuc, kaynaklar: sonGosterilen.plan.kaynaklar };
+  if (sonGosterilen?.yer === planYeri()) return { durum: "eski", ad: planAdi(sonGosterilen.plan), veri: sonGosterilen.plan.sonuc, proje: sonGosterilen.plan.proje, kaynaklar: sonGosterilen.plan.kaynaklar };
   return { durum: "yok" };
 }
 export function veriKaynaklari() {

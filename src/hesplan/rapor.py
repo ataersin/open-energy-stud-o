@@ -12,8 +12,8 @@ from importlib.resources import files
 from pathlib import Path
 
 from hesplan.dogrusal_model import COZUCU_AYARLARI, ESITLIK_PAYLARI
-from hesplan.fizik import guc_mw
-from hesplan.makine import dusu_ve_verim
+from hesplan.iz_rapor import bolum, izler
+from hesplan.kaskat import Kaskat
 from hesplan.senaryo import Senaryo
 from hesplan.simulator import Sonuc
 
@@ -70,13 +70,15 @@ def ortak_kayit(ad: str, girdiler: list[Path]) -> dict:
     }
 
 
-VARSAYIM_SABIT = (
-    "Net düşü ve verim sabittir. Ünite açma kapama ve en küçük türbin debisi hesaba katılmaz."
-)
+VARSAYIM_SABIT = "Verim sabittir. Ünite açma kapama ve en küçük türbin debisi hesaba katılmaz."
 VARSAYIM_MAKINE = (
-    "Verim eğrisi, boru kaybı, ünite açma kapama ve en az çalışma süresi hesaba katılır; "
-    "düşü rezervuar seviyesiyle değişmez. Gelir, start gideri düşülmüş gelirdir."
+    "Verim eğrisi, boru kaybı, ünite açma kapama ve en az çalışma süresi hesaba katılır. "
+    "Gelir, start gideri düşülmüş gelirdir."
 )
+DUSU = {
+    False: "Boru kaybından önceki düşü sabittir, göl seviyesiyle değişmez.",
+    True: "Düşü her adımda göl seviyesine göre hesaplanır.",
+}
 
 SUTUNLAR = (
     "zaman",
@@ -122,7 +124,12 @@ def sayi(x: float, basamak: int = 0) -> str:
     return metin.replace(",", " ").replace(".", ",").replace(" ", ".")
 
 
-def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
+def varsayim(santraller, sonuclar) -> str:
+    makine = VARSAYIM_MAKINE if any(r.unite for r in sonuclar) else VARSAYIM_SABIT
+    return f"{makine} {DUSU[any(s.rezervuar.dusu_egrisi for s in santraller)]}"
+
+
+def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc, santral_izleri=None, kunye: str = "") -> str:
     fark = plan.gelir_tl - duz.gelir_tl
     if duz.ihlaller:
         karsilastirma = (
@@ -186,8 +193,9 @@ def html(senaryo: Senaryo, plan: Sonuc, duz: Sonuc) -> str:
             f"{svg(seri, basamakli=i < 2, cizgiler=cizgiler, saatler=saatler, ilk=rez.baslangic_hm3)}</figure>"
             for i, (ad, birim, seri, _, cizgiler) in enumerate(grafikler)
         ),
-        "VARSAYIM": VARSAYIM_MAKINE if plan.unite else VARSAYIM_SABIT,
-        "KONTROL": _elle_kontrol(senaryo, plan, saatler),
+        "VARSAYIM": varsayim([senaryo], [plan]),
+        "FORMULLER": bolum(santral_izleri or izler(Kaskat(senaryo.ad, (senaryo,)), [plan])),
+        "KUNYE": kunye,
         "SATIRLAR": satirlar,
         "VERI": json.dumps(veri, ensure_ascii=False).replace("<", "\\u003c"),
     }
@@ -204,28 +212,6 @@ def doldur(sablon_adi: str, parcalar: dict[str, str]) -> str:
     }
     sablon = klasor.joinpath(sablon_adi).read_text("utf-8")
     return re.sub(r"\{\{(\w+)\}\}", lambda m: parcalar[m[1]], sablon)
-
-
-def _elle_kontrol(senaryo: Senaryo, plan: Sonuc, saatler: list[str]) -> str:
-    """En çok gelir getiren adımın hesabını açık yazar."""
-    t = max(range(senaryo.adim_sayisi), key=lambda i: plan.gelir_adim_tl[i])
-    s, dt = senaryo.santral, senaryo.adim_saat
-    q, savak, can = plan.turbin_m3s[t], plan.savak_m3s[t], senaryo.can_suyu_m3s[t]
-    onceki = plan.hacim_hm3[t - 1] if t else senaryo.rezervuar.baslangic_hm3
-    baypas = f" − {sayi(can, 2)}" if s.can_suyu_yolu == "baypas" else ""
-    dusu, verim = dusu_ve_verim(s, q, plan.unite[t] if plan.unite else 1)
-    onceki_unite = plan.unite[t - 1] if plan.unite and t else getattr(s.makine, "bastaki_unite", 0)
-    start = max(0, plan.unite[t] - onceki_unite) * s.makine.start_gideri_tl if plan.unite else 0
-    start_yazisi = f" − {sayi(start)} TL start gideri" if start else ""
-    return (
-        f"<p>{saatler[t]} adımı, {sayi(dt, 2)} saat:</p><ul>"
-        f"<li>Güç: 1000 × 9,81 × {sayi(q, 2)} × {sayi(dusu, 2)} × {sayi(verim, 3)} / 10⁶ "
-        f"= {sayi(guc_mw(q, dusu, verim), 2)} MW"
-        f"<li>Gelir: {sayi(plan.guc_mw[t], 2)} MW × {sayi(dt, 2)} saat × "
-        f"{sayi(senaryo.fiyat_tl_mwh[t], 2)} TL/MWh{start_yazisi} = {sayi(plan.gelir_adim_tl[t])} TL"
-        f"<li>Hacim: {sayi(onceki, 4)} + 0,0036 × {sayi(dt, 2)} × ({sayi(senaryo.giris_m3s[t], 2)} "
-        f"− {sayi(q, 2)} − {sayi(savak, 2)}{baypas}) = {sayi(plan.hacim_hm3[t], 4)} hm³</ul>"
-    )
 
 
 EN, BOY, SOL, UST, ALT = 760, 170, 58, 12, 26

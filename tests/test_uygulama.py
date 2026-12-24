@@ -136,7 +136,12 @@ def test_bozuk_proje_dosyasi_anlasilir_hata_verir(bozma):
 
 def test_rapor_dosyalari():
     klasor = depo.disa_aktar(depo.ornek_ac("yatirim"))
-    assert {y.name for y in klasor.iterdir()} == {"rapor.html", "plan_1.csv", "ekonomi.html"}
+    assert {y.name for y in klasor.iterdir()} == {
+        "rapor.html",
+        "plan_1.csv",
+        "formuller.csv",
+        "ekonomi.html",
+    }
 
 
 def test_csv_donemi_dosyadan_bulur():

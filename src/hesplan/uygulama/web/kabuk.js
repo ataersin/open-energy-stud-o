@@ -2,6 +2,7 @@
 // Ekranların içini çizmez, sonuç üretmez. Kurallar: docs/kararlar/0028-uc-panelli-arayuz.md
 import { YOLLAR, EKRANLAR, yol } from "./baslangic.js";
 import { akisiYaz, bilgi, guc, netGuc, not, tesis } from "./ekranlar.js";
+import { formulSekmesi } from "./formul.js";
 import { h, sayi } from "./grafik.js";
 import { ikon } from "./ikon.js";
 
@@ -107,7 +108,7 @@ function denetimSekmesi() {
     s.durum === "yok" && not("Plan hesaplanınca su dengesi ve sınırlar burada denetlenir."),
     d && h("ul", { class: "denetim" }, d.maddeler.map(satir)), s.veri && !d && bilgi("Bu sonuç eski bir sürümle hesaplandı, denetimi yok. Yeniden çözün."),
     d && not("Bu denetim planın modele uyduğunu gösterir. Modelin gerçek santrale uyduğunu göstermez."),
-    s.veri && kaynakListesi("Kullanılan veri", s.kaynaklar), (s.durum !== "guncel" || s.degisen?.includes("veri kaynağı")) && kaynakListesi("Sonraki hesabın verisi", u.veriKaynaklari())];
+    s.veri && kaynakListesi("Kullanılan veri", s.kaynaklar), (s.durum !== "guncel" || s.degisen?.includes("veri kaynağı")) && kaynakListesi("Sonraki hesabın verisi", u.veriKaynaklari()), s.veri && kunyeListesi(s)];
 }
 const kaynakListesi = (baslik, liste) => [h("h2", {}, baslik), h("ul", { class: "veri-kaynagi" }, liste.map(([tur, ad2, metin]) => h("li", {}, h("b", {}, ad2), h("span", { class: `etiket ${tur}` }, { olcum: "Ölçüm", tahmin: "Tahmin", varsayim: "Varsayım", sentetik: "Sentetik", girdi: "Girdi" }[tur]), h("small", {}, metin))))];
 function ozellikSekmesi() {
@@ -121,12 +122,9 @@ function ozellikSekmesi() {
     m && alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), m && alan(m, "start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", bos: true }),
     h("h2", {}, "Hesaplanan"), oku("Hesaplanan en büyük güç", `${sayi(guc(s), 1)} MW`, "turbin"), oku("Hesaplanan en büyük net güç", `${sayi(netGuc(s), 1)} MW`, "sebeke"), t.etiket_mw && oku("Etiket gücü", `${sayi(t.etiket_mw, 1)} MW`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${sayi(r.maks_hm3, 2)} hm³`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];
 }
-function formulSekmesi() {
-  const f = (ad, formul, aciklama, kaynak) => h("section", { class: "formul" }, h("b", {}, ad), h("code", {}, formul), h("small", {}, aciklama), h("small", { class: "yer" }, kaynak));
-  return [h("h2", {}, "Planın formülleri"), f("Güç", "P = ρ · g · Q · H · η / 10⁶", "P MW, Q m³/s, H boru kaybı düşülmüş düşü m, η türbin, jeneratör ve iletim verimi. ρ = 1000 kg/m³, g = 9,81 m/s².", "fizik.guc_mw, makine.santral_gucu_mw"),
-    f("Su dengesi", "V₂ = V₁ + 0,0036 · Δt · (giren − türbin − savak − can suyu)", "V hm³, debiler m³/s, Δt saat. Buharlaşma ve sızma sayılmaz. Can suyu türbinden geçiyorsa ayrıca düşülmez.", "simulator.simule_et"),
-    f("Gelir", "Gelir = Σ P · Δt · PTF − açılış gideri", "PTF TL/MWh. Dengesizlik bedeli ve vergi bu gelirde yoktur.", "simulator.simule_et"),
-    not("Yalnız hesap motorunun gerçekten kullandığı formüller yazılır. Öbür konuların formülleri kendi ekranlarındadır; ortak kütüphane hazırlanıyor.")];
+function kunyeListesi(s) {
+  const k = s.veri.kunye, satirlar = [["Çözüm yöntemi", s.veri.denetim?.yontem], ["Çözüldüğü zaman", s.zaman && new Date(s.zaman).toLocaleString("tr-TR")], ["Hesap motoru", k?.motor && `Sürüm ${k.motor.surum}, ${k.motor.cozucu}, kod izi ${k.motor.parmak_izi}`], ["Kaydın parmak izi", k?.ozet]].filter(([, x]) => x);
+  return [h("h2", {}, "Hesabın künyesi"), h("ul", { class: "kunye", id: "kunye" }, satirlar.map(([ad, x]) => h("li", {}, h("b", {}, ad), h("small", {}, x))))];
 }
 const SEKMELER = { denetim: ["Denetim", denetimSekmesi], ozellik: ["Özellikler", ozellikSekmesi], formul: ["Formüller", formulSekmesi] };
 export function panelCiz() {

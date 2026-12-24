@@ -868,3 +868,43 @@ def test_taramanin_sonucsuz_denemeleri_ve_kunyesi(sayfa):
         assert f'"Santralin temel modeldeki sırası";{int(sira) + 1}' in satirlar
         dosyalar.append(yol)
     assert dosyalar[0] != dosyalar[1] and all(x.exists() for x in dosyalar)
+
+
+def test_formul_kartlari_plandaki_sayilari_gosterir(sayfa):
+    kart = sayfa.locator("#f-HES-GUC-01")
+    sayfa.locator("#santral-sec").select_option(index=1)
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.get_by_role("tab", name="Formüller").click()
+    expect(kart).to_contain_text("P = ρ · g · Q · H · η / 10⁶")
+    expect(kart.locator("table")).to_have_count(0)  # plan yokken sayı yazılmaz
+    with sayfa.expect_response(lambda c: c.url.endswith("/api/calistir")) as cevap:
+        saatlik_coz(sayfa)
+    seri = cevap.value.json()["santraller"][1]
+    sayfa.get_by_role("slider", name="Zaman").fill("20")  # sonuç ekranındaki saat panele de geçer
+    expect(sayfa.locator("#formul-saat")).to_have_value("20")
+    beklenen = f"{seri['guc'][20]:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+    expect(kart.locator("summary")).to_contain_text(f"P = {beklenen} MW")
+    expect(kart).to_contain_text("Sayılar yerine konunca aynısı çıkıyor")
+    kaskat = sayfa.locator("#f-HES-KASKAT-01")
+    kaskat.locator("summary").click()
+    expect(kaskat.locator("table")).to_be_visible()
+    sayfa.locator("#formul-saat").fill("5")
+    expect(kaskat.locator("table")).to_be_visible()  # açılan kart saat değişince açık kalır
+    kart.locator("summary").click()
+    expect(kart.locator("code")).to_be_hidden()
+    sayfa.get_by_role("tab", name="Denetim").click()
+    expect(sayfa.locator("#kunye")).to_contain_text("Hesap motoru")
+    # Rapor: aynı formüller, künye ve Excel dosyası; yazdırırken kartlar açılır
+    sayfa.evaluate("document.querySelector('[data-is=rapor], #rapor')?.click()")
+    expect(sayfa.locator("footer")).to_contain_text(
+        "Rapor ve Excel dosyaları yazıldı", timeout=30_000
+    )
+    klasor = Path(sayfa.locator("#durum").inner_text().split(": ", 1)[1])
+    assert (klasor / "formuller.csv").exists()
+    rapor = sayfa.context.browser.new_page()
+    rapor.goto((klasor / "rapor.html").as_uri())
+    expect(rapor.locator(".kunye")).to_contain_text("Simülasyon 1")
+    assert rapor.locator("details.formul[open]").count() == 0
+    rapor.evaluate("dispatchEvent(new Event('beforeprint'))")
+    assert rapor.locator("details.formul:not([open])").count() == 0
+    rapor.close()

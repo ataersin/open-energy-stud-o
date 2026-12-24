@@ -8,3 +8,4 @@ for (const svg of cizimler) svg.addEventListener("pointermove", (olay) => {
   okuma.textContent = veri.saat[i] + "  ·  " + veri.adlar.map((ad, k) => ad + " " + veri.seri[k][i]).join("  ·  ");
   for (const s of cizimler) for (const u of ["x1", "x2"]) s.querySelector(".imlec").setAttribute(u, 58 + (i + 0.5) * adim);
 });
+addEventListener("beforeprint", () => { for (const d of document.querySelectorAll("details.formul")) d.open = true; });
