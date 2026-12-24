@@ -693,10 +693,11 @@ async function raporCikar() {
     const r = await istek("disa_aktar", { proje: { ...plan.proje, ad: `${raporAdi()} ${plan.gunler[0].tarih} ${plan.gunler.length} gün` }, kayit: { senaryo: senaryo.etkin().ad, kaynaklar: plan.kaynaklar }, goster: true });
     return bildir(`Planın raporu ve Excel dosyası yazıldı: ${r.klasor}`);
   }
-  if (!guncelSonuc(senaryo.etkin())) { await calistir(); if (!guncelSonuc(senaryo.etkin())) return; }
+  // Rapor tek bir kayda dayanır: girdi, ekonomi veya veri kaynağı değiştiyse önce yeni kayıt alınır
+  if (!tamGuncel(senaryo.etkin())) { await calistir(); if (!tamGuncel(senaryo.etkin())) return; }
   bildir("Rapor hazırlanıyor");
-  const c = guncelSonuc(senaryo.etkin()), kayit = { ad: c.ad, zaman: new Date(c.zaman).toLocaleString("tr-TR"), senaryo: senaryo.etkin().ad, gelir_tl: c.sonuc.ozet.gelir_tl, kunye: c.sonuc.kunye, kaynaklar: c.sonuc.kunye.kaynaklar };
-  const r = await istek("disa_aktar", { proje: { ...senaryo.ustGirdi(proje), ...hesapModeli(), ad: raporAdi() }, kayit, goster: true });
+  const c = tamGuncel(senaryo.etkin()), kayit = { ad: c.ad, zaman: new Date(c.zaman).toLocaleString("tr-TR"), senaryo: senaryo.etkin().ad, gelir_tl: c.sonuc.ozet.gelir_tl, kunye: c.sonuc.kunye, kaynaklar: c.sonuc.kunye.kaynaklar };
+  const r = await istek("disa_aktar", { proje: { ...c.model, ekonomi: c.sonuc.ekonomi?.girdi ?? null, ad: raporAdi() }, kayit, goster: true });
   bildir(`Rapor ve Excel dosyaları yazıldı: ${r.klasor}`);
 }
 

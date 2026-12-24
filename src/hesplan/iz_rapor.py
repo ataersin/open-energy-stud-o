@@ -65,7 +65,7 @@ def _formul(s: dict) -> str:
     notu = f"<p>{escape(s['not'])}</p>" if s["not"] else ""
     return (
         f'<details class="formul"><summary>{escape(k.ad)}: {_alt(simge)} = {deger(s["sonuc"])} {birim}'
-        f"</summary><p><code>{_alt(k.denklem)}</code></p>"
+        f"</summary><p><code>{_alt(s['denklem'] or k.denklem)}</code></p>"
         f'<div class="tablo"><table><tbody>{girdiler}<tr><td>{_alt(simge)}<td>{escape(ad)}'
         f"<td>{deger(s['sonuc'])}<td>{birim}</tbody></table></div>"
         f'<p class="not">Plandaki değer {deger(s["sonuc"])} {birim}{kontrol}.</p>{notu}'
@@ -94,11 +94,12 @@ def formul_csv(santral_izleri: list[dict], kaynaklar: list, yol: Path) -> None:
     with yol.open("w", encoding="utf-8-sig", newline="") as dosya:
         yazici = csv.writer(dosya, delimiter=";")
         yazici.writerow(
-            ["santral", "zaman", "formul", "denklem", "simge", "ad", "deger", "birim", "tur"]
+            ["santral", "zaman", "formul", "denklem", "simge", "ad", "deger", "birim", "tur", "not"]
         )
         for z in santral_izleri:
             for s in z["satirlar"]:
                 k = FORMUL[s["kimlik"]]
+                denklem = s["denklem"] or k.denklem
                 for (simge, ad, birim, tur), x in zip(k.degiskenler, s["degerler"], strict=True):
                     tur = TURLER[etiket.get(tur, tur)]
                     yazici.writerow(
@@ -106,12 +107,13 @@ def formul_csv(santral_izleri: list[dict], kaynaklar: list, yol: Path) -> None:
                             z["santral"],
                             z["zaman"],
                             k.kimlik,
-                            k.denklem,
+                            denklem,
                             simge,
                             ad,
                             _x(x),
                             birim,
                             tur,
+                            "",
                         ]
                     )
                 simge, ad, birim = k.sonuc
@@ -120,12 +122,13 @@ def formul_csv(santral_izleri: list[dict], kaynaklar: list, yol: Path) -> None:
                         z["santral"],
                         z["zaman"],
                         k.kimlik,
-                        k.denklem,
+                        denklem,
                         simge,
                         ad,
                         _x(s["sonuc"]),
                         birim,
                         "Sonuç",
+                        s["not"] or "",
                     ]
                 )
 

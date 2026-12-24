@@ -11,8 +11,8 @@ from itertools import pairwise
 
 from hesplan.fizik import SU_YOGUNLUGU, YERCEKIMI, guc_mw
 from hesplan.kaskat import Kaskat
-from hesplan.makine import dusu_ve_verim, santral_gucu_mw
-from hesplan.su_yolu import LAMINER, TURBULANSLI, kayiplar
+from hesplan.makine import dusu_ve_verim, guc_siniri_mw, santral_gucu_mw
+from hesplan.su_yolu import LAMINER, TURBULANSLI, kayiplar, surtunme_katsayisi
 
 # Değerin nereden geldiği; "fiyat" ve "su" serilerinin kaynağını (ölçüm, tahmin...) ekran yazar
 SABIT, GIRDI, HESAP, FIYAT, SU = "sabit", "girdi", "hesap", "fiyat", "su"
@@ -40,9 +40,9 @@ def _kiyas(*konular):
 KAYITLAR = (
     Formul(
         "HES-GUC-01",
-        "Güç",
-        "P = ρ · g · Q · H · η / 10⁶",
-        ("P", "Güç", "MW"),
+        "Suyun verdiği güç",
+        "P_h = ρ · g · Q · H · η / 10⁶",
+        ("P_h", "Jeneratör sınırından önceki güç", "MW"),
         (
             ("ρ", "Suyun yoğunluğu", "kg/m³", SABIT),
             ("g", "Yerçekimi ivmesi", "m/s²", SABIT),
@@ -50,12 +50,26 @@ KAYITLAR = (
             ("H", "Net düşü", "m", HESAP),
             ("η", "Toplam verim", "", HESAP),
         ),
-        ("fizik.guc_mw", "makine.santral_gucu_mw"),
+        ("fizik.guc_mw",),
         "Hidrolik güç tanımı (akışkanlar mekaniği temel bağıntısı)",
         "0001-hesap-kurallari.md",
-        "Debi adım boyunca sabittir. Düşü değişkense güç, ünitelerin modeldeki düşüde ulaştığı en büyük gücü "
-        "geçmez (jeneratör sınırı).",
+        "Debi adım boyunca sabittir.",
         ("tests/test_fizik.py::test_elle_hesaplanan_guc", *_kiyas("Tek santral, güç")),
+    ),
+    Formul(
+        "HES-GUC-02",
+        "Santralin gücü",
+        "P = min(P_h, P_s)",
+        ("P", "Güç", "MW"),
+        (
+            ("P_h", "Suyun verdiği güç", "MW", HESAP),
+            ("P_s", "Çalışan ünitelerin jeneratör sınırı", "MW", HESAP),
+        ),
+        ("makine.santral_gucu_mw", "makine.guc_siniri_mw"),
+        "Jeneratör, anma düşüsünde ulaşılan en büyük güce göre seçilmiş sayılır",
+        "0010-degisken-dusu.md",
+        "Sınır yalnız göl seviyesi düşüyü modeldeki net düşünün üstüne çıkarınca devreye girebilir.",
+        ("tests/test_formuller.py::test_degisken_dusu_ve_jenerator_siniri",),
     ),
     Formul(
         "HES-DUSU-01",
@@ -117,7 +131,7 @@ KAYITLAR = (
     Formul(
         "HES-KAYIP-02",
         "Sürtünme katsayısı (Colebrook-White)",
-        "1 / √f = −2 · log₁₀(ε / 3,7D + 2,51 / (Re · √f))",
+        "1 / √f = −2 · log₁₀(ε / (1000 · 3,7 · D) + 2,51 / (Re · √f))",
         ("f", "Sürtünme katsayısı", ""),
         (
             ("ε", "Pürüzlülük", "mm", GIRDI),
@@ -127,7 +141,8 @@ KAYITLAR = (
         ("su_yolu.surtunme_katsayisi",),
         "Colebrook-White denklemi; ilk değer Swamee-Jain",
         "0012-su-yolu.md",
-        "Re 4000'in üstünde geçerlidir. 2300'ün altında f = 64 / Re, arada doğrusal geçiş kullanılır.",
+        "Denklem Re 4000 ve üstünde geçerlidir; 1000, pürüzlülüğü mm'den m'ye çevirir. Re 2300 ve altında "
+        "f = 64 / Re, arada doğrusal geçiş kullanılır ve o adımda kullanılan denklem yazılır.",
         (
             "tests/test_su_yolu.py::test_colebrook_ayri_cozucuyle",
             "tests/test_su_yolu.py::test_laminer_ve_gecis",
@@ -198,7 +213,7 @@ KAYITLAR = (
             ("Q_ü", "Üst santralden gelen", "m³/s", HESAP),
             ("Q", "Türbin debisi", "m³/s", HESAP),
             ("Q_s", "Savak", "m³/s", HESAP),
-            ("Q_c", "Türbinden geçmeyen can suyu", "m³/s", SU),
+            ("Q_c", "Türbinden geçmeyen can suyu", "m³/s", GIRDI),
         ),
         ("simulator.simule_et",),
         "Kütlenin korunumu; 0,0036 = 3600 s / 10⁶",
@@ -324,7 +339,7 @@ def iz(
     orta = (ilk + r["hacim"][t]) / 2
     satirlar = []
 
-    def ekle(kimlik, sonuc, yerine, notu=None, olcek=0.0, **degerler):
+    def ekle(kimlik, sonuc, yerine, notu=None, olcek=0.0, denklem=None, **degerler):
         tutuyor = yerine is None or abs(sonuc - yerine) <= TOLERANS * max(
             abs(sonuc), abs(yerine), olcek
         )
@@ -336,6 +351,7 @@ def iz(
                 "yerine": yerine,
                 "tutuyor": tutuyor,
                 "not": notu,
+                "denklem": denklem,  # kayıttaki denklemin yerine bu adımda başka dal çalıştıysa
             }
         )
 
@@ -343,25 +359,25 @@ def iz(
     if q > 0 and unite > 0:
         dusu, verim = dusu_ve_verim(s, q, unite, brut)
         sinirsiz = guc_mw(q, dusu, verim) if dusu > 0 and verim > 0 else 0.0
-        motor = santral_gucu_mw(s, q, unite, brut)
-        kesildi = motor < sinirsiz * (1 - 1e-9)
+        sinir = guc_siniri_mw(s, unite)
+        kesildi = santral_gucu_mw(s, q, unite, brut) < sinirsiz
         ekle(
             "HES-GUC-01",
-            r["guc"][t],
-            motor if kesildi else sinirsiz,
-            f"Jeneratör sınırı gücü {deger(motor)} MW'ta tutar"
-            + (
-                "."
-                if deger(motor) == deger(sinirsiz)
-                else f"; formül {deger(sinirsiz)} MW verirdi."
-            )
-            if kesildi
-            else None,
+            sinirsiz if kesildi else r["guc"][t],
+            sinirsiz,
             ro=SU_YOGUNLUGU,
             g=YERCEKIMI,
             q=q,
             h=dusu,
             eta=verim,
+        )
+        ekle(
+            "HES-GUC-02",
+            r["guc"][t],
+            min(sinirsiz, sinir),
+            "Jeneratör sınırı gücü düşürdü." if kesildi else None,
+            ph=sinirsiz,
+            ps=sinir,
         )
         h0 = s.net_dusu_m if brut is None else brut
         kayip = m.boru_kaybi(q, s.turbin_maks_m3s) if m else 0.0
@@ -471,14 +487,20 @@ def _kayip(ekle, m, q: float, tam: float) -> None:
     yuk = v**2 / (2 * YERCEKIMI)
     ekle("HES-KAYIP-01", k["surtunme_m"], f * boy / d * yuk, f=f, L=boy, d=d, v=v, g=YERCEKIMI)
     if re >= TURBULANSLI:
-        yerine = (-2 * math.log10(puruz / 1000 / d / 3.7 + 2.51 / (re * math.sqrt(f)))) ** -2
-        notu = None
+        yerine = (-2 * math.log10(puruz / (1000 * 3.7 * d) + 2.51 / (re * math.sqrt(f)))) ** -2
+        denklem = notu = None
+    elif re <= LAMINER:
+        yerine, denklem = 64 / re, "f = 64 / Re"
+        notu = "Akış laminer; pürüzlülük sonucu etkilemez."
     else:
-        yerine = 64 / re if re <= LAMINER else None
-        notu = "Akış türbülanslı değil: " + (
-            "f = 64 / Re kullanıldı." if yerine else "doğrusal geçiş kullanıldı."
+        f1, f2 = 64 / LAMINER, surtunme_katsayisi(TURBULANSLI, puruz / 1000 / d)
+        yerine = f1 + (f2 - f1) * (re - LAMINER) / (TURBULANSLI - LAMINER)
+        denklem = "f = f₁ + (f₂ − f₁) · (Re − 2300) / 1700"
+        notu = (
+            f"Laminer ile türbülanslı akış arasında geçiş: f₁ = 64 / 2300 = {deger(f1)}; "
+            f"f₂ = {deger(f2)}, Colebrook-White denkleminin Re = 4000'deki değeri."
         )
-    ekle("HES-KAYIP-02", f, yerine, notu, e=puruz, d=d, re=re)
+    ekle("HES-KAYIP-02", f, yerine, notu, denklem=denklem, e=puruz, d=d, re=re)
     if m.yerel_kayip_k:
         ekle(
             "HES-KAYIP-03", k["yerel_m"], m.yerel_kayip_k * yuk, k=m.yerel_kayip_k, v=v, g=YERCEKIMI

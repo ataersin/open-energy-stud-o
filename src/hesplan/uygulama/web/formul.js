@@ -4,7 +4,7 @@ import { bilgi, not } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 
 let u, canli = null;
-const saatler = new WeakMap(), izler = new WeakMap(), aciklar = new Set(["HES-GUC-01"]);  // sonuç kaydı → seçili adım, hesap izleri
+const saatler = new WeakMap(), izler = new WeakMap(), aciklar = new Set(["HES-GUC-01", "HES-GUC-02"]);  // sonuç kaydı → seçili adım, hesap izleri
 export function bagla(uygulama) { u = uygulama; }
 
 const TUR = { olcum: "Ölçüm", tahmin: "Tahmin", varsayim: "Varsayım", sentetik: "Sentetik", girdi: "Girdi", hesap: "Hesap", sabit: "Sabit" };
@@ -17,7 +17,7 @@ function kart(k, satir, kaynaklar) {
   const [ad, , birim] = k.sonuc;
   const el = h("details", { class: "formul", id: `f-${k.kimlik}`, open: aciklar.has(k.kimlik), ontoggle: () => { if (el.open) aciklar.add(k.kimlik); else aciklar.delete(k.kimlik); } },
     h("summary", {}, h("b", {}, k.ad), satir && h("span", { class: "deger" }, simge(ad), ` = ${deger(satir.sonuc)} ${birim}`)),
-    h("code", {}, simge(k.denklem)),
+    h("code", {}, simge(satir?.denklem ?? k.denklem)),
     satir && h("table", {}, h("tbody", {}, k.degiskenler.map(([s, ad, b, tur], j) => { const t = kaynakTuru(tur, kaynaklar); return h("tr", {}, h("td", {}, simge(s)), h("td", {}, ad), h("td", {}, `${deger(satir.degerler[j])} ${b}`), h("td", {}, h("span", { class: `etiket ${t}` }, TUR[t]))); }))),
     satir && h("p", { class: satir.tutuyor ? "tutar" : "bilgi hata" }, satir.yerine === null ? `Plandaki değer ${deger(satir.sonuc)} ${birim}.` : satir.tutuyor ? `Plandaki değer ${deger(satir.sonuc)} ${birim}. Sayılar yerine konunca aynısı çıkıyor.` : `Plandaki değer ${deger(satir.sonuc)}, sayılar yerine konunca ${deger(satir.yerine)} ${birim} çıkıyor. Tutmuyor; kayıt değişmiş veya başka sürümle hesaplanmış olabilir.`),
     satir?.not && h("p", {}, satir.not),
@@ -50,7 +50,8 @@ export function formulSekmesi() {
   }
   canli = { veri: s.veri, sec };
   sec(Math.min(saatler.get(s.veri) ?? enKazancli(r.gelir), r.guc.length - 1));
-  return [h("h2", {}, "Planın formülleri"), s.durum === "eski" && bilgi("Sayılar ekrandaki eski sonuca aittir."), h("div", { class: "formul-saat" }, h("span", {}, `${r.ad}, `, zaman), surgu), kutu, aciklama];
+  return [h("h2", {}, "Planın formülleri"), s.durum === "eski" && bilgi("Sayılar ekrandaki eski sonuca aittir."),
+    s.veri.kunye?.motor?.parmak_izi !== u.acilis().motor.parmak_izi && h("p", { class: "bilgi", id: "formul-motor" }, "Bu kayıt başka bir hesap motoru sürümüyle çözüldü. Kartlar mevcut motorla geriye dönük kontroldür, orijinal hesabın izi değildir."), h("div", { class: "formul-saat" }, h("span", {}, `${r.ad}, `, zaman), surgu), kutu, aciklama];
 }
 // Sonuç ekranında seçilen saat paneldeki formüllere de geçer
 export function saatSec(veri, t) {

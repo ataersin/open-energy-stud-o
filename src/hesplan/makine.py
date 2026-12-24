@@ -217,9 +217,15 @@ def santral_gucu_mw(santral, debi_m3s: float, unite: int, dusu_m: float | None =
     guc = guc_mw(debi_m3s, dusu, verim) if dusu > 0 and verim > 0 else 0.0
     if dusu_m is None or dusu_m <= santral.net_dusu_m:
         return guc
+    return min(guc, guc_siniri_mw(santral, unite))
+
+
+def guc_siniri_mw(santral, unite: int = 1) -> float:
+    """Çalışan ünitelerin jeneratör sınırı (MW): anma düşüsünde ulaşılabilen en büyük güçteki payları.
+
+    Verim tepesi tam yükün altında olabilir, bu yüzden tam yükteki güce bakılmaz."""
     pay = unite / santral.makine.unite_sayisi if santral.makine else 1
-    # Verim tepesi tam yükün altında olabilir; sınır, anma düşüsünde ulaşılabilen en büyük güçtür
-    return min(guc, pay * _anma_gucu(santral))
+    return pay * _anma_gucu(santral)
 
 
 @lru_cache(maxsize=64)

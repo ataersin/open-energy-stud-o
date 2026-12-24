@@ -4,6 +4,7 @@ import ast
 import csv
 import importlib
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ import test_kiyas
 
 from hesplan import formuller
 from hesplan.formuller import KAYITLAR
-from hesplan.iz_rapor import deger, izler
+from hesplan.iz_rapor import deger, formul_csv, izler
 from hesplan.kaskat import Baglanti, Kaskat, simule_kaskat
 from hesplan.makine import Makine
 from hesplan.rapor import html
@@ -111,11 +112,52 @@ def test_degisken_dusu_ve_jenerator_siniri():
     z = tek_iz(Santral(60, 0.9, 10), 10, t=0, giris=0, can=0, **egri)
     # Adımın ortasında 5 - 0,018 = 4,982 hm3; düşü 40 + 2 x 4,982 = 49,964 m
     assert z["HES-DUSU-02"]["sonuc"] == pytest.approx(49.964)
-    assert z["HES-GUC-01"]["not"] is None
+    assert z["HES-GUC-02"]["not"] is None
+    assert z["HES-GUC-02"]["sonuc"] == pytest.approx(4.41132156, rel=1e-9)
     z = tek_iz(Santral(45, 0.9, 10), 10, t=0, giris=0, can=0, **egri)
     # 45 m için anma gücü 9,81 x 10 x 45 x 0,9 / 1000
-    assert z["HES-GUC-01"]["sonuc"] == pytest.approx(3.97305)
-    assert "Jeneratör sınırı" in z["HES-GUC-01"]["not"] and z["HES-GUC-01"]["tutuyor"]
+    # Suyun verdiği güç 9,81 x 10 x 49,964 x 0,9 / 1000; plandaki güç ikisinin küçüğüdür
+    assert z["HES-GUC-01"]["sonuc"] == pytest.approx(4.41132156, rel=1e-9)
+    assert z["HES-GUC-02"]["degerler"] == pytest.approx([4.41132156, 3.97305], rel=1e-9)
+    assert z["HES-GUC-02"]["sonuc"] == pytest.approx(3.97305)
+    assert "Jeneratör sınırı" in z["HES-GUC-02"]["not"] and z["HES-GUC-02"]["tutuyor"]
+
+
+@pytest.mark.parametrize(
+    ("q", "sicaklik", "denklem"),
+    [(20, 20, "1 / √f"), (0.003, 20, "f = 64 / Re"), (0.006, 20, "f = f₁")],
+)
+def test_surtunme_yazilan_denklem_ve_birimle_bulunur(tmp_path, q, sicaklik, denklem):
+    """f, yalnız CSV'deki sayılar ve yazılan denklemle, motorun fonksiyonu çağrılmadan aranır."""
+    boru = {"boru_capi_m": 2.5, "boru_boyu_m": 800, "boru_puruzlulugu_mm": 0.5}
+    m = Makine("sabit", su_sicakligi_c=sicaklik, **boru)
+    s = test_kiyas.senaryo(Santral(100, 0.9, 20, makine=m), 10, 0)
+    kaskat = Kaskat("x", (s,))
+    r = simule_kaskat(kaskat, [([q] * 24, [0] * 24, [1] * 24)]).santraller
+    formul_csv(izler(kaskat, r), [], tmp_path / "f.csv")
+    with (tmp_path / "f.csv").open(encoding="utf-8-sig", newline="") as d:
+        satirlar = [x for x in csv.DictReader(d, delimiter=";") if x["formul"] == "HES-KAYIP-02"]
+    x = {y["simge"]: float(y["deger"].replace(",", ".")) for y in satirlar}
+    assert satirlar[0]["denklem"].startswith(denklem) and satirlar[0]["birim"] == "mm"
+
+    def colebrook(re):  # ikiye bölme; ε mm, D m
+        a, b = 1e-3, 1.0
+        for _ in range(200):
+            f = (a + b) / 2
+            sag = -2 * math.log10(x["ε"] / (1000 * 3.7 * x["D"]) + 2.51 / (re * math.sqrt(f)))
+            a, b = (f, b) if 1 / math.sqrt(f) > sag else (a, f)
+        return f
+
+    re = x["Re"]
+    if re >= 4000:
+        beklenen = colebrook(re)
+    elif re <= 2300:
+        beklenen = 64 / re
+    else:
+        f1 = 64 / 2300
+        beklenen = f1 + (colebrook(4000) - f1) * (re - 2300) / 1700
+        assert "Re = 4000" in satirlar[-1]["not"]
+    assert x["f"] == pytest.approx(beklenen, rel=1e-8)
 
 
 def test_kaskatta_ustten_gelen_su():
@@ -154,7 +196,7 @@ def test_kayittaki_butun_adimlar_formullerle_tutar(kod):
     t = max(range(24), key=r["santraller"][0]["guc"].__getitem__)
     r["santraller"][0]["guc"][t] *= 1.001
     z = {x["kimlik"]: x["tutuyor"] for x in model.hesap_izi(p, r, 0, t)["satirlar"]}
-    assert not z["HES-GUC-01"] and not z["HES-GELIR-01"] and z["HES-SU-01"]
+    assert not z["HES-GUC-02"] and not z["HES-GELIR-01"] and z["HES-SU-01"]
 
 
 def test_rapor_kunyesi_ve_formul_dosyasi():
@@ -181,13 +223,19 @@ def test_rapor_kunyesi_ve_formul_dosyasi():
     assert "Uyarı" not in metin and "tutmuyor" not in metin and "{{" not in metin
     with (klasor / "formuller.csv").open(encoding="utf-8-sig", newline="") as d:
         satirlar = list(csv.DictReader(d, delimiter=";"))
-    guc = [x for x in satirlar if x["formul"] == "HES-GUC-01" and x["tur"] == "Sonuç"]
+    guc = [x for x in satirlar if x["formul"] == "HES-GUC-02" and x["tur"] == "Sonuç"]
     assert len(guc) == 2 and guc[0]["birim"] == "MW"
     en_karli = max(range(48), key=r["santraller"][0]["gelir"].__getitem__)
     assert float(guc[0]["deger"].replace(",", ".")) == pytest.approx(
         r["santraller"][0]["guc"][en_karli], rel=1e-6
     )
     assert {x["tur"] for x in satirlar if x["simge"] == "Q_g"} == {"Ölçüm"}
+    assert {x["tur"] for x in satirlar if x["simge"] == "Q_c"} == {
+        "Girdi"
+    }  # can suyu ölçüm değildir
+    eski = kayit["kunye"] | {"motor": kayit["kunye"]["motor"] | {"parmak_izi": "eski"}}
+    depo.disa_aktar(p, kayit | {"kunye": eski})
+    assert "orijinal iz değildir" in (klasor / "rapor.html").read_text(encoding="utf-8")
     depo.disa_aktar(p, kayit | {"gelir_tl": 1.0})
     assert "kayıtla aynı değil" in (klasor / "rapor.html").read_text(encoding="utf-8")
 

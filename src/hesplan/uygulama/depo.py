@@ -203,6 +203,11 @@ def _kunye(proje: dict, kaskat, plan, kayit: dict) -> list[tuple[str, str]]:
         ),
         ("Çözüm yöntemi", denetim["yontem"]),
     ]
+    if motor["parmak_izi"] != senaryolar.MOTOR["parmak_izi"]:
+        fark = f"formüllerin sayıları bu raporu yazan motorla ({senaryolar.MOTOR['parmak_izi']}) bulundu"
+        satirlar.append(
+            ("Uyarı", f"Kayıt başka bir motorla çözülmüş; {fark}, orijinal iz değildir.")
+        )
     if kunye.get("ozet"):
         satirlar.append(("Kaydın parmak izi", kunye["ozet"]))
     for m in denetim["maddeler"]:

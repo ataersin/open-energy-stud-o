@@ -21,6 +21,10 @@ Tarih: 2026-12-24. Durum: ilk dilim (#47). Kod: `src/hesplan/formuller.py`, `iz_
   gösterir; saha doğrulaması değildir.
 - Yalnız o adımda çalışan formüller sayıyla görünür. NPV ve LCOE'de yıllık akış yazılmaz, yalnız ana girdiler ve kayıttaki
   sonuç yazılır.
+- Güç iki karttır: suyun verdiği güç (HES-GUC-01) ve jeneratör sınırından sonra santralin gücü (HES-GUC-02). Sınır devreye
+  girince iki sayı da görünür.
+- Bir formülün başka dalı çalıştıysa (laminer akış, geçiş bölgesi) o dalın denklemi yazılır.
+- Kayıt başka bir motor sürümüyle çözülmüşse kartlar mevcut motorla geriye dönük kontroldür; ekran ve rapor bunu yazar.
 - Fiyatın ve gelen suyun yanında verinin türü yazar: ölçüm, tahmin, varsayım, sentetik veya girdi. "Girdi", sayıyı
   kullanıcının veya örnek projenin yazdığını söyler; doğrulandığını söylemez.
 
@@ -28,6 +32,8 @@ Tarih: 2026-12-24. Durum: ilk dilim (#47). Kod: `src/hesplan/formuller.py`, `iz_
 
 - `rapor.html` her santralin en çok gelir getiren adımında formülleri, hesabın künyesini (senaryo, simülasyon, motor sürümü,
   çözüm yöntemi, denetim maddeleri, veri kaynakları) içerir. `formuller.csv` aynı sayıları Excel için verir.
+- Rapor tek bir simülasyon kaydına dayanır; model, ekonomi girdisi ve veri kaynağı o kayıttan okunur. Bunlardan biri
+  çözümden sonra değiştiyse önce yeni kayıt alınır.
 - Rapor planı aynı girdilerle yeniden çözer. Geliri ekrandaki kayıttan oranla 1e-6'dan çok ayrılırsa künyeye uyarı yazılır.
 - PDF için rapor tarayıcıda açılıp yazdırılır; ayrı bir PDF dosyası üretilmez. Yazdırırken
   formül kartları kendiliğinden açılır.
