@@ -1,4 +1,5 @@
 // Gün içi plan: şimdiki durumdan saatlik ünite ve yük kararı, yenilenen planın denemesi. Kurallar: docs/kararlar/0016-gun-ici-plan.md
+import { olcumAni } from "./olcumkural.js";
 import { cubuk, egri, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, debiYaz, dusuEgrisi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
 import { sayiUyarisi } from "./sayioku.js";
@@ -11,7 +12,7 @@ const VARSAYILAN = { sapma_orani: 0.03, deneme_gunu: 5, su_hatasi: 0.2, fiyat_ha
 
 function ayar() {
   const s = santral(), t = tesis(), a = (t.gunici ??= {});
-  a.saat ??= new Date().getHours(); a.unite ??= s.santral.makine?.bastaki_unite ?? 0; a.sure_saat ??= 12;
+  a.saat ??= olcumAni(Date.now() / 1000).saat; a.unite ??= s.santral.makine?.bastaki_unite ?? 0; a.sure_saat ??= 12;
   a.hacim_hm3 = Math.min(s.rezervuar.maks_hm3, Math.max(s.rezervuar.min_hm3, a.hacim_hm3 ?? t.isletme?.hacim_hm3 ?? s.rezervuar.baslangic_hm3));
   a.unite = Math.min(a.unite, s.santral.makine?.unite_sayisi ?? 1);
   return a;

@@ -72,7 +72,7 @@ export async function isletmeyeAl(b, es) {
   const mw0 = b?.[4] ?? es?.[4] ?? null, H = b?.[5] ?? es?.[5] ?? null, yazi = (x) => x == null ? "" : String(r4(x)).replace(".", ",");
   const kutu = (id, ad, birim, deger, not) => { const e = h("input", { id, inputmode: "decimal", value: yazi(deger) }); return { e, el: h("div", { class: "alan" }, h("label", { for: id }, ad, not && h("small", { class: "not", style: "display:block" }, not)), e, h("span", { class: "birim" }, birim)) }; };
   const ad = h("input", { id: "i-ad", value: b?.[0] ?? "Santralim", maxlength: 60 });
-  const k = { mw: kutu("i-mw", "Kurulu güç", "MW", mw0), dusu: kutu("i-dusu", "Net düşü", "m", H && 0.8 * H, H ? `Baraj yüksekliği ${sayi(H)} m, bunun %80'i önerildi` : null), hacim: kutu("i-hacim", "Göl hacmi (dolu)", "hm³", null, "Boşsa 10 günlük su kabul edilir"), akis: kutu("i-akis", "Yıllık ortalama akış", "m³/s", null, "Boşsa santral yılın %40'ında tam güç çalışır sayılır") };
+  const k = { mw: kutu("i-mw", "Kurulu güç (etiket)", "MW", mw0), dusu: kutu("i-dusu", "Net düşü", "m", H && 0.8 * H, H ? `Baraj yüksekliği ${sayi(H)} m, bunun %80'i önerildi` : null), hacim: kutu("i-hacim", "Göl hacmi (dolu)", "hm³", null, "Boşsa 10 günlük su kabul edilir"), akis: kutu("i-akis", "Yıllık ortalama akış", "m³/s", null, "Boşsa santral yılın %40'ında tam güç çalışır sayılır") };
   const uyari = h("p", { class: "uyari-metin", role: "alert" });
   let v = null;
   while (!v) {
@@ -91,7 +91,7 @@ export async function isletmeyeAl(b, es) {
       g.yagis = i.yagis_mm; g.bicim = a.debi_m3s;
     } catch { not = " Yağış verisi alınamadı, akışın aylara dağılımı örnek biçimdir."; }
   }
-  u.degistir((p) => { const x = santralKur(g, p); p.santraller = [x.santral]; p.tesisler = [x.tesis]; p.yol = "islet"; if (p.ad === "Yeni proje") p.ad = g.ad; });
+  u.degistir((p) => { const x = santralKur(g, p); x.tesis.etiket_mw = v.mw; p.santraller = [x.santral]; p.tesisler = [x.tesis]; p.yol = "islet"; if (p.ad === "Yeni proje") p.ad = g.ad; });
   u.sifirla(); u.git("genel"); await u.ciz();
   u.bildir(`${g.ad} modele alındı.${v.hacim === null || v.akis === null ? " Boş bıraktığınız değerler varsayımdır, bildikçe düzeltin." : ""}${not}`);
   return true;

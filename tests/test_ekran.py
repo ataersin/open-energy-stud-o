@@ -4,7 +4,7 @@ import copy
 import os
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -62,7 +62,10 @@ def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
     monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: proje())
     s = Sunucu()
     s.baslat()
-    p = tarayici.new_page(viewport={"width": 1400, "height": 900}, locale="tr-TR")
+    # Bilgisayarın saat dilimi sonucu değiştirmemeli: plan Türkiye saatiyledir
+    p = tarayici.new_page(
+        viewport={"width": 1400, "height": 900}, locale="tr-TR", timezone_id="America/New_York"
+    )
     p.set_default_timeout(10_000)
     hatalar = []
     p.on("pageerror", lambda e: hatalar.append(str(e)))
@@ -165,6 +168,50 @@ def test_okurken_santral_degisirse_olcum_atilir(sayfa, olcumler):
     assert len(istekler) == 2
 
 
+def test_geri_donulunce_geciken_yanit_atilir(sayfa, olcumler):
+    islevler, istekler = olcumler
+    birak = threading.Event()
+
+    def yavas():
+        birak.wait(10)
+        return olcum(77.7)()
+
+    islevler += [yavas, olcum(33.3)]
+    scada_dosyadan(sayfa)
+    oku = sayfa.get_by_role("button", name="Şimdi oku")
+    oku.click()
+    for sira in ("1", "0"):  # A santralinden B'ye geçip geri dönülür
+        sayfa.locator("#santral-sec").select_option(sira)
+    expect(sayfa.get_by_label("Gelen akış sütunu")).to_have_value("q")
+    oku.click()
+    expect(sayfa.locator(".olculer")).to_contain_text("33,3")
+    with sayfa.expect_response("**/api/olcum") as yanit:
+        birak.set()
+    assert "77.7" in yanit.value.text()
+    sayfa.wait_for_timeout(300)
+    expect(sayfa.locator(".olculer")).to_contain_text("33,3")
+    assert len(istekler) == 2
+
+
+def test_uc_guc_ayri_yazilir(sayfa):
+    ekrana_git(sayfa, "model", "sebeke")
+    kayip = sayfa.locator("main").get_by_label("Hesapta kullanılan kayıp")
+    kayip.fill("10")
+    kayip.press("Tab")
+    ekrana_git(sayfa, "model", "turbin")
+    mw = kurulu_guc_mw(Santral(**proje()["santraller"][0]["santral"]))
+    olculer = sayfa.locator(".olculer").first
+    for ad, x in (("Hesaplanan en büyük güç", mw), ("Şebekeye verilen net güç", 0.9 * mw)):
+        satir = olculer.locator("div", has_text=ad)
+        expect(satir).to_contain_text(f"{x:.1f}".replace(".", ","))
+    etiket = sayfa.get_by_label("Etiket gücü")
+    etiket.fill("30")
+    etiket.press("Tab")
+    expect(olculer).to_contain_text("Etiket gücü")
+    expect(sayfa.locator("main")).to_contain_text("etiket gücünden %")
+    expect(olculer).to_contain_text(f"{mw:.1f}".replace(".", ","))  # hesap değişmez
+
+
 def test_eski_olcum_plana_yazilmaz(sayfa, olcumler):
     olcumler[0].append(olcum(77.7, 3 * 3600))
     scada_dosyadan(sayfa)
@@ -197,9 +244,10 @@ def test_baglanti_degisince_eski_olcum_yazilmaz(sayfa, olcumler):
 
 
 def test_plana_olcumun_saati_yazilir(sayfa, olcumler):
-    zaman = datetime(2026, 3, 31, 23, 58)  # ölçüm gece yarısından önce, düğme sonra
+    tr = timezone(timedelta(hours=3))
+    zaman = datetime(2026, 3, 31, 23, 58, tzinfo=tr)  # ölçüm gece yarısından önce, düğme sonra
     ani = zaman.timestamp()
-    sayfa.clock.set_fixed_time(datetime(2026, 4, 1, 0, 5))
+    sayfa.clock.set_fixed_time(datetime(2026, 4, 1, 0, 5, tzinfo=tr))
     olcumler[0].append(lambda: {"deger": {"akis": 21.5}, "hata": {}, "zaman": ani})
     scada_dosyadan(sayfa)
     sayfa.get_by_role("button", name="Şimdi oku").click()

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import hesplan.uygulama
-from hesplan import fiyat
+from hesplan import fiyat, sayi
 from hesplan.denetim import SenaryoHatasi
 from hesplan.uygulama import olcum
 
@@ -23,6 +23,19 @@ OKUNAN = {
     "12.3456": 12.3456,
     "-3,25": -3.25,
 }
+BOZUK = [
+    "12.34,5",
+    "1,2,3",
+    "1.23.4",
+    "1,23.4",
+    "1.234,5.6",
+    "0.500,1",
+    "1e999",
+    "NaN",
+    "inf",
+    "abc",
+    "",
+]
 BELIRSIZ = ["12.345", "1.000", "999.999", "-12.345"]
 
 
@@ -46,7 +59,8 @@ def js(kod):
 def test_ekran():
     assert js(f"{json.dumps(list(OKUNAN))}.map(S.sayiOku)") == list(OKUNAN.values())
     assert js(f"{json.dumps(BELIRSIZ)}.map(S.sayiOku)") == [None] * len(BELIRSIZ)
-    assert js('["1.23.4", "12.34,5", "1,2,3", "abc", ""].map(S.sayiOku)') == [None] * 5
+    assert js(f"{json.dumps(BOZUK)}.map(S.sayiOku)") == [None] * len(BOZUK)
+    assert js('Number.isNaN(S.sayiOku("1e999"))')  # Infinity de JSON'da null görünür
     yazi = js('S.sayiUyarisi("12.345", "x")')
     assert "12345" in yazi and "12,345" in yazi
     assert js('S.sayiUyarisi("abc", "x")') == "x"
@@ -55,12 +69,34 @@ def test_ekran():
 @pytest.mark.parametrize("metin, deger", OKUNAN.items())
 def test_dosya_ve_yapistirma(metin, deger):
     assert fiyat._sayi_oku(metin, 1) == deger
-    assert olcum.sayi(metin) == deger
+    assert sayi.oku(metin) == deger
+
+
+@pytest.mark.parametrize("metin", BOZUK)
+def test_kuralsiz_yazi_sayi_degil(metin):
+    assert sayi.oku(metin) is None
+    with pytest.raises(SenaryoHatasi, match=r"2\. satır"):
+        fiyat._sayi_oku(metin, 2)
+
+
+@pytest.mark.parametrize(
+    ("metin", "ondalik", "deger"),
+    [("1,234", ".", 1234), ("1.234", ",", 1234), ("12,5", ".", None), ("1234.5", ",", None)],
+)
+def test_secilen_ondaliga_uymayan_okunmaz(metin, ondalik, deger):
+    assert sayi.oku(metin, ondalik) == deger
+
+
+def test_yapistirilan_ustlu_sayi_bolunmez():
+    satirlar = [f"01.03.2026 {s:02d}:00 2000" for s in range(24)]
+    satirlar[5] = "01.03.2026 05:00 1e999"
+    with pytest.raises(SenaryoHatasi, match=r"6\. satır"):
+        fiyat.metinden("\n".join(satirlar))
 
 
 @pytest.mark.parametrize("metin", BELIRSIZ)
 def test_belirsiz_reddedilir(metin):
-    for oku in (olcum.sayi, lambda m: fiyat._sayi_oku(m, 1)):
+    for oku in (sayi.oku, lambda m: fiyat._sayi_oku(m, 1)):
         with pytest.raises(SenaryoHatasi, match="iki türlü"):
             oku(metin)
 
@@ -96,11 +132,22 @@ def test_scada_belirsiz_sutun_okunmaz(tmp_path):
     assert r["deger"] == {"q": 12.345}
 
 
+def test_scada_celiskili_sutun(tmp_path):
+    d = tmp_path / "s.csv"
+    g = {"kaynak": "dosya", "dosya": str(d), "sinyaller": {"q": {"sutun": "q"}}}
+    d.write_text("t;q\n1;7.5\n2;7,5\n")
+    r = olcum.oku(g)
+    assert r["deger"] == {} and "hem noktalı hem virgüllü" in r["hata"]["q"]
+    r = olcum.oku(g | {"ondalik": "nokta"})  # son değer seçilen ayırıcıya uymuyor
+    assert r["deger"] == {} and "uymuyor" in r["hata"]["q"]
+    assert olcum.oku(g | {"ondalik": "virgul"})["deger"] == {"q": 7.5}
+
+
 def test_olcum_yasi():
     assert js("[0, 900, -300].map((yas) => O.olcumSorunu(1e6, 1e6 + yas))") == [None] * 3
     assert "15 dakika eski" in js("O.olcumSorunu(1e6, 1e6 + 901)")
     assert "ileride" in js("O.olcumSorunu(1e6, 1e6 - 301)")
     assert js("O.olcumSorunu(undefined, 1e6)")
     # Ölçüm 23:58'de alındıysa, gece yarısından sonra da önceki günün 23. saatine aittir
-    an = js("O.olcumAni(new Date(2026, 2, 31, 23, 58).getTime() / 1000)")
+    an = js("O.olcumAni(Date.UTC(2026, 2, 31, 20, 58) / 1000)")  # Türkiye saati UTC+3
     assert an == {"gun": "2026-03-31", "saat": 23}

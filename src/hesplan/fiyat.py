@@ -13,11 +13,10 @@ from xml.etree import ElementTree
 
 import numpy as np
 
-from hesplan import tatil
+from hesplan import sayi, tatil
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import Kaskat, simule_kaskat
 from hesplan.planlayici import CozumYok, planla_kaskat
-from hesplan.sayi import belirsiz, belirsiz_yazisi
 
 TR = timezone(timedelta(hours=3))
 EN_AZ_GUN = 14
@@ -68,7 +67,7 @@ class Gecmis:
 # ---- Okuma ----
 _TARIH = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _SAAT = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?(?:[+-]\d{2}:?\d{2})?")
-_SAYI = re.compile(r"[-−]?\d[\d.,]*")
+_SAYI = re.compile(r"[-−]?\d[\d.,]*(?:[eE][-+]?\d+)?")
 
 
 def metinden(metin: str, baslangic: str | None = None) -> dict:
@@ -393,18 +392,14 @@ def _gece_yarisi(metin: str) -> datetime:
 
 def _sayi_oku(metin: str, no: int, binlik: bool = False) -> float:
     """`binlik`: 14.000 on dört bindir (gaz fiyatı ve MW gibi hep büyük olan değerler)."""
-    m = metin.replace("−", "-").rstrip(".,")
-    if "," in m and "." in m:  # sondaki ayraç ondalıktır: 1.234,56 veya 1,234.56
-        binlik = "." if m.rfind(",") > m.rfind(".") else ","
-        m = m.replace(binlik, "")
-    if belirsiz(m) and not binlik:
-        raise SenaryoHatasi(f"{no}. satır: {belirsiz_yazisi(m)}")
-    if re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", m):
-        m = m.replace(".", "")
+    m = sayi.temizle(metin).rstrip(".,")
     try:
-        return float(m.replace(",", "."))
-    except ValueError:
-        raise SenaryoHatasi(f"{no}. satırdaki {metin!r} sayı değil") from None
+        x = sayi.oku(m, "," if binlik and sayi.belirsiz(m) else None)
+    except SenaryoHatasi as e:
+        raise SenaryoHatasi(f"{no}. satır: {e}") from None
+    if x is None:
+        raise SenaryoHatasi(f"{no}. satırdaki {metin!r} sayı değil")
+    return x
 
 
 def gecmis_kur(veri: dict) -> Gecmis:
