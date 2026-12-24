@@ -10,7 +10,8 @@ from dataclasses import replace
 
 import numpy as np
 
-from hesplan.kaskat import Kaskat, KaskatSonucu, simule_kaskat
+from hesplan.kaskat import Kaskat, KaskatSonucu, yurut
+from hesplan.simulator import paylasimi_duzelt, simule_et
 
 EN_AZ_FIYAT_ORANI = 0.05  # düzeltilmiş fiyat bunun altına inmez; yoksa plan boşa su bırakabilir
 UZUN_DONEM_ADIM = 240
@@ -37,13 +38,16 @@ def planla_degisken(
     )
 
     def gercek(plan: KaskatSonucu) -> KaskatSonucu:
-        return simule_kaskat(
+        # Farklı ünitelerde debi paylaşımı, göl seviyesinin verdiği düşüyle yeniden yapılır
+        return yurut(
             kaskat,
-            [
-                (r.turbin_m3s, r.savak_m3s) + (() if r.unite is None else (r.unite,))
-                for r in plan.santraller
-            ],
+            lambda i, x: paylasimi_duzelt(x, simule_et(x, *plan.santraller[i].plan)).plan,
         )
+
+    def iyi_mi(yeni: KaskatSonucu, eski: KaskatSonucu) -> bool:
+        """Göl seviyesi düşüyü ünitenin sınırı dışına çıkarabilir; sınıra uyan plan önce gelir."""
+        ihlal = [sum(len(r.ihlaller) for r in k.santraller) for k in (yeni, eski)]
+        return (-ihlal[0], yeni.gelir_tl) > (-ihlal[1], eski.gelir_tl)
 
     basla = time.monotonic()
     ilk = en_iyi = son = gercek(planla(sabit))
@@ -69,7 +73,11 @@ def planla_degisken(
             deger = p * np.array(r.guc_mw) * dt * egim / dusu
             su_degeri[i] = np.cumsum(deger[::-1])[::-1] - deger / 2  # TL/hm3
             oranlar[i] = dusu / x.santral.net_dusu_m
-            en_az = x.santral.makine.en_az_debi_orani if x.santral.makine else 0.0
+            m_i = x.santral.makine
+            if m_i and m_i.uniteler:  # güç sınırı ünite paylaşımında uygulanır
+                tavanlar.append((q_maks,) * n)
+                continue
+            en_az = m_i.en_az_debi_orani if m_i else 0.0
             # Anma düşüsünün üstünde jeneratör sınırı suyu kısar
             tavanlar.append(tuple((q_maks * np.clip(1 / oranlar[i], en_az, 1)).tolist()))
         for i, x in enumerate(s):
@@ -89,6 +97,6 @@ def planla_degisken(
             )
         )
         son = gercek(plan)
-        if son.gelir_tl > en_iyi.gelir_tl:
+        if iyi_mi(son, en_iyi):
             en_iyi = son
     return replace(en_iyi, sabit_dusu_plani_tl=ilk.gelir_tl)

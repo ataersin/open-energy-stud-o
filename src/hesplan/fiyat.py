@@ -1177,10 +1177,7 @@ def gerceklesme_orani(g: Gecmis, kaskat: Kaskat, deneme: int = 14) -> dict:
             onceki, gelirler = _kes(g, k), []
             for f in (yontem, benzer_gun):
                 plan = planla_kaskat(bir_gun(f(onceki, 1)[0]))
-                seriler = [
-                    (s.turbin_m3s, s.savak_m3s) + ((s.unite,) if s.unite else ())
-                    for s in plan.santraller
-                ]
+                seriler = [s.plan for s in plan.santraller]
                 gelirler.append(simule_kaskat(gercek, seriler).gelir_tl)
             tahminli += gelirler[0]
             basit += gelirler[1]

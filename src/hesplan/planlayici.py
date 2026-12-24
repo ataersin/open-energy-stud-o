@@ -142,9 +142,7 @@ def planla_ayri_ayri(kaskat: Kaskat) -> KaskatSonucu:
     """Karşılaştırma: her santral, altındakini düşünmeden yalnız kendi gelirini en yüksek yapar."""
 
     def sec(i, senaryo):
-        plan = planla(senaryo)
-        seriler = (plan.turbin_m3s, plan.savak_m3s)
-        return seriler if plan.unite is None else (*seriler, plan.unite)
+        return planla(senaryo).plan
 
     return yurut(kaskat, sec)
 

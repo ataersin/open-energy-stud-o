@@ -10,6 +10,14 @@ from functools import lru_cache
 from hesplan.denetim import SenaryoHatasi, _alanlar, _sayi
 from hesplan.fizik import guc_mw
 from hesplan.su_yolu import kayiplar
+from hesplan.uniteler import (
+    Unite,
+    anma_gucleri,
+    ortalama_verim,
+    paylastir,
+    toplam_debi_m3s,
+    uniteleri_denetle,
+)
 from hesplan.verim import TIPLER, egri_denetle, goreli_verim
 
 
@@ -40,6 +48,9 @@ class Makine:
     su_sicakligi_c: float = 15
     asinma_kaybi_orani: float = 0  # kumun en iyi noktadaki verimden götürdüğü pay
     su_agirligi_orani: float = 1  # suyun gerçek ağırlığının 1000 x 9,81 N/m3 değerine oranı
+    uniteler: tuple[Unite, ...] | None = (
+        None  # farklı üniteler; varsa yukarıdaki ünite alanlarının yerine
+    )
 
     @classmethod
     def sozlukten(cls, veri: dict) -> "Makine":
@@ -47,6 +58,11 @@ class Makine:
         return cls(**veri)
 
     def __post_init__(self):
+        if self.uniteler is not None:
+            object.__setattr__(self, "uniteler", uniteleri_denetle(self.uniteler))
+            object.__setattr__(self, "unite_sayisi", len(self.uniteler))
+            baslayan = sum(u.baslangicta_calisiyor for u in self.uniteler)
+            object.__setattr__(self, "bastaki_unite", baslayan)
         if self.turbin_tipi not in TIPLER:
             raise SenaryoHatasi(
                 f"turbin_tipi şunlardan biri olmalı: {', '.join(TIPLER)}. "
@@ -126,6 +142,12 @@ class Makine:
         return max(1, math.ceil(saat / adim_saat - 1e-9))
 
 
+FARKLI_UNITE_MESAJI = (
+    "Bu hesap henüz yalnız eş ünitelerle çalışıyor. Farklı üniteler Çalıştır, senaryo ve kaskat "
+    "hesabında kullanılabilir"
+)
+
+
 def boru_kaybi_m(
     debi_m3s: float,
     cap_m: float,
@@ -144,6 +166,8 @@ def santral_gucu_mw(santral, debi_m3s: float, unite: int, dusu_m: float | None =
 
     `dusu_m`: göl seviyesinden gelen düşü, boru kaybından önce; yoksa net_dusu_m. Güç, çalışan
     ünitelerin net_dusu_m düşüsünde ve tam debideki gücünü geçmez (jeneratör sınırı)."""
+    if santral.makine and santral.makine.uniteler:
+        raise SenaryoHatasi(FARKLI_UNITE_MESAJI)
     if santral.makine and (unite <= 0 or debi_m3s <= 0):
         return 0.0
     dusu, verim = dusu_ve_verim(santral, debi_m3s, unite, dusu_m)
@@ -163,6 +187,11 @@ def guc_siniri_mw(santral, unite: int = 1) -> float:
 
 @lru_cache(maxsize=64)
 def _anma_gucu(santral) -> float:
+    if santral.makine and santral.makine.uniteler:
+        hepsi = tuple(range(len(santral.makine.uniteler)))
+        debi = [santral.turbin_maks_m3s * k / 50 for k in range(1, 51)]
+        en_cok = max(paylastir(santral, hepsi, debi)[1])
+        return float(max(0.0, en_cok))
     n = santral.makine.unite_sayisi if santral.makine else 1
     q = santral.turbin_maks_m3s
     return max(santral_gucu_mw(santral, q * k / 50, n) for k in range(25, 51))
@@ -170,7 +199,30 @@ def _anma_gucu(santral) -> float:
 
 def kurulu_guc_mw(santral) -> float:
     """Santralin net_dusu_m düşüsünde üretebileceği en büyük güç (MW), iletim kaybından önce."""
-    return _anma_gucu(replace(santral, iletim_kaybi_orani=0.0))
+    m = santral.makine
+    if m and m.uniteler:
+        m = replace(m, uniteler=tuple(replace(u, iletim_kaybi_orani=None) for u in m.uniteler))
+    return _anma_gucu(replace(santral, iletim_kaybi_orani=0.0, makine=m))
+
+
+def etiket_gucu_mw(santral) -> float:
+    """Ünite etiketlerinin toplamı (MW); etiketsiz ünite anma düşüsündeki gücüyle sayılır."""
+    if santral.makine and santral.makine.uniteler:
+        return math.fsum(anma_gucleri(santral))
+    return kurulu_guc_mw(santral)
+
+
+def unite_toplami_denetle(santral) -> None:
+    """Farklı ünitelerde santral debisi ve verimi ünitelerden gelir; ayrı bir değer çelişkidir."""
+    uniteler = santral.makine.uniteler
+    for ad, ad_tr, deger in (
+        ("turbin_maks_m3s", "en çok debilerinin toplamı", toplam_debi_m3s(uniteler)),
+        ("verim", "debiyle ağırlıklı verim ortalaması", ortalama_verim(uniteler)),
+    ):
+        if abs(getattr(santral, ad) - deger) > 1e-6 * deger:
+            raise SenaryoHatasi(
+                f"{ad}, ünitelerin {ad_tr} olmalı: {deger:.10g} (yazılan {getattr(santral, ad):g})"
+            )
 
 
 def net_guc_mw(santral) -> float:

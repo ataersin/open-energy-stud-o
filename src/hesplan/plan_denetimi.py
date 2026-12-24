@@ -21,13 +21,30 @@ SINIRLAR = {
     ),
     "Dönem sonu gölü": (("son hacim eksik",), HACIM_TOLERANSI_HM3 * HM3_M3, "m³", HM3_M3),
     "Türbin debisi": (
-        ("türbin kapasitesi aşıldı", "ünite kapasitesi aşıldı", "ünite en az debinin altında"),
+        (
+            "türbin kapasitesi aşıldı",
+            "ünite kapasitesi aşıldı",
+            "ünite en az debinin altında",
+            "ünite yasak bölgede",
+            "ünite debilerinin toplamı türbin debisini tutmuyor",
+            "çalışamayacak ünite çalışıyor",
+        ),
         DEBI_TOLERANSI_M3S,
         "m³/s",
         1.0,
     ),
     "Savak kapasitesi": (("savak kapasitesi aşıldı",), DEBI_TOLERANSI_M3S, "m³/s", 1.0),
     "Can suyu": (("can suyu eksik",), DEBI_TOLERANSI_M3S, "m³/s", 1.0),
+    "Ünite düşü sınırları": (
+        (
+            "ünite en az düşünün altında",
+            "ünite en çok düşünün üstünde",
+            "düşü performans tablosunun dışında",
+        ),
+        1e-6,
+        "m",
+        1.0,
+    ),
     "Ünite süreleri": (("ünite erken durdu", "ünite erken açıldı"), 0.0, "saat", 1.0),
 }
 
@@ -48,6 +65,10 @@ def denetle(kaskat: Kaskat, plan: KaskatSonucu) -> dict:
     santraller = [s.santral for s in kaskat.santraller]
     for ad, (turler, tolerans, birim, carpan) in SINIRLAR.items():
         if ad == "Ünite süreleri" and all(s.makine is None for s in santraller):
+            continue
+        if ad == "Ünite düşü sınırları" and not any(
+            s.makine and s.makine.uniteler for s in santraller
+        ):
             continue
         madde = _sinir(kaskat, plan, ad, turler, tolerans, birim, carpan)
         yazilmayan = [s.ad for s in kaskat.santraller if s.santral.savak_maks_m3s is None]
@@ -74,7 +95,7 @@ def _sinir(kaskat, plan, ad, turler, tolerans, birim, carpan):
         (i.miktar * carpan, i, s)
         for s, r in zip(kaskat.santraller, plan.santraller, strict=True)
         for i in r.ihlaller
-        if i.tur in turler
+        if i.tur.split(" (")[0] in turler  # farklı ünitelerde sonunda ünitenin kimliği var
     ]
     if not ihlaller:
         return _madde(ad, GECTI, "Bütün adımlarda sınırların içinde", 0.0, tolerans, birim)
