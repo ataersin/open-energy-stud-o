@@ -15,7 +15,7 @@ const girdisi = (s) => s.girdi ?? ustGirdi(u.proje());
 export const sonuclari = (id = u.proje().senaryo) => u.proje().calismalar.filter((c) => c.senaryo === id);
 
 // Varsayılan gösterilen sonuç: güncel olanların sonuncusu, yoksa en son kayıt
-export const gosterilen = (id) => { const l = sonuclari(id); return l.findLast((c) => !u.eskilik(c) && !u.ekonomiEski(c)) ?? l.findLast((c) => !u.eskilik(c)) ?? l.at(-1); };
+export const gosterilen = (id) => { const l = sonuclari(id); return l.findLast((c) => !u.eskilik(c) && !u.planDisiFark(c).length) ?? l.findLast((c) => !u.eskilik(c)) ?? l.at(-1); };
 
 // Üst düzeydeki girdiyi eski senaryoya yazar, yeni senaryonunkini açar
 export function yerDegistir(id) {
@@ -39,7 +39,7 @@ function durumu(s) {
   if (u.ilerleme()?.simdi === s.id) return ["Hesaplanıyor", "mavi", c];
   if (hata) return [`Çözülemedi: ${hata}`, "kotu", c];
   if (!c) return ["Hesaplanmadı", "", c];
-  return u.eskilik(c) ? [`Eski sonuç: ${eskiNedeni(c)}`, "", c] : u.ekonomiEski(c) ? ["Plan güncel, ekonomi girdileri değişti", "", c] : ["Güncel", "iyi", c];
+  return u.eskilik(c) ? [`Eski sonuç: ${eskiNedeni(c)}`, "", c] : u.planDisiFark(c).length ? [`Plan güncel, değişen: ${u.planDisiFark(c).join(", ")}`, "", c] : ["Güncel", "iyi", c];
 }
 
 // ---- Senaryo işlemleri ----
@@ -142,8 +142,10 @@ export function uyarilar(liste) {
   if (farkli((c) => c.sonuc.kunye?.motor ?? null)) l.push("Sonuçlar farklı hesap motoru sürümleriyle bulundu. Karşılaştırmadan önce yeniden çözün.");
   const eski = liste.filter((c) => u.eskilik(c));
   if (eski.length) l.push(`Güncel olmayan sonuç: ${eski.map((c) => `${sonucAdi(c)} (${eskiNedeni(c)})`).join("; ")}.`);
-  const para = liste.filter((c) => c.sonuc.ekonomi && u.ekonomiEski(c));
-  if (para.length) l.push(`Ekonomi girdileri çözümden sonra değişti: ${para.map(sonucAdi).join("; ")}. Tabloda çözüm anındaki değerler var; yenileri için senaryoyu yeniden çözün.`);
+  for (const neyi of ["ekonomi girdileri", "veri kaynağı"]) {
+    const degisen = liste.filter((c) => !u.eskilik(c) && u.planDisiFark(c).includes(neyi));
+    if (degisen.length) l.push(`Çözümden sonra değişti, ${neyi}: ${degisen.map(sonucAdi).join("; ")}. Tabloda çözüm anındaki kayıt var; yenisi için senaryoyu yeniden çözün.`);
+  }
   return l;
 }
 // Satır: [ad, birim, değerler, basamak, fark yazılsın mı]

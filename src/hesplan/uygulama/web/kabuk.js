@@ -87,7 +87,7 @@ function cubukCiz(p) {
   secenekler($("#yol-sec"), Object.entries(YOLLAR).map(([k, y]) => [k, y.ad]), yol());
   secenekler($("#santral-sec"), p.santraller.map((s, i) => [i, `${i + 1}. ${s.ad}`]), u.secili());
   $("#santral-kutu").hidden = p.santraller.length < 2;
-  secenekler($("#senaryo-sec"), p.senaryolar.map((s) => { const c = p.calismalar.findLast((x) => x.senaryo === s.id); return [s.id, s.ad + (c && !u.guncelMi(c) ? " (eski sonuç)" : "")]; }), p.senaryo);
+  secenekler($("#senaryo-sec"), p.senaryolar.map((s) => { const l = p.calismalar.filter((c) => c.senaryo === s.id); return [s.id, s.ad + (l.length && !l.some(u.guncelMi) ? " (eski sonuç)" : "")]; }), p.senaryo);
 }
 
 // ---- Sağ panel ----
@@ -103,10 +103,11 @@ function denetimSekmesi() {
   return [h("div", { class: "ust" }, h("h2", {}, "Model denetimi"), h("span", { class: `rozet ${sinif}`, id: "sonuc-durumu" }, ad)),
     s.ad && not(s.ad),
     s.durum === "hata" && h("p", { class: "bilgi hata" }, s.hata), s.durum === "eski" && bilgi(!s.neden || s.neden === "girdiler değişti" ? "Girdiler bu sonuçtan sonra değişti. Aşağıdaki denetim eski girdiler içindir." : `Bu sonuç güncel değil: ${s.neden}. Yeniden çözün.`),
+    s.durum === "guncel" && s.degisen?.length > 0 && bilgi(`Çözümden sonra değişti: ${s.degisen.join(", ")}. Plan aynı kalır; yeni kayıt için yeniden çözün.`),
     s.durum === "yok" && not("Plan hesaplanınca su dengesi ve sınırlar burada denetlenir."),
     d && h("ul", { class: "denetim" }, d.maddeler.map(satir)), s.veri && !d && bilgi("Bu sonuç eski bir sürümle hesaplandı, denetimi yok. Yeniden çözün."),
     d && not("Bu denetim planın modele uyduğunu gösterir. Modelin gerçek santrale uyduğunu göstermez."),
-    s.veri && kaynakListesi("Kullanılan veri", s.kaynaklar), s.durum !== "guncel" && kaynakListesi("Sonraki hesabın verisi", u.veriKaynaklari())];
+    s.veri && kaynakListesi("Kullanılan veri", s.kaynaklar), (s.durum !== "guncel" || s.degisen?.includes("veri kaynağı")) && kaynakListesi("Sonraki hesabın verisi", u.veriKaynaklari())];
 }
 const kaynakListesi = (baslik, liste) => [h("h2", {}, baslik), h("ul", { class: "veri-kaynagi" }, liste.map(([tur, ad2, metin]) => h("li", {}, h("b", {}, ad2), h("span", { class: `etiket ${tur}` }, { olcum: "Ölçüm", tahmin: "Tahmin", varsayim: "Varsayım", sentetik: "Sentetik", girdi: "Girdi" }[tur]), h("small", {}, metin))))];
 function ozellikSekmesi() {

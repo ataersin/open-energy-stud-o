@@ -176,7 +176,7 @@ function sonucDurumu() {
   if (hesapliyor) return { durum: "suruyor" };
   const hata = cozumHatasi(senaryo.etkin());
   if (hata) return { durum: "hata", hata };
-  return c ? { durum: guncelMi(c) ? "guncel" : "eski", neden: senaryo.eskiNedeni(c), ad, veri: c.sonuc, kaynaklar: c.sonuc.kunye?.kaynaklar ?? [] } : { durum: "yok" };
+  return c ? { durum: guncelMi(c) ? "guncel" : "eski", neden: senaryo.eskiNedeni(c), degisen: planDisiFark(c), ad, veri: c.sonuc, kaynaklar: c.sonuc.kunye?.kaynaklar ?? [] } : { durum: "yok" };
 }
 function veriKaynaklari() {
   if (!SAATLIK.includes(gorunum)) return takvim.veriKaynaklari();
@@ -424,9 +424,12 @@ function calismaEkle(s, model, sonuc) {
   return c;
 }
 const guncelSonuc = (s) => proje.calismalar.findLast((c) => c.senaryo === s.id && guncelMi(c));
-// Ekonomi girdisi planı değiştirmez; yalnız kayıttaki yatırım sonucunu eskitir
-const ekonomiEski = (c) => JSON.stringify(c.sonuc.ekonomi?.girdi ?? null) !== JSON.stringify((senaryo.bul(c.senaryo).girdi ?? proje).ekonomi ?? null);
-const tamGuncel = (s) => proje.calismalar.findLast((c) => c.senaryo === s.id && guncelMi(c) && !ekonomiEski(c));
+// Planı değiştirmeyen ama kayıtta duran girdiler: ekonomi ve serilerin kaynağı. Değişmişse yeni kayıt gerekir.
+function planDisiFark(c) {
+  const p = senaryo.bul(c.senaryo).girdi ?? proje, farkli = (x, y) => JSON.stringify(x ?? null) !== JSON.stringify(y ?? null);
+  return [farkli(c.sonuc.ekonomi?.girdi, p.ekonomi) && "ekonomi girdileri", farkli(c.sonuc.kunye?.kaynaklar, seriKaynaklari(p)) && "veri kaynağı"].filter(Boolean);
+}
+const tamGuncel = (s) => proje.calismalar.findLast((c) => c.senaryo === s.id && guncelMi(c) && !planDisiFark(c).length);
 function hesapBasladi(var_) { hesapliyor = var_; $("#calistir").disabled = var_ || hataliAlanlar.size > 0; $("#durdur").hidden = !var_; }
 async function calistir() {
   if (hesapliyor || hataliAlanlar.size) return;
@@ -692,7 +695,7 @@ const anlamli = (p) => p && (p.calismalar.length > 0 || p.senaryolar.length > 1 
 const santralSec = (i) => { secili = i; ciz(); };
 const calismaSec = (id) => { calisma = id; saat = 0; if (kiyas === id) kiyas = null; git("sonuc")(); };
 const yerNo = () => `${projeNo}/${proje.senaryo}`;  // ekranların sonuçları proje ve senaryoya göre saklanır
-const ortak = { sonuc: sonucDurumu, veriKaynaklari, calisma: seciliCalisma, guncelMi, santralSec, calismaSec, santralEkle, santralSil: dene(santralSil), epiasKarti: () => piyasa.epiasKarti(), sonPlan: () => takvim.sonPlan(), ortakGirdi: () => takvim.ortakGirdi(), simuleEt: (g) => { git("takvim")(); takvim.hesaplat(g); }, fiyatiKullan, modelVerisi: () => Object.fromEntries(MODEL.map((k) => [k, proje[k]])), projeNo: yerNo, senaryoyaGec, eskilik, ekonomiEski, tamGirdi, senaryoMetni, cozumHatasi, topluCoz, ilerleme: () => ilerleme, degisti, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, sonProje: () => devamEdilecek, devam: () => { gorunum = "genel"; ciz(); }, makineKarti, ustSantral, TURBINLER, turbinAdi };
+const ortak = { sonuc: sonucDurumu, veriKaynaklari, calisma: seciliCalisma, guncelMi, santralSec, calismaSec, santralEkle, santralSil: dene(santralSil), epiasKarti: () => piyasa.epiasKarti(), sonPlan: () => takvim.sonPlan(), ortakGirdi: () => takvim.ortakGirdi(), simuleEt: (g) => { git("takvim")(); takvim.hesaplat(g); }, fiyatiKullan, modelVerisi: () => Object.fromEntries(MODEL.map((k) => [k, proje[k]])), projeNo: yerNo, senaryoyaGec, eskilik, planDisiFark, tamGirdi, senaryoMetni, cozumHatasi, topluCoz, ilerleme: () => ilerleme, degisti, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, sonProje: () => devamEdilecek, devam: () => { gorunum = "genel"; ciz(); }, makineKarti, ustSantral, TURBINLER, turbinAdi };
 ekranlar.bagla(ortak); kabuk.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(ortak); finans.bagla(ortak); suozellik.bagla(ortak); gunici.bagla(ortak); dinamik.bagla(ortak); masa.bagla(ortak); gip.bagla(ortak); kotlar.bagla(ortak); karne.bagla(ortak); scada.bagla(ortak); govde.bagla(ortak); denge.bagla(ortak); sudegeri.bagla(ortak); piyasa.bagla(ortak); ayarlar.bagla(ortak); ptf.bagla(ortak); senaryo.bagla(ortak); baslangic.bagla(ortak);
 
 export const CIZIMLER = { baslangic: baslangic.baslangicEkrani, genel: ekranlar.genelEkrani, sihirbaz: ekranlar.sihirbazEkrani, hidroloji: ekranlar.hidrolojiEkrani, baraj: ekranlar.barajEkrani, suyolu: suyolu.suyoluEkrani, finans: finans.finansEkrani, suozellik: suozellik.suOzellikEkrani, gunici: gunici.gunIciEkrani, dinamik: dinamik.dinamikEkrani, teklif: masa.teklifEkrani, gip: gip.gipEkrani, kotlar: kotlar.kotlarEkrani, karne: karne.karneEkrani, scada: scada.scadaEkrani, govde: govde.govdeEkrani, denge: denge.dengeEkrani, sudegeri: sudegeri.suDegeriEkrani, takip: masa.takipEkrani, bakim: masa.bakimEkrani, turbinici: dinamik.turbinIciEkrani, ayarlar: ayarlar.ayarlarEkrani, turbin: ekranlar.turbinEkrani, sebeke: ekranlar.sebekeEkrani, izin: ekranlar.izinEkrani, fizibilite: ekranlar.fizibiliteEkrani, tasarim: ekranlar.tasarimEkrani, takvim: takvim.takvimEkrani, piyasa: piyasa.piyasaEkrani, taskin: taskin.taskinEkrani, veri: veriEkrani, ptf: ptf.ptfEkrani, harita: haritaCiz, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, senaryolar: senaryo.senaryolarEkrani, kiyas: senaryo.kiyasEkrani };

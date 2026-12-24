@@ -41,7 +41,7 @@ Künyede hesap motorunun sürümü, hesap kodunun parmak izi, çözücü sürüm
 - Suyun ortalama geliri = gelir / türbinden geçen su. Suyun marjinal değeri değildir; o, "Bugün mü, sonra mı?" ekranındadır.
 - "İstenen can suyu" bırakılması istenen miktardır. Eksik varsa "Sınır ihlali" satırında görünür.
 - NPV, IRR, LCOE ve geri ödeme senaryonun çözüldüğü andaki ekonomi girdileriyle hesaplanıp kaydedilir. Girdi sonra değişirse
-  kayıt değişmez, uyarı yazılır; yeniden çözünce yeni kayıt olur. Santral büyütülünce yatırım tutarı
+  kayıt değişmez, uyarı yazılır; yeniden çözünce yeni kayıt olur. Aynı sayılar başka kaynaktan yüklenince de böyledir. Santral büyütülünce yatırım tutarı
   kendiliğinden artmaz.
 
 ## Dosya sürümü

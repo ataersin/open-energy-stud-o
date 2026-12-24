@@ -61,6 +61,8 @@ def proje():
 def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
     monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path / "p"))
     monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: proje())
+    # Kapanış süren hesapları bekler; çözücü çalışırken Python kapanırsa süreç çöker
+    monkeypatch.setattr(Sunucu, "daemon_threads", False)
     s = Sunucu()
     s.baslat()
     # Bilgisayarın saat dilimi sonucu değiştirmemeli: plan Türkiye saatiyledir
@@ -641,6 +643,7 @@ def test_eski_girdiye_donunce_guncel_sonuc_gosterilir(sayfa):
     ekrana_git(sayfa, "senaryo", "senaryolar")
     satir = senaryo_satiri(sayfa, "Baz senaryo")
     expect(satir).to_contain_text("Güncel")
+    expect(sayfa.locator("#senaryo-sec option:checked")).to_have_text("Baz senaryo")
     gelir = satir.locator("td").nth(3).inner_text()
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
     expect(sayfa.locator("footer")).to_contain_text("sonuçları güncel")
@@ -674,7 +677,50 @@ def test_kayitli_yatirim_sonucu_sonradan_degismez(sayfa):
     yatirim_yaz("20")
     ekrana_git(sayfa, "senaryo", "kiyas")
     expect(npv).to_have_text(ilk)
-    expect(sayfa.locator("main .bilgi")).to_contain_text(["Ekonomi girdileri çözümden sonra"])
+    expect(sayfa.locator("main .bilgi")).to_contain_text(["Çözümden sonra değişti, ekonomi"])
     saatlik_coz(sayfa)
     ekrana_git(sayfa, "senaryo", "kiyas")
     assert npv.all_inner_texts()[1:3] == ilk[1:] and npv.count() == 4
+
+
+def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
+    cevaplar = []
+    sayfa.on(
+        "response",
+        lambda c: (
+            cevaplar.append((c.request.post_data_json["proje"], c.json()))
+            if c.url.endswith("/api/calistir")
+            else None
+        ),
+    )
+    saatlik_coz(sayfa)
+    model, ilk = cevaplar[0]
+    s = model["santraller"][0]
+    baslangic = datetime.fromisoformat(model["baslangic"])
+    satirlar = ["zaman;giris_m3s;can_suyu_m3s;fiyat_tl_mwh"]
+    for i, d in enumerate(
+        zip(s["giris_m3s"], s["can_suyu_m3s"], model["fiyat_tl_mwh"], strict=True)
+    ):
+        zaman = baslangic + timedelta(hours=i * model["adim_saat"])
+        satirlar.append(";".join([zaman.isoformat(timespec="minutes"), *map(repr, d)]))
+    ekrana_git(sayfa, "plan", "veri")
+    dosya = {"name": "seri.csv", "mimeType": "text/csv", "buffer": "\n".join(satirlar).encode()}
+    sayfa.locator("input[type=file][accept*=csv]").set_input_files(dosya)
+    sayfa.locator("dialog").get_by_role("button", name="Birinci").click()
+    expect(sayfa.locator("footer")).to_contain_text("adım okundu")
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    expect(senaryo_satiri(sayfa, "Baz senaryo")).to_contain_text("değişen: veri kaynağı")
+    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    expect(senaryo_satiri(sayfa, "Baz senaryo")).to_contain_text("Güncel", timeout=30_000)
+    ekrana_git(sayfa, "senaryo", "kiyas")
+    expect(sayfa.locator("#kiyas-tablosu")).to_contain_text("Simülasyon 2")
+    ikinci = cevaplar[1][1]
+    assert "CSV dosyası" not in str(ilk["kunye"]["kaynaklar"])
+    assert "CSV dosyası" in str(ikinci["kunye"]["kaynaklar"])
+    assert ilk["kunye"]["ozet"] != ikinci["kunye"]["ozet"] and ilk["ozet"] == ikinci["ozet"]
+    # Kaynak da aynıysa yeniden çözülmez
+    saatlik_coz(sayfa)
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    expect(sayfa.locator("footer")).to_contain_text("sonuçları güncel")
+    assert len(cevaplar) == 2
