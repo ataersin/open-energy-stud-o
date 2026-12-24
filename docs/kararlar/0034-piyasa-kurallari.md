@@ -14,7 +14,7 @@ Tarih: 2026-12-24. Kod: `src/hesplan/uzlastirma.py`; ekran: Piyasa, Plan ve ger�
 | --- | --- | --- | --- |
 | k ve l | 1.1.2026 | açıkta k 0,06, l 0,03; fazlada k 0,03, l 0,06; dengede 0,03 | EPDK 14030 |
 | V | 31.10.2026'ya kadar | 150 TL/MWh, başlangıç günü bilinmiyor | [sözlük](https://frekansenerji.com/sozluk/), ikincil |
-| V | 1.11.2026 | 100 TL/MWh | [EPDK 14911](https://www.enerjigunlugu.net/epdkdan-dengesizlik-hesabina-100-tlmwh-duzenlemesi-70251h.htm) |
+| V | 1.11.2026 | 100 TL/MWh | [EPDK 14911](https://www.resmigazete.gov.tr/eskiler/2026/10/20261019-9.pdf#page=8) |
 | B | 1.1.2026 | 100 TL/MWh, başlangıç günü bilinmiyor | DUY madde 110 |
 | Azami fiyat | 4.4.2026 (önce 3.400) | 4.500 TL/MWh; fiyat sınırdayken eksik üretime %5 ek | [EPDK 14459](https://www.resmigazete.gov.tr/eskiler/2026/04/20260403.pdf#page=110), DUY madde 110 |
 | KÜPST | 1.1.2026 | tolerans %5; katsayı 0,05, ayda 30 veya daha çok arızada 0,08; taban 750 TL/MWh | EPDK 14029, 1.11.2026'dan beri [14907](https://www.resmigazete.gov.tr/eskiler/2026/10/20261019-9.pdf) |
