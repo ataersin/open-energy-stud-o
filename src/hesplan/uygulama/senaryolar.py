@@ -84,6 +84,18 @@ def ozet(kayit: dict) -> str:
     return hashlib.sha256(metin.encode()).hexdigest()[:16]
 
 
+def deneme_kunyesi(model: dict) -> dict:
+    """Taramanın yeniden üretilebilmesi için: temel modelin parmak izi, ayarlar ve sayı üreteci."""
+    metin = json.dumps(
+        _duz({k: model.get(k) for k in MODEL_ALANLARI}), sort_keys=True, ensure_ascii=False
+    )
+    return {
+        "model": hashlib.sha256(metin.encode()).hexdigest()[:16],
+        "ayarlar": AYARLAR,
+        "uretec": f"NumPy {version('numpy')}, PCG64",
+    }
+
+
 def _duz(x):
     if isinstance(x, dict):
         return {k: _duz(v) for k, v in x.items()}

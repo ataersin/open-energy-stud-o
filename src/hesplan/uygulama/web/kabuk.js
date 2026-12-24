@@ -17,7 +17,7 @@ export const AGAC = [
   { id: "plan", ad: "Üretim planı", simge: "takvim", ozet: "plan", ekranlar: ["takvim", "gunici", "veri", "sonuc"] },
   { id: "piyasa", ad: "Piyasa", simge: "piyasa", ozet: "fiyat", ekranlar: ["piyasa", "ptf", "karne", "teklif", "gip", "takip"] },
   { id: "ekonomi", ad: "Ekonomi", simge: "finans", ozet: "karar", ekranlar: ["fizibilite", "tasarim", "finans", "ekonomi"] },
-  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas"] },
+  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama"] },
   { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bakim", "scada"] },
 ];
 const grupBul = (ekran) => AGAC.find((g) => g.ekranlar.includes(ekran === "sihirbaz" ? "genel" : ekran));

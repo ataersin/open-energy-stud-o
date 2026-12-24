@@ -28,6 +28,7 @@ from hesplan import (
     risk,
     su_degeri,
     su_ozellikleri,
+    tarama,
     taskin,
 )
 from hesplan.iptal import Iptal, izle
@@ -43,6 +44,7 @@ DOSYALAR = {
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
     "/senaryo.js": "text/javascript",
+    "/tarama.js": "text/javascript",
     "/olcumkural.js": "text/javascript",
     "/grafik.js": "text/javascript",
     "/uygulama.css": "text/css",
@@ -148,13 +150,20 @@ def _isaret(kimlik: str) -> threading.Event:
     return _isler.setdefault(kimlik, threading.Event())
 
 
-def _calistir(istek):
-    kimlik = istek.get("is", "")
-    try:
-        with izle(_isaret(kimlik)):
-            return model.simulasyon(istek["proje"], istek.get("kaynaklar", []))
-    finally:
-        _isler.pop(kimlik, None)
+def _durdurulabilir(islem):
+    """İstekteki `is` kimliğiyle sonradan durdurulabilen hesap."""
+
+    def calis(istek):
+        kimlik = istek.get("is")
+        if kimlik is None:
+            return islem(istek)
+        try:
+            with izle(_isaret(kimlik)):
+                return islem(istek)
+        finally:
+            _isler.pop(kimlik, None)
+
+    return calis
 
 
 def _belge_yaz(istek):
@@ -190,6 +199,7 @@ ISLEMLER = {
         "bugun": isletme.bugun(),
         "motor": senaryolar.MOTOR,
         "ozet_surumu": senaryolar.OZET_SURUMU,
+        "tarama": tarama.PARAMETRELER,
         "yerel_kayip": YEREL,
         "ptf_tavan": fiyat.AZAMI_FIYAT_TL_MWH,
         "boru_malzemeleri": list(MALZEMELER.values()),
@@ -204,7 +214,11 @@ ISLEMLER = {
     "denetle": lambda i: depo.denetle(i["proje"]),
     "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True),
     "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
-    "calistir": _calistir,
+    "calistir": _durdurulabilir(lambda i: model.simulasyon(i["proje"], i.get("kaynaklar", []))),
+    "deneme": _durdurulabilir(lambda i: model.deneme(i["model"], i["katlar"], i["santral"])),
+    "tarama_ornekle": lambda i: tarama.ornekle(i["adet"], i["tohum"], i["sapma"], i["korelasyon"]),
+    "tarama_kunyesi": lambda i: senaryolar.deneme_kunyesi(i["model"]),
+    "tarama_dagilim": lambda i: tarama.dagilim(i["degerler"]),
     "iptal": lambda i: _isaret(i["is"]).set(),
     "senaryo_farki": lambda i: senaryolar.farklar(i["once"], i["sonra"]),
     "ekonomi": lambda i: model.ekonomi_hesapla(i["proje"]),
@@ -366,7 +380,8 @@ class _Istek(BaseHTTPRequestHandler):
         try:
             self._json(200, islem(json.loads(self.rfile.read(uzunluk) or b"{}")))
         except (SenaryoHatasi, CozumYok, Iptal) as hata:
-            self._json(400, {"hata": ekran_dili(str(hata))})
+            tur = {SenaryoHatasi: "girdi", CozumYok: "cozumsuz"}.get(type(hata), "durduruldu")
+            self._json(400, {"hata": ekran_dili(str(hata)), "tur": tur})
         except OSError as hata:
             self._json(400, {"hata": f"Dosya yazılamadı veya okunamadı: {hata}"})
         except Exception:  # noqa: BLE001 - hata ekranda ve günlükte görünsün

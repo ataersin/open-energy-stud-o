@@ -2,6 +2,7 @@
 
 import copy
 import functools
+import json
 import os
 import threading
 import time
@@ -722,3 +723,148 @@ def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
     expect(sayfa.locator("footer")).to_contain_text("sonuçları güncel")
     assert len(giden) == 2
+
+
+def test_tarama_ve_belirsizlik(sayfa):
+    ekrana_git(sayfa, "proje", "ayarlar")  # sabit düşüde her deneme bir kez çözülür
+    sayfa.get_by_label("Düşü göl seviyesine göre değişsin").uncheck()
+    ekrana_git(sayfa, "senaryo", "tarama")
+    coz = sayfa.get_by_role("button", name="Denemeleri çöz")
+    satir = sayfa.locator("#tr-tablo tbody tr")
+
+    def yaz(ad, deger):
+        kutu = sayfa.get_by_label(ad)
+        kutu.fill(deger)
+        kutu.press("Tab")
+        expect(sayfa.get_by_label(ad)).to_have_value(deger)
+
+    yaz("Nokta sayısı", "3")
+    coz.click()
+    expect(satir).to_have_count(3, timeout=60_000)
+    expect(satir.nth(1)).to_contain_text("%100")
+    sayfa.get_by_role("button", name="Hassasiyet").click()
+    coz.click()
+    expect(satir.first).to_contain_text("Bugünkü değerler", timeout=60_000)
+    sayfa.get_by_role("button", name="Belirsizlik", exact=True).click()
+    yaz("Deneme sayısı", "10")
+    with sayfa.expect_response("**/api/tarama_dagilim", timeout=60_000):
+        coz.click()
+    expect(satir).to_have_count(2)
+    # Dağılımın ekseni bin TL: uçlardaki kutuların ortası P90 ile P10'u içine alır
+    p90, p10 = (
+        float(satir.first.locator("td").nth(i).inner_text().replace(".", "")) for i in (3, 5)
+    )
+    eksen = [
+        float(x.replace(".", "").replace(",", "."))
+        for x in sayfa.get_by_role("img", name="Gelirin dağılımı")
+        .locator("text")
+        .evaluate_all("l => l.filter((e) => +e.getAttribute('y') > 195).map((e) => e.textContent)")
+    ]
+    assert eksen == sorted(eksen) and eksen[0] < p90 / 1000 < p10 / 1000 < 1.2 * eksen[-1]
+    ilk = satir.first.inner_text()
+    yaz("Tohum", "2")
+    expect(satir).to_have_count(0)  # başka tohumun sonucu gösterilmez
+    yaz("Tohum", "1")
+    expect(satir.first).to_have_text(ilk, use_inner_text=True)
+    sayfa.get_by_role("button", name="Excel dosyası (CSV)").click()
+    expect(sayfa.locator("footer")).to_contain_text("belirsizlik-1-")
+    metin = Path(sayfa.locator("#durum").inner_text().split(": ", 1)[1]).read_text("utf-8-sig")
+    assert '"Tohum";1' in metin and metin.count('"çözüldü"') == 10
+    # Tarama ayarları projeyi değiştirmez
+    sayfa.get_by_role("button", name="Geri al").click()
+    ekrana_git(sayfa, "proje", "ayarlar")
+    expect(sayfa.get_by_label("Düşü göl seviyesine göre değişsin")).to_be_checked()
+
+
+def test_taramanin_sonucsuz_denemeleri_ve_kunyesi(sayfa):
+    """Hiç çözüm yokken de CSV yazılır; hata türleri ayrıdır; ad ve model hesabın başındakilerdir."""
+    ekrana_git(sayfa, "proje", "ayarlar")
+    sayfa.get_by_label("Düşü göl seviyesine göre değişsin").uncheck()
+    ekrana_git(sayfa, "senaryo", "tarama")
+
+    def yaz(ad, deger):
+        kutu = sayfa.get_by_label(ad)
+        kutu.fill(deger)
+        kutu.press("Tab")
+        expect(sayfa.get_by_label(ad)).to_have_value(deger)
+
+    def csv():
+        sayfa.locator("#durum").evaluate("e => { e.textContent = ''; }")
+        sayfa.get_by_role("button", name="Excel dosyası (CSV)").click()
+        expect(sayfa.locator("footer")).to_contain_text(".csv")
+        yol = Path(sayfa.locator("#durum").inner_text().split(": ", 1)[1])
+        return yol, yol.read_text("utf-8-sig").splitlines()
+
+    coz = sayfa.get_by_role("button", name="Denemeleri çöz")
+    sayfa.get_by_label("Değişen girdi").select_option("verim")  # %90 verimin %120-130'u 1'i aşar
+    yaz("Taramanın başı", "120")
+    yaz("Taramanın sonu", "130")
+    yaz("Nokta sayısı", "3")
+    coz.click()
+    expect(sayfa.locator("main")).to_contain_text("3 geçersiz girdi", timeout=60_000)
+    yol, satirlar = csv()
+    assert sum('"geçersiz girdi"' in x for x in satirlar) == 3
+    assert not any('"çözüldü"' in x or "plan yok" in x for x in satirlar)
+    temel = json.loads(yol.with_name(f"{yol.stem}-model.json").read_text("utf-8"))
+    assert temel["santraller"][0]["santral"]["verim"] == 0.9
+
+    # Sunucu hatası çözümsüzlük sayılmaz
+    sayfa.route("**/api/deneme", lambda r: r.fulfill(status=500, json={"hata": "deneme hatası"}))
+    sayfa.get_by_label("Değişen girdi").select_option("akis")
+    coz.click()
+    expect(sayfa.locator("main")).to_contain_text("3 teknik hata", timeout=60_000)
+    sayfa.unroute("**/api/deneme")
+
+    # Hesap sürerken başka senaryoya geçilir; kısmi sonuç başladığı santralin adını taşır
+    ad = sayfa.locator("#santral-sec option:checked").inner_text().split(". ", 1)[1]
+    birak = threading.Event()
+    yaz("Taramanın başı", "90")
+    senaryo_kopyala(sayfa, "Öbür")
+    ekrana_git(sayfa, "proje", "genel")
+    kutu = sayfa.locator("#g-ad")
+    kutu.fill("B HES")
+    kutu.press("Tab")
+    sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
+    ekrana_git(sayfa, "senaryo", "tarama")
+    asil = sunucu_modulu.ISLEMLER["deneme"]
+
+    def bekle(istek):
+        birak.wait(20)
+        return asil(istek)
+
+    sunucu_modulu.ISLEMLER["deneme"] = bekle
+    try:
+        with sayfa.expect_request("**/api/deneme"):
+            coz.click()
+        sayfa.locator("#senaryo-sec").select_option(label="Öbür")
+        birak.set()
+        ekrana_git(sayfa, "senaryo", "tarama")
+        expect(coz).to_be_enabled(timeout=60_000)
+    finally:
+        sunucu_modulu.ISLEMLER["deneme"] = asil
+    sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
+    ekrana_git(sayfa, "senaryo", "tarama")
+    expect(sayfa.locator("main")).to_contain_text("3 denemeden 1 tanesi bitti")
+    _, satirlar = csv()
+    assert f'"Santral";"{ad}"' in satirlar
+    assert '"Senaryo";"Baz senaryo"' in satirlar
+
+    # Aynı adlı iki santral dosyada sırasıyla ayrılır
+    ekrana_git(sayfa, "proje", "genel")
+    sayfa.locator("#santral-sec").select_option("1")
+    kutu = sayfa.locator("#g-ad")
+    kutu.fill(ad)
+    kutu.press("Tab")
+    ekrana_git(sayfa, "senaryo", "tarama")
+    sayfa.get_by_label("Değişen girdi").select_option("verim")
+    yaz("Taramanın başı", "120")
+    dosyalar = []
+    for sira in ("0", "1"):
+        sayfa.locator("#santral-sec").select_option(sira)
+        coz.click()
+        expect(sayfa.locator("main")).to_contain_text("3 geçersiz girdi", timeout=60_000)
+        yol, satirlar = csv()
+        assert f'"Santral";"{ad}"' in satirlar
+        assert f'"Santralin temel modeldeki sırası";{int(sira) + 1}' in satirlar
+        dosyalar.append(yol)
+    assert dosyalar[0] != dosyalar[1] and all(x.exists() for x in dosyalar)

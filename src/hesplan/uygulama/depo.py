@@ -177,8 +177,8 @@ def disa_aktar(proje: dict) -> Path:
 
 
 def belge_yaz(proje_adi: str, ad: str, metin: str) -> Path:
-    """Tek dosyayı rapor klasörüne yazar. Uzantı yalnız html veya csv olabilir."""
-    if Path(ad).name != ad or Path(ad).suffix not in (".html", ".csv") or "\\" in ad:
+    """Tek dosyayı rapor klasörüne yazar. Uzantı yalnız html, csv veya json olabilir."""
+    if Path(ad).name != ad or Path(ad).suffix not in (".html", ".csv", ".json") or "\\" in ad:
         raise SenaryoHatasi("Dosya adı geçersiz")
     klasor = ana_klasor() / (_dosya(proje_adi).name.removesuffix(UZANTI) + " - rapor")
     klasor.mkdir(parents=True, exist_ok=True)
