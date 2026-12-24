@@ -5,6 +5,7 @@ import { haritaEkrani } from "./harita.js";
 import { ikon } from "./ikon.js";
 import { kesit } from "./kesit.js";
 import { neden } from "./neden.js";
+import { sayiOku, sayiUyarisi } from "./sayioku.js";
 import * as ayarlar from "./ayarlar.js";
 import * as ptf from "./ptf.js";
 import * as takvim from "./takvim.js";
@@ -56,13 +57,6 @@ function hesapModeli() {
 }
 const guncelMi = (c) => c && modelMetni(c.model) === modelMetni(hesapModeli());
 
-// "1.234,5" ve "1234.5" okunur. Tek noktadan sonra tam üç basamak varsa nokta binlik ayırıcıdır.
-export function sayiOku(metin) {
-  let m = String(metin).trim().replace(/\s/g, "").replace("−", "-");
-  if (m.includes(",")) m = m.replace(/\./g, "").replace(",", ".");
-  else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(m)) m = m.replace(/\./g, "");
-  return /^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(m) ? Number(m) : NaN;
-}
 const sayiYaz = (x) => x == null ? "" : String(+x.toPrecision(12)).replace(".", ",");
 
 // ---- Değişiklik, geri alma, otomatik kayıt ----
@@ -104,7 +98,7 @@ function sayiAlani({ ad, birim = "", deger, yaz, carpan = 1, bos = false, alt = 
     const metin = kutu.value.trim(), x = metin === "" && bos ? null : sayiOku(metin);
     let sorun = "";
     if (x !== null) {
-      if (Number.isNaN(x)) sorun = "Sayı yazın, örneğin 12,5";
+      if (Number.isNaN(x)) sorun = sayiUyarisi(metin, "Sayı yazın, örneğin 12,5");
       else if (x < alt || x > ust) sorun = ust === Infinity ? `En az ${sayiYaz(alt)} olmalı` : `${sayiYaz(alt)} ile ${sayiYaz(ust)} arasında olmalı`;
       else if (tam && !Number.isInteger(x)) sorun = "Tam sayı yazın";
     }
@@ -188,10 +182,10 @@ function makineKarti(t, bildirGuc) {
     try {
       const b = await istek("makine", { santral: t });
       if (no !== sira) return;
-      bildirGuc(b.guc_mw);
+      bildirGuc(b.kurulu_guc_mw);
       const [a, u] = b.dusu_araligi_m ?? [0, Infinity], uygun = t.net_dusu_m >= a && t.net_dusu_m <= u;
       sonuc.replaceChildren(h("p", { class: "not", style: "margin-top:10px" }, `Ünite yüküne göre toplam verim (%). Bir ünite %${sayi(100 * b.en_az_debi_orani)} yükün altında çalışmaz.`), verimCizimi(b),
-        h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, güç ${sayi(b.guc_mw, 1)} MW.`),
+        h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, şebekeye verilen güç ${sayi(b.guc_mw, 1)} MW.`),
         ...(uygun ? [] : [h("p", { class: "bilgi" }, `Bu türbin tipi genellikle ${sayi(a)}-${sayi(u)} m düşüde kullanılır. Modeldeki düşü ${sayi(t.net_dusu_m, 1)} m.`)]));
     } catch (e) { if (no === sira) sonuc.replaceChildren(h("p", { class: "bilgi hata" }, e.message)); }
   };
@@ -263,6 +257,7 @@ async function veriEkrani() {
   govde.addEventListener("change", (o) => {
     const { i, j } = o.target.dataset, x = sayiOku(o.target.value), kotu = Number.isNaN(x) || (x < 0 && !k[j].eksi);
     o.target.classList.toggle("hatali", kotu);
+    o.target.title = kotu ? sayiUyarisi(o.target.value, "Geçerli bir sayı yazın.") : "";
     if (kotu) { hataliAlanlar.set(`${i}-${j}`, `${k[j].ad} (${zamanlar[i]})`); return durumYaz(); }
     hataliAlanlar.delete(`${i}-${j}`);
     degistir(() => { k[j].dizi()[i] = x; }); grafikler();
@@ -303,7 +298,7 @@ async function yapistir(olay, k) {
   const degerler = satirlar.map((s, a) => s.map((m, b) => {
     const x = sayiOku(m), sutun = k[j0 + b];
     if (!sutun) throw new Error("Yapıştırılan veri tablodan geniş. Zaman sütununu kopyalamadığınızdan emin olun.");
-    if (Number.isNaN(x) || (x < 0 && !sutun.eksi)) throw new Error(`Yapıştırılmadı: ${a + 1}. satırdaki "${m}" ${sutun.ad} için uygun bir sayı değil.`);
+    if (Number.isNaN(x) || (x < 0 && !sutun.eksi)) throw new Error(`Yapıştırılmadı: ${a + 1}. satır, ${sutun.ad}. ${sayiUyarisi(m, `"${m}" uygun bir sayı değil.`)}`);
     return x;
   }));
   const gereken = i0 + degerler.length, n = proje.fiyat_tl_mwh.length;
@@ -339,7 +334,7 @@ async function donemSor() {
   const adet = h("input", { id: "d-adet", inputmode: "numeric", value: proje.fiyat_tl_mwh.length });
   const satir = (ad, el) => h("div", { class: "alan genis" }, h("label", { for: el.id }, ad), el);
   const c = await soru("Dönemi değiştir", [satir("Başlangıç", tarih), satir("Adım süresi", adim), satir("Adım sayısı", adet), h("p", { class: "not" }, "Dönem uzarsa her sütun son değeriyle devam eder, kısalırsa sondan kesilir. Adım süresi değişince sayılar aynı kalır, yalnız zamanları değişir.")],
-    [["Vazgeç", null], ["Uygula", () => ({ b: tarih.value, a: Number(adim.value), n: sayiOku(adet.value) }), true]]);
+    [["Vazgeç", null], ["Uygula", () => ({ b: tarih.value, a: Number(adim.value), n: Number(adet.value.replace(/[.\s]/g, "")) }), true]]);
   if (!c) return;
   if (!c.b || !Number.isInteger(c.n) || c.n < 1 || c.n > 40000) throw new Error("Dönem değişmedi: başlangıç tarihi ve 1 ile 40.000 arasında bir adım sayısı yazın.");
   degistir(() => { proje.baslangic = c.b.slice(0, 16) + "+03:00"; proje.adim_saat = c.a; uzunlukVer(c.n); });
@@ -348,9 +343,9 @@ async function donemSor() {
 async function doldur(k) {
   const sutun = h("select", { id: "s-sutun" }, k.map((s, j) => h("option", { value: j }, s.ad))), deger = h("input", { id: "s-deger", inputmode: "decimal" });
   const c = await soru("Sütunu tek değerle doldur", [h("div", { class: "alan genis" }, h("label", { for: "s-sutun" }, "Sütun"), sutun), h("div", { class: "alan genis" }, h("label", { for: "s-deger" }, "Değer"), deger)],
-    [["Vazgeç", null], ["Doldur", () => ({ j: +sutun.value, x: sayiOku(deger.value) }), true]]);
+    [["Vazgeç", null], ["Doldur", () => ({ j: +sutun.value, x: sayiOku(deger.value), metin: deger.value }), true]]);
   if (!c) return;
-  if (Number.isNaN(c.x) || (c.x < 0 && !k[c.j].eksi)) throw new Error("Sütun değişmedi: geçerli bir sayı yazın.");
+  if (Number.isNaN(c.x) || (c.x < 0 && !k[c.j].eksi)) throw new Error("Sütun değişmedi. " + sayiUyarisi(c.metin, "Geçerli bir sayı yazın."));
   degistir(() => k[c.j].dizi().fill(c.x)); await ciz();
 }
 
@@ -611,7 +606,7 @@ async function raporCikar() {
   bildir(`Rapor ve Excel dosyaları yazıldı: ${r.klasor}`);
 }
 
-const haritaCiz = () => haritaEkrani({ anahtar: ANAHTAR, projeNo, proje: () => proje, istek, degistir: (is) => { degistir(is); agac(); }, bildir, dene, sayiAlani, sayiOku, soru, isletmeyeAl: dene(baslangic.isletmeyeAl), git: (g) => { secili = 0; git(g)(); } });
+const haritaCiz = () => haritaEkrani({ anahtar: ANAHTAR, projeNo, proje: () => proje, istek, degistir: (is) => { degistir(is); ekranlar.gucleriAl().then(agac); }, bildir, dene, sayiAlani, sayiOku, soru, isletmeyeAl: dene(baslangic.isletmeyeAl), git: (g) => { secili = 0; git(g)(); } });
 const sifirla = () => { secili = 0; $("#proje-adi").value = proje.ad; };
 let devamEdilecek = null;
 async function yeniYol(yol, ekran) {
@@ -628,6 +623,8 @@ ekranlar.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(or
 let cizSirasi = 0;
 async function ciz() {
   const no = ++cizSirasi;
+  await ekranlar.gucleriAl();
+  if (no !== cizSirasi) return;
   hataliAlanlar.clear();  // ekran geçerli değerlerle yeniden çizilir
   agac();
   document.body.classList.toggle("acilis", gorunum === "baslangic");

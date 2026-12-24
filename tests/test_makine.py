@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from hesplan.kaskat import Baglanti, Kaskat
-from hesplan.makine import Makine, boru_kaybi_m, santral_gucu_mw
+from hesplan.makine import Makine, boru_kaybi_m, kurulu_guc_mw, santral_gucu_mw
 from hesplan.planlayici import CozumYok, planla, planla_kaskat
 from hesplan.senaryo import Rezervuar, Santral, SenaryoHatasi
 from hesplan.simulator import duz_isletme, simule_et
@@ -170,3 +170,13 @@ def test_hatali_makine(alanlar, mesaj):
 def test_boru_kaybi_dusunun_ucte_birini_gecemez():
     with pytest.raises(SenaryoHatasi, match="üçte bir"):
         Santral(30, 0.9, 20, makine={"boru_kaybi_m": 10})
+
+
+def test_kurulu_guc_elle():
+    # Sabit verim: 9,81 x 20 x 50 x 0,9 / 1000 = 8,829 MW; iletim kaybı kurulu gücü değiştirmez
+    s = Santral(net_dusu_m=50, verim=0.9, turbin_maks_m3s=20, iletim_kaybi_orani=0.1)
+    assert kurulu_guc_mw(s) == pytest.approx(8.829)
+    # Kendi eğrisi tam yükte 1 olan makine, tam debide 5 m boru kaybı: 9,81 x 20 x 45 x 0,9 / 1000
+    m = {"turbin_tipi": "ozel", "verim_egrisi": [[0.4, 0.8], [1, 1]], "boru_kaybi_m": 5}
+    s = Santral(net_dusu_m=50, verim=0.9, turbin_maks_m3s=20, makine=m, iletim_kaybi_orani=0.1)
+    assert kurulu_guc_mw(s) == pytest.approx(7.9461)

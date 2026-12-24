@@ -1,6 +1,7 @@
 // Gün içi plan: şimdiki durumdan saatlik ünite ve yük kararı, yenilenen planın denemesi. Kurallar: docs/kararlar/0016-gun-ici-plan.md
 import { cubuk, egri, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, debiYaz, dusuEgrisi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
+import { sayiUyarisi } from "./sayioku.js";
 
 const planlar = new Map(), denemeler = new Map();
 let u, calisan = null, tohum = 1;
@@ -25,7 +26,7 @@ const anahtar = (haric, ek = "") => u.projeNo() + JSON.stringify(Object.fromEntr
 export { ayar as durumAyari, girdi as durumGirdisi };
 export function seriKutusu(k, ad, ipucu) {
   const a = ayar();
-  const e = h("textarea", { id: "gi-" + k, rows: 3, class: "genis-metin", placeholder: "2100 2050 1980 …", onchange: () => { const x = e.value.trim() ? e.value.trim().split(/[\s;]+/).map(u.sayiOku) : []; if (x.some(Number.isNaN) || x.length > 48) return u.bildir("Değer alınmadı: en çok 48 sayı yazın, aralarında boşluk olsun.", true); u.degistir(() => { if (x.length) a[k] = x; else delete a[k]; }); u.ciz(); } }, (a[k] ?? []).map((x) => String(x).replace(".", ",")).join(" ")); return h("div", { style: "margin-top:10px" }, h("label", { for: "gi-" + k }, ad), h("small", { class: "not", style: "display:block" }, ipucu), e);
+  const e = h("textarea", { id: "gi-" + k, rows: 3, class: "genis-metin", placeholder: "2100 2050 1980 …", onchange: () => { const x = e.value.trim() ? e.value.trim().split(/[\s;]+/).map(u.sayiOku) : []; if (x.some(Number.isNaN) || x.length > 48) return u.bildir("Değer alınmadı. " + (e.value.trim().split(/[\s;]+/).map((v) => sayiUyarisi(v)).find(Boolean) ?? "En çok 48 sayı yazın, aralarında boşluk olsun."), true); u.degistir(() => { if (x.length) a[k] = x; else delete a[k]; }); u.ciz(); } }, (a[k] ?? []).map((x) => String(x).replace(".", ",")).join(" ")); return h("div", { style: "margin-top:10px" }, h("label", { for: "gi-" + k }, ad), h("small", { class: "not", style: "display:block" }, ipucu), e);
 }
 
 export function gunIciEkrani() {

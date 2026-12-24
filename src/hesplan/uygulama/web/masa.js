@@ -1,6 +1,7 @@
 // İşletme masası: satış teklifi, plan ve gerçek, bakım zamanı; fizibilite raporu. Kurallar: docs/kararlar/0019-isletme-masasi.md
 import { aylar, cubuk, egri, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, guc, hesapGirdisi, kart, not, olcu, tesis } from "./ekranlar.js";
+import { sayiUyarisi } from "./sayioku.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -40,7 +41,7 @@ async function tekTeklif() {
   if (!v) return [ust, kart(null, h("p", {}, "Teklif, simülasyon planının ilk gününden hazırlanır. Suyun başka günlerdeki değerini görebilmek için haftalık simülasyon önerilir."), h("button", { class: "ana", onclick: () => u.simuleEt(7) }, "Haftalık simüle et"))];
   const sn = v.sonuc.santraller[0], gun = v.gunler[0].tarih, t = s.santral;
   let r;
-  try { r = await u.istek("teklif", { fiyat: v.sonuc.fiyat, guc: sn.guc, hacim: sn.hacim, maks_hm3: s.rezervuar.maks_hm3, guc_maks: Math.max(guc(s), ...sn.guc), mwh_hm3: 2.725 * t.net_dusu_m * t.verim, start_gideri_tl: t.makine?.start_gideri_tl ?? 0 }); }
+  try { r = await u.istek("teklif", { fiyat: v.sonuc.fiyat, guc: sn.guc, hacim: sn.hacim, maks_hm3: s.rezervuar.maks_hm3, guc_maks: Math.max(guc(s) * (1 - (t.iletim_kaybi_orani ?? 0)), ...sn.guc), mwh_hm3: 2.725 * t.net_dusu_m * t.verim, start_gideri_tl: t.makine?.start_gideri_tl ?? 0 }); }
   catch (e) { return [ust, h("p", { class: "bilgi hata" }, e.message)]; }
   if (!r.satirlar.length) return [ust, bilgi(`${kisa(gun)} için planda üretim yok: su daha pahalı günlere saklanıyor. Teklif verilmez.`)];
   const dizi = (k) => SAATLER.map((_, i) => r.satirlar.find((x) => x.saat === i)?.[k] ?? 0), toplam = r.satirlar.reduce((a, x) => a + x.mwh, 0);
@@ -58,6 +59,8 @@ async function tekTeklif() {
 let takipGunu = null;
 function saatlikOku(metin) {
   const x = metin.trim().split(/[\s;]+/).filter(Boolean).map((v) => u.sayiOku(v));
+  const belirsizi = metin.trim().split(/[\s;]+/).map((v) => sayiUyarisi(v)).find(Boolean);
+  if (belirsizi) throw new Error(belirsizi);
   if (x.length !== 24 || x.some(Number.isNaN)) throw new Error(`24 saatlik değer gerekli, ${x.filter((v) => !Number.isNaN(v)).length} sayı bulundu. Excel'deki sütunu seçip yapıştırın.`);
   return x;
 }

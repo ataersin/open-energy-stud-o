@@ -17,6 +17,7 @@ from hesplan import tatil
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import Kaskat, simule_kaskat
 from hesplan.planlayici import CozumYok, planla_kaskat
+from hesplan.sayi import belirsiz, belirsiz_yazisi
 
 TR = timezone(timedelta(hours=3))
 EN_AZ_GUN = 14
@@ -212,7 +213,7 @@ def saatlik_tablo(metin: str) -> dict[str, dict[datetime, float]]:
                 continue
             if zaman in sonuc[ad]:
                 raise SenaryoHatasi(f"{zaman:%d.%m.%Y %H:%M} iki kez geçiyor")
-            sonuc[ad][zaman] = _sayi_oku(hucre, no)
+            sonuc[ad][zaman] = _sayi_oku(hucre, no, binlik=ad != "ptf")
     return {ad: x for ad, x in sonuc.items() if x}
 
 
@@ -390,11 +391,14 @@ def _gece_yarisi(metin: str) -> datetime:
     return zaman.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=TR)
 
 
-def _sayi_oku(metin: str, no: int) -> float:
+def _sayi_oku(metin: str, no: int, binlik: bool = False) -> float:
+    """`binlik`: 14.000 on dört bindir (gaz fiyatı ve MW gibi hep büyük olan değerler)."""
     m = metin.replace("−", "-").rstrip(".,")
     if "," in m and "." in m:  # sondaki ayraç ondalıktır: 1.234,56 veya 1,234.56
         binlik = "." if m.rfind(",") > m.rfind(".") else ","
         m = m.replace(binlik, "")
+    if belirsiz(m) and not binlik:
+        raise SenaryoHatasi(f"{no}. satır: {belirsiz_yazisi(m)}")
     if re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", m):
         m = m.replace(".", "")
     try:
@@ -494,7 +498,10 @@ def etken_oku(metin: str) -> dict:
             gun = datetime(int(y or y2), int(a or a2), int(g or g2), tzinfo=TR)
         except ValueError:
             raise SenaryoHatasi(f"{no}. satırdaki tarih geçersiz") from None
-        degerler = [_sayi_oku(huc[i].strip().strip("%"), no) for i in sutun.values()]
+        degerler = [
+            _sayi_oku(huc[i].strip().strip("%"), no, binlik=k in ("gaz", "talep"))
+            for k, i in sutun.items()
+        ]
         if min(degerler) <= 0:
             raise SenaryoHatasi(f"{no}. satır: değerler sıfırdan büyük olmalı")
         gunler.setdefault(gun, []).append(degerler)
