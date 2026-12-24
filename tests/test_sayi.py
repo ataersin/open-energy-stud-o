@@ -181,3 +181,37 @@ def test_olcum_yasi():
     # Ölçüm 23:58'de alındıysa, gece yarısından sonra da önceki günün 23. saatine aittir
     an = js("O.olcumAni(Date.UTC(2026, 2, 31, 20, 58) / 1000)")  # Türkiye saati UTC+3
     assert an == {"gun": "2026-03-31", "saat": 23}
+
+
+@pytest.mark.parametrize("bozuk", ["NaN", "inf", "-inf", "yok", "null"])
+@pytest.mark.parametrize("ayirici", [" ", ";", "\t"])
+def test_bozuk_fiyatta_yandaki_sutuna_gecilmez(bozuk, ayirici):
+    satirlar = [ayirici.join([f"01.03.2026 {s:02d}:00", "2000", "55,2"]) for s in range(24)]
+    assert fiyat.metinden("\n".join(satirlar))["fiyat_tl_mwh"] == [2000] * 24
+    for no in (1, 6):
+        kotu = satirlar.copy()
+        kotu[no - 1] = ayirici.join([f"01.03.2026 {no - 1:02d}:00", bozuk, "55,2"])
+        with pytest.raises(SenaryoHatasi, match=rf"\b{no}\. satır"):
+            fiyat.metinden("\n".join(kotu))
+        kotu = ["2000"] * 24  # yalnız fiyat: ilk satır başlık sayılıp saatler kaymasın
+        kotu[no - 1] = bozuk
+        with pytest.raises(SenaryoHatasi, match=rf"\b{no}\. satır"):
+            fiyat.metinden("\n".join(kotu), "2026-03-01")
+
+
+def test_bos_fiyat_ve_sira_sutunu():
+    satirlar = [f"{s + 1};01.03.2026;{s:02d}:00;2 100,50;55,2" for s in range(24)]
+    assert fiyat.metinden("\n".join(satirlar))["fiyat_tl_mwh"] == [2100.5] * 24
+    satirlar[5] = "6;01.03.2026;05:00;;55,2"
+    with pytest.raises(SenaryoHatasi, match=r"6\. satırda fiyat bulunamadı"):
+        fiyat.metinden("\n".join(satirlar))
+
+
+def test_boslukla_ayrilmis_binlik_belirsizdir():
+    with pytest.raises(SenaryoHatasi, match="tek sayı mı iki sütun mu"):
+        fiyat.metinden("\n".join(f"01.03.2026 {s:02d}:00 2 100,50" for s in range(24)))
+
+
+def test_birimli_ilk_satir_baslik_sayilmaz():
+    metin = "\n".join(["2100 TL/MWh", *["2000"] * 23])
+    assert fiyat.metinden(metin, "2026-03-01")["fiyat_tl_mwh"] == [2100] + [2000] * 23

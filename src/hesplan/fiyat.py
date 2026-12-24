@@ -67,10 +67,25 @@ class Gecmis:
 # ---- Okuma ----
 _TARIH = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _SAAT = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?(?:[+-]\d{2}:?\d{2})?")
-# Sayı hücresi bütün olarak alınır; bir parçası atlanmasın diye doğrulama sayi.oku'dadır
-_HUCRE = re.compile(r"""[^\s;|"']*\d[^\s;|"']*""")
 _PARA = re.compile(r"^(?:₺|TL)|(?:₺|TL(?:/MWh)?)$", re.IGNORECASE)
 _BINLIK_BOSLUK = re.compile(r"(?<=\d)[\u00a0\u202f](?=\d{3})")
+_DEGER_YOK = {"nan", "inf", "infinity", "null", "none", "yok", "na", "n/a"}
+
+
+def _fiyat_hucresi(kalan: str, no: int) -> str:
+    """Satırın tarih ve saatten sonraki ilk alanı. Alan yeriyle bulunur, sayıya benzemesiyle değil:
+    fiyat boş veya bozuksa yandaki sütun fiyat sanılmasın."""
+    kalan = _BINLIK_BOSLUK.sub("", kalan)
+    sutunlu = re.search(r"[;|\t]", kalan)
+    if sutunlu:
+        kalan = re.sub(r"(?<=\d) (?=\d{3}(?!\d))", "", re.split(r"[;|\t]", kalan)[0])
+    parcalar = [x for x in (_PARA.sub("", x) for x in re.split(r"[\s\"']+", kalan)) if x]
+    if not sutunlu and re.match(r"[-−]?\d{1,3} \d{3}(?:[.,]\d+)?(?: |$)", " ".join(parcalar[:2])):
+        raise SenaryoHatasi(
+            f"{no}. satır: {' '.join(parcalar[:2])!r} tek sayı mı iki sütun mu belli değil. "
+            "Binlik boşluğu silin veya sütunları noktalı virgülle ayırın"
+        )
+    return parcalar[0] if parcalar else ""
 
 
 def metinden(metin: str, baslangic: str | None = None) -> dict:
@@ -86,18 +101,23 @@ def metinden(metin: str, baslangic: str | None = None) -> dict:
     tarihsiz = []
     for no, satir in enumerate(satirlar, 1):
         tarih = _TARIH.search(satir)
-        # Tarihe ve saate bitişik virgül sütun ayırıcıdır; ayrı duran ",5" ise sayıdır
-        kalan = re.sub(_TARIH.pattern + ",?", " ", satir, count=1) if tarih else satir
-        saat = _SAAT.search(kalan) if tarih else None
-        kalan = re.sub(_SAAT.pattern + ",?", " ", kalan) if tarih else kalan
-        sayilar = [_PARA.sub("", x) for x in _HUCRE.findall(_BINLIK_BOSLUK.sub("", kalan))]
-        if not sayilar:
-            if no == 1:
-                continue  # başlık
+        saat = (
+            _SAAT.search(satir[: tarih.start()] + " " * len(tarih[0]) + satir[tarih.end() :])
+            if tarih
+            else None
+        )
+        kalan = satir
+        if tarih:
+            # Tarihe ve saate bitişik virgül sütun ayırıcıdır; ayrı duran ",5" ise sayıdır
+            kalan = satir[max(tarih.end(), saat.end() if saat else 0) :]
+            kalan = re.sub(r"""^["']?(?:,|[^\S\t]*[;|\t])?""", "", kalan)
+        hucre = _fiyat_hucresi(kalan, no)
+        bozuk = hucre.lstrip("+-−").lower() in _DEGER_YOK
+        if tarih is None and no == 1 and not bozuk and re.match(r"$|[^\W\d_]|\(", hucre):
+            continue  # başlık
+        if not hucre:
             raise SenaryoHatasi(f"{no}. satırda fiyat bulunamadı: {satir.strip()[:60]!r}")
-        if tarih is None and no == 1 and re.search(r"[A-Za-zÇĞİÖŞÜçğıöşü]{3}", satir):
-            continue  # içinde sayı geçen başlık
-        deger = _sayi_oku(sayilar[0], no)
+        deger = _sayi_oku(hucre, no)
         if tarih is None:
             tarihsiz.append(deger)
             continue

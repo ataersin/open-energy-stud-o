@@ -6,7 +6,8 @@
   yapıştırmada ve SCADA dosyasında kabul edilmez; iki yazılış da kullanıcıya gösterilir.
 - `1.234,5`, `1,234.5`, `1.234.567`, `1234.5` ve `0.500` belirsiz değildir. Tek virgül ondalıktır: `12,345`.
 - Gaz fiyatı ile MW cinsinden talep, yük, rüzgâr ve güneş sütunlarında nokta binliktir (`14.000` on dört bindir).
-- Yapıştırılan metinde fiyat hücresinin tamamı okunur; `.5` 0,5 olur, `1e+` satır numarasıyla reddedilir.
+- Yapıştırılan metinde fiyat, tarih ve saatten sonraki ilk alandır; boş veya
+  bozuksa yandaki sütuna geçilmez, satır numarasıyla reddedilir. Hücrenin tamamı okunur: `.5` 0,5 olur, `1e+` satır numarasıyla reddedilir.
 - Binlik ayırıcı yalnız doğru yerdeyse kabul edilir. `12.34,5`, `1,2,3` ve sonsuza taşan `1e999` sayı değildir.
   Ekran (`sayioku.js`) ve Python (`sayi.py`) aynı örnek listesiyle sınanır.
 - SCADA dosyasında ondalık ayırıcı, sütundaki öbür değerlerden bulunur; `12.345` ve `12,345` kanıt sayılmaz. Virgülle

@@ -220,6 +220,7 @@ def test_son_okuma_basarisizsa_onceki_olcum_yazilmaz(sayfa, olcumler):
     expect(sayfa.get_by_label("Ölçülen akış")).to_have_value("22,5")
     main = sayfa.locator("main")
     expect(main).to_contain_text("Ölçüm zamanı doğrulandı. Kalite: GOOD.")
+    expect(main).not_to_contain_text("sonra elle değiştirildi")  # yalnız akış ölçüldü
     sayfa.get_by_label("Ölçülen akış").fill("30")
     sayfa.keyboard.press("Tab")
     expect(main).to_contain_text("sonra elle değiştirildi")

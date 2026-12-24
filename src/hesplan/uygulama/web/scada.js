@@ -1,7 +1,7 @@
 // SCADA'dan ölçüm okuma ekranı. Yalnız okur; cihaza komut göndermez. Kurallar: docs/kararlar/0026-scada.md
 import { h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, golEgrisi, guc, kart, not, olcu, secim, tesis } from "./ekranlar.js";
-import { KAYIT, olcumAni, olcumSorunu, saatYaz, zamanNotu } from "./olcumkural.js";
+import { olcumAni, olcumSorunu, saatYaz, zamanNotu } from "./olcumkural.js";
 import { sayiUyarisi } from "./sayioku.js";
 
 const SINYAL = { kot: ["Göl kotu", "m", RENK.mavi], akis: ["Gelen akış", "m³/s", RENK.mavi], guc: ["Santral gücü", "MW", RENK.turuncu], unite: ["Çalışan ünite", "adet", RENK.koyu] };
@@ -56,13 +56,13 @@ async function aktar() {
   if (ayar().kaynak === "deneme" && !await u.soru("Uydurma ölçüm plana yazılsın mı?", "Bu ölçüm santralden gelmiyor, ekranı denemek için üretildi. Yazılırsa gün içi plandaki durumunuzun yerine geçer.", [["Vazgeç", false], ["Uydurma değeri yaz", true]])) return;
   if (ayar().kaynak !== "deneme" && olcum.zaman_kaynagi !== "sutun" && !await u.soru("Zamanı doğrulanmamış ölçüm yazılsın mı?", `${zamanNotu(olcum)} Ölçümün güncel olduğundan emin değilseniz vazgeçin.`, [["Vazgeç", false], ["Doğrulanmadan yaz", true]])) return;
   if (sorun()) throw new Error(sorun());
-  const t = tesis(), s = santral(), a = (t.gunici ??= {}), d = olcum.deger, yazilan = [];
+  const t = tesis(), s = santral(), a = (t.gunici ??= {}), d = olcum.deger, yazilan = [], alanlar = ["gun", "saat"];
   u.degistir(() => {
     Object.assign(a, olcumAni(olcum.zaman));
-    if (d.kot !== undefined && kotUygun(d.kot)) { a.hacim_hm3 = +Math.min(s.rezervuar.maks_hm3, Math.max(s.rezervuar.min_hm3, hacim(d.kot))).toPrecision(6); yazilan.push("göl"); }
-    if (d.akis !== undefined) { a.akis_simdi_m3s = +Math.max(0, d.akis).toPrecision(5); yazilan.push("akış"); }
-    if (d.unite !== undefined) { const n = Math.min(s.santral.makine?.unite_sayisi ?? 1, Math.max(0, Math.round(d.unite))); if (n !== a.unite) a.sure_saat = 0; a.unite = n; yazilan.push("ünite"); }
-    t.olcum_kaydi = { kaynak: ayar().kaynak, zaman: olcum.zaman, zaman_kaynagi: olcum.zaman_kaynagi ?? null, kalite: olcum.kalite ?? null, yazilan, deger: Object.fromEntries(KAYIT.map((k) => [k, a[k] ?? null])) };
+    if (d.kot !== undefined && kotUygun(d.kot)) { a.hacim_hm3 = +Math.min(s.rezervuar.maks_hm3, Math.max(s.rezervuar.min_hm3, hacim(d.kot))).toPrecision(6); yazilan.push("göl"); alanlar.push("hacim_hm3"); }
+    if (d.akis !== undefined) { a.akis_simdi_m3s = +Math.max(0, d.akis).toPrecision(5); yazilan.push("akış"); alanlar.push("akis_simdi_m3s"); }
+    if (d.unite !== undefined) { const n = Math.min(s.santral.makine?.unite_sayisi ?? 1, Math.max(0, Math.round(d.unite))); if (n !== a.unite) a.sure_saat = 0; a.unite = n; yazilan.push("ünite"); alanlar.push("unite"); }
+    t.olcum_kaydi = { kaynak: ayar().kaynak, zaman: olcum.zaman, zaman_kaynagi: olcum.zaman_kaynagi ?? null, kalite: olcum.kalite ?? null, yazilan, deger: Object.fromEntries(alanlar.map((k) => [k, a[k]])) };
   });
   u.bildir(`Saat ${saatYaz(olcum.zaman)} ölçümü gün içi plana yazıldı: ${yazilan.join(", ")}.`); u.git("gunici");
 }

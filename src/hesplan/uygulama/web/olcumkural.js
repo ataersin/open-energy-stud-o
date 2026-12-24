@@ -27,12 +27,11 @@ const ZAMAN_NOTU = {
 };
 export const zamanNotu = (o) => [ZAMAN_NOTU[o.zaman_kaynagi], o.zaman_kaynagi && (o.kalite ? `Kalite: ${o.kalite}.` : "Kalite bilgisi yok.")].filter(Boolean).join(" ");
 
-// Plana yazılan ölçümün kaydı: hangi alanlar, nereden, ne zaman. `simdi`: planın şu anki değerleri
-export const KAYIT = ["gun", "saat", "hacim_hm3", "akis_simdi_m3s", "unite"];
+// Plana yazılan ölçümün kaydı. `deger` yalnız ölçümden yazılan alanlardır; `simdi` planın şu anki değerleri
 const KAYNAK = { deneme: "uydurma deneme ölçümü", dosya: "SCADA dosyası", modbus: "Modbus cihazı" };
 export function kayitNotu(o, simdi) {
   if (!o) return null;
-  const { gun } = olcumAni(o.zaman), degisti = KAYIT.some((k) => (simdi[k] ?? null) !== o.deger[k]);
+  const { gun } = olcumAni(o.zaman), degisti = Object.entries(o.deger).some(([k, x]) => simdi[k] !== x);
   const guven = o.kaynak === "deneme" ? "Gerçek ölçüm değildir." : `${o.zaman_kaynagi === "sutun" ? "Ölçüm zamanı doğrulandı." : "Ölçüm zamanı doğrulanmadı."} ${o.kalite ? `Kalite: ${o.kalite}.` : "Kalite bilinmiyor."}`;
-  return `Son aktarım: ${KAYNAK[o.kaynak]}, ${gun.split("-").reverse().join(".")} ${saatYaz(o.zaman)}, ${o.yazilan.join(", ")}. ${guven}${degisti ? " Aşağıdaki değerler sonra elle değiştirildi." : ""}`;
+  return `Son aktarım: ${KAYNAK[o.kaynak]}, ${gun.split("-").reverse().join(".")} ${saatYaz(o.zaman)}, ${o.yazilan.join(", ")}. ${guven}${degisti ? " Bu değerler sonra elle değiştirildi." : ""}`;
 }
