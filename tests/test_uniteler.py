@@ -12,6 +12,7 @@ from test_fizibilite import girdi as _fizibilite_girdisi
 from hesplan import dinamik, fizibilite, masa, tarama
 from hesplan.degisken_dusu import planla_degisken
 from hesplan.denetim import SenaryoHatasi
+from hesplan.iz_rapor import izler
 from hesplan.kaskat import Kaskat, simule_kaskat
 from hesplan.makine import Makine, etiket_gucu_mw, kurulu_guc_mw, net_guc_mw, santral_gucu_mw
 from hesplan.plan_denetimi import denetle
@@ -70,6 +71,20 @@ def test_iki_farkli_unitede_debi_paylasimi():
     assert paylastir(s, (0, 1), [9.0])[0][0] == pytest.approx([6, 3], abs=1e-6)
     # 6,9 m3/s iki üniteye yetmez
     assert paylastir(s, (0, 1), [6.9])[1][0] == -np.inf
+
+
+def test_hesap_izinde_unite_satirlari_gucu_verir():
+    # A: 9,81 x 8 x 50 x 0,9 / 1000 = 3,5316 MW, etiketi 3 MW. B: 9,81 x 4 x 50 x 0,8 / 1000 = 1,5696 MW
+    s = santral(A | {"etiket_mw": 3}, B)
+    kaskat = Kaskat("x", (senaryo(s, [2000, 1000], 12),))
+    r = simule_kaskat(kaskat, [([12.0] * 2, [0.0] * 2, [(8.0, 4.0)] * 2)]).santraller
+    satirlar = {x["kimlik"]: x for x in izler(kaskat, r)[0]["satirlar"]}
+    z = satirlar["HES-UNITE-01"]
+    assert z["sonuc"] == z["yerine"] == pytest.approx(4.5696, abs=1e-9)
+    assert "HES-GUC-01" not in satirlar  # tek verimli denklem bu santrali anlatmaz
+    assert "A: Q = 8 m³/s, η = 0,9, P_h = 3,5316 MW, P_s = 3 MW, güç 3 MW" in z["not"]
+    assert "B: Q = 4 m³/s, η = 0,8, P_h = 1,5696 MW, sınır yok" in z["not"]
+    assert all(x["tutuyor"] for x in satirlar.values())
 
 
 def test_uc_unitede_paylasim_sayimla_ayni():
