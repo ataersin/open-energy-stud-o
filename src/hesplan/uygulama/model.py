@@ -223,7 +223,7 @@ def calistir(proje: dict) -> dict:
             "ihlaller": [m["ad"] for m in denetim["maddeler"] if m["durum"] == "kaldi"],
         },
         # Uzun dönemde sınır ünite kurallarını saymadığı için gevşektir, gösterilmez.
-        "ust_sinir_tl": plan.ust_sinir_tl if len(plan.santraller[0].turbin_m3s) <= 240 else None,
+        "ust_sinir_tl": plan.ust_sinir_tl if _sinir_kanitli(kaskat) else None,
         "sabit_dusu_plani_tl": plan.sabit_dusu_plani_tl,  # düşü değişmez sanılarak yapılan planın gerçek geliri
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},
@@ -245,6 +245,13 @@ def simulasyon(proje: dict, kaynaklar: list) -> dict:
     }
     sonuc["kunye"] = kunye
     return sonuc | {"kunye": kunye | {"ozet": senaryolar.ozet({"model": proje, "sonuc": sonuc})}}
+
+
+def _sinir_kanitli(kaskat: Kaskat) -> bool:
+    """Üç ve daha çok farklı ünitenin güç eğrisi aramayla bulunduğundan üst sınırı kanıtlı değildir."""
+    makineler = [s.santral.makine for s in kaskat.santraller]
+    cok = any(m and len(m.uniteler or ()) > 2 for m in makineler)
+    return kaskat.santraller[0].adim_sayisi <= 240 and not cok
 
 
 def ekonomi_kaydi(proje: dict, ekonomi: dict) -> dict:
@@ -346,8 +353,8 @@ def _farkli_makine_bilgisi(santral: Santral) -> dict:
     """Çalışabilir ünitelerle, santralin toplam yüküne göre ulaşılan en yüksek verim ve güçler."""
     makine, tam = santral.makine, santral.turbin_maks_m3s
     egriler = guc_egrileri(santral)
-    if not egriler:
-        raise SenaryoHatasi("Hiçbir ünite çalışamıyor: durumlarını ve düşü sınırlarını denetleyin")
+    if not egriler:  # hepsi bakımda, arızalı veya anma düşüsünde çalışamıyor: üretim yok
+        egriler = [((), np.zeros(1), np.zeros(1))]
     alt, ust = min(q[0] for _, q, _ in egriler), max(q[-1] for _, q, _ in egriler)
     yuk, verim = [], []
     for k in range(61):

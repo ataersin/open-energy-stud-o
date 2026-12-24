@@ -67,7 +67,7 @@ KAYITLAR = (
             ("P_s", "Çalışan ünitelerin jeneratör sınırı", "MW", HESAP),
         ),
         ("makine.santral_gucu_mw", "makine.guc_siniri_mw"),
-        "Jeneratör, anma düşüsünde ulaşılan en büyük güce göre seçilmiş sayılır",
+        "Ünitenin jeneratörü, tek başına anma düşüsünde ulaştığı en büyük güce göre seçilmiş sayılır",
         "0010-degisken-dusu.md",
         "Sınır yalnız göl seviyesi düşüyü modeldeki net düşünün üstüne çıkarınca devreye girebilir.",
         ("tests/test_formuller.py::test_degisken_dusu_ve_jenerator_siniri",),
@@ -285,6 +285,24 @@ KAYITLAR = (
         ),
     ),
     Formul(
+        "HES-GELIR-02",
+        "Adımın geliri, farklı üniteler",
+        "G = P · Δt · PTF − C_a − C_d",
+        ("G", "Gelir", "TL"),
+        (
+            ("P", "Güç", "MW", HESAP),
+            ("Δt", "Adım süresi", "saat", GIRDI),
+            ("PTF", "Fiyat", "TL/MWh", FIYAT),
+            ("C_a", "Bu adımda açılan ünitelerin gider toplamı", "TL", HESAP),
+            ("C_d", "Bu adımda duran ünitelerin gider toplamı", "TL", HESAP),
+        ),
+        ("simulator.simule_et",),
+        "Gün öncesi piyasasında satış geliri tanımı",
+        "0033-farkli-uniteler.md",
+        "Fiyat önceden bilinir sayılır. Dengesizlik bedeli, vergi ve kesintiler yoktur.",
+        ("tests/test_uniteler.py::test_acma_kapama_giderleri_gelirden_duser",),
+    ),
+    Formul(
         "HES-PLAN-01",
         "Planın amacı",
         "en büyük Σ G",
@@ -464,24 +482,18 @@ def iz(
                 kaynak += ust.can_suyu_m3s[t - adim]
         ekle("HES-KASKAT-01", ustten, kaynak, notu, tau=b.ulasim_saat, q=kaynak)
     onceki = (r["unite"][t - 1] if t else m.bastaki_unite) if m else 0
-    acilan, gider, gelir_notu = (
-        (max(0, unite - onceki), m.start_gideri_tl, None) if m else (0, 0.0, None)
-    )
-    if m and m.uniteler:
-        acilan, gider, gelir_notu = _acma_kapama(m, r["unite_debi"], t)
     guc, fiyat = r["guc"][t], senaryo.fiyat_tl_mwh[t]
-    ekle(
-        "HES-GELIR-01",
-        r["gelir"][t],
-        guc * dt * fiyat - acilan * gider,
-        gelir_notu,
-        olcek=acilan * gider,
-        p=guc,
-        dt=dt,
-        ptf=fiyat,
-        n=acilan,
-        c=gider,
-    )
+    ortak = {"p": guc, "dt": dt, "ptf": fiyat}
+    if m and m.uniteler:
+        acma, durma, olaylar = _acma_kapama(m, r["unite_debi"], t)
+        yerine = guc * dt * fiyat - acma - durma
+        ekle("HES-GELIR-02", r["gelir"][t], yerine, olaylar, acma + durma, **ortak, a=acma, d=durma)
+    else:
+        acilan, gider = (max(0, unite - onceki), m.start_gideri_tl) if m else (0, 0.0)
+        yerine = guc * dt * fiyat - acilan * gider
+        ekle(
+            "HES-GELIR-01", r["gelir"][t], yerine, olcek=acilan * gider, **ortak, n=acilan, c=gider
+        )
     ekle("HES-PLAN-01", toplam_tl, None)
     if ekonomi and not ekonomi.get("hata"):
         g = ekonomi["girdi"]
@@ -526,18 +538,19 @@ def _farkli_uniteler(ekle, senaryo, r: dict, t: int, orta: float, brut: float | 
     _kayip(ekle, m, q, s.turbin_maks_m3s)
 
 
-def _acma_kapama(m, unite_debi, t: int) -> tuple[int, float, str | None]:
-    """Farklı ünitelerde bu adımın açma ve durdurma giderlerinin toplamı (1 kez, TL)."""
-    gider, olaylar = 0.0, []
+def _acma_kapama(m, unite_debi, t: int) -> tuple[float, float, str | None]:
+    """Farklı ünitelerde bu adımın açma ve durdurma giderlerinin ayrı toplamları (TL)."""
+    acma, durma, olaylar = 0.0, 0.0, []
     for j, u in enumerate(m.uniteler):
         once = unite_debi[t - 1][j] > 0 if t else u.baslangicta_calisiyor
         simdi = unite_debi[t][j] > 0
-        if once != simdi:
-            gider += u.start_gideri_tl if simdi else u.durdurma_gideri_tl
-            olaylar.append(f"{u.kimlik} {'açıldı' if simdi else 'durdu'}")
-    if not olaylar:
-        return 0, 0.0, None
-    return 1, gider, f"{', '.join(olaylar)}; giderlerin toplamı tek seferde yazıldı."
+        if simdi and not once:
+            acma += u.start_gideri_tl
+            olaylar.append(f"{u.kimlik} açıldı ({deger(u.start_gideri_tl)} TL)")
+        elif once and not simdi:
+            durma += u.durdurma_gideri_tl
+            olaylar.append(f"{u.kimlik} durdu ({deger(u.durdurma_gideri_tl)} TL)")
+    return acma, durma, ", ".join(olaylar) + "." if olaylar else None
 
 
 def _egri(ekle, egri, orta: float, dusu: float) -> None:

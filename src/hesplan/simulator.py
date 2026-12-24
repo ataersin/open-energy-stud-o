@@ -237,7 +237,7 @@ def paylasimi_duzelt(senaryo: Senaryo, sonuc: Sonuc) -> Sonuc:
     hacim = (rez.baslangic_hm3, *sonuc.hacim_hm3)
     brut = [rez.dusu((a + b) / 2) for a, b in pairwise(hacim)]
     acik = [tuple(i for i, q in enumerate(d) if q > 0) for d in sonuc.unite_debisi_m3s]
-    debiler = paylasimi_yenile(senaryo.santral, acik, sonuc.turbin_m3s, brut)
+    debiler = paylasimi_yenile(senaryo.santral, acik, sonuc.turbin_m3s, brut, senaryo.fiyat_tl_mwh)
     return simule_et(senaryo, sonuc.turbin_m3s, sonuc.savak_m3s, debiler)
 
 

@@ -13,6 +13,7 @@ from hesplan.su_yolu import kayiplar
 from hesplan.uniteler import (
     Unite,
     anma_gucleri,
+    anma_yukleri,
     ortalama_verim,
     paylastir,
     toplam_debi_m3s,
@@ -171,7 +172,7 @@ def santral_gucu_mw(santral, debi_m3s: float, unite: int, dusu_m: float | None =
     """Santralin gücü (MW). Çalışan üniteler debiyi eşit paylaşır, boru ortaktır.
 
     `dusu_m`: göl seviyesinden gelen düşü, boru kaybından önce; yoksa net_dusu_m. Güç, çalışan
-    ünitelerin net_dusu_m düşüsünde ve tam debideki gücünü geçmez (jeneratör sınırı)."""
+    ünitelerin jeneratör sınırını geçmez (`guc_siniri_mw`)."""
     if santral.makine and santral.makine.uniteler:
         raise SenaryoHatasi(FARKLI_UNITE_MESAJI)
     if santral.makine and (unite <= 0 or debi_m3s <= 0):
@@ -184,11 +185,18 @@ def santral_gucu_mw(santral, debi_m3s: float, unite: int, dusu_m: float | None =
 
 
 def guc_siniri_mw(santral, unite: int = 1) -> float:
-    """Çalışan ünitelerin jeneratör sınırı (MW): anma düşüsünde ulaşılabilen en büyük güçteki payları.
+    """Çalışan ünitelerin jeneratör sınırı (MW): `unite` x bir ünitenin tek başına anma düşüsünde
+    ulaştığı en büyük güç. Tek ünitede ortak borunun kaybı en azdır; bu yüzden anma düşüsündeki
+    hiçbir çalışma bu sınırı aşmaz ve düşü anma değerini geçince güç aşağı sıçramaz."""
+    return unite * _tek_unite_gucu(santral) if santral.makine else _anma_gucu(santral)
 
-    Verim tepesi tam yükün altında olabilir, bu yüzden tam yükteki güce bakılmaz."""
-    pay = unite / santral.makine.unite_sayisi if santral.makine else 1
-    return pay * _anma_gucu(santral)
+
+@lru_cache(maxsize=64)
+def _tek_unite_gucu(santral) -> float:
+    m = santral.makine
+    birim = santral.turbin_maks_m3s / m.unite_sayisi
+    # Verim tepesi tam yükün altında olabilir
+    return max(santral_gucu_mw(santral, birim * x, 1) for x in anma_yukleri(m))
 
 
 @lru_cache(maxsize=64)

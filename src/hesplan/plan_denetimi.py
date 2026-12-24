@@ -110,10 +110,15 @@ def _cozum(kaskat, plan) -> tuple[str, dict]:
         return "Yinelemeli yaklaşık çözüm (değişken düşü)", _madde(
             ad, BELIRSIZ, "Düşü göl seviyesiyle değiştiği için daha iyi bir plan olabilir"
         )
-    if any(s.santral.makine for s in kaskat.santraller):
+    santraller = [s.santral for s in kaskat.santraller]
+    if any(s.makine for s in santraller):
         yontem = "Karışık tamsayılı program (HiGHS)"
         if plan.ust_sinir_tl is None or kaskat.santraller[0].adim_sayisi > 240:
             return yontem, _madde(ad, BELIRSIZ, "Uzun dönemde üst sınır yeterince sıkı değil")
+        if any(s.makine and len(s.makine.uniteler or ()) > 2 for s in santraller):
+            return yontem, _madde(
+                ad, BELIRSIZ, "Üç ve daha çok farklı ünitede suyun paylaşımı kanıtlı en iyi değil"
+            )
         uzaklik = 100 * (plan.ust_sinir_tl - plan.gelir_tl) / max(1.0, abs(plan.ust_sinir_tl))
         aciklama = "Gelir, aşılamayacak üst sınırın en çok bu kadar altında"
         return yontem, _madde(ad, BILGI, aciklama, uzaklik, None, "%")

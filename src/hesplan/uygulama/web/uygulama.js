@@ -235,6 +235,7 @@ function makineKarti(t, bildirGuc) {
       bildirGuc(b.kurulu_guc_mw, b.net_guc_mw);
       if (farkli) uniteler.gucleriYaz(b.uniteler);
       const [a, u] = b.dusu_araligi_m ?? [0, Infinity], uygun = t.net_dusu_m >= a && t.net_dusu_m <= u;
+      if (!b.verim.length) return sonuc.replaceChildren(h("p", { class: "bilgi" }, "Modeldeki düşüde hiçbir ünite çalışmıyor: hepsi bakımda, arızalı veya düşü sınırlarının dışında. Plan üretim yapmaz, suyu savaklar. Göl seviyesi düşüyü sınırların içine getirirse üniteler yine çalışır."));
       sonuc.replaceChildren(h("p", { class: "not", style: "margin-top:10px" }, farkli ? `Santralin yüküne göre ulaşılan en yüksek toplam verim (%). %${sayi(100 * b.en_az_debi_orani)} yükün altında hiçbir ünite çalışmaz.` : `Ünite yüküne göre toplam verim (%). Bir ünite %${sayi(100 * b.en_az_debi_orani)} yükün altında çalışmaz.`), verimCizimi(b),
         h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, tam debide şebekeye verilen güç ${sayi(b.guc_mw, 1)} MW.${farkli ? ` Ünite etiketlerinin toplamı ${sayi(b.etiket_mw, 1)} MW.` : ""}`),
         ...(uygun ? [] : [h("p", { class: "bilgi" }, `Bu türbin tipi genellikle ${sayi(a)}-${sayi(u)} m düşüde kullanılır. Modeldeki düşü ${sayi(t.net_dusu_m, 1)} m.`)]));

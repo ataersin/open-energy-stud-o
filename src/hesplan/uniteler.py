@@ -270,19 +270,29 @@ def net_dusu(santral, toplam_debi: float, brut: float | None) -> float:
     return brut - santral.makine.boru_kaybi(toplam_debi, santral.turbin_maks_m3s)
 
 
+def anma_yukleri(x) -> list[float]:
+    """En büyük gücün arandığı yükler (tam debiye oran): sık bir dizi ve özel eğrinin köşeleri."""
+    return [*(k / 100 for k in range(20, 101)), *(o for o, _ in x.verim_egrisi or () if o > 0)]
+
+
 @lru_cache(maxsize=256)
 def anma_gucleri(santral) -> tuple[float, ...]:
-    """Ünitelerin jeneratör çıkışındaki en büyük gücü (MW): etiket, yoksa anma düşüsündeki güç."""
+    """Ünitelerin jeneratör çıkışındaki en büyük gücü (MW): etiket, yoksa ünitenin anma düşüsünde
+    ulaştığı en büyük güç.
+
+    Ortak borudan yalnız o ünitenin suyu geçerken kayıp en azdır. Performans tablosunda daha düşük
+    düşünün verimi daha yüksek olabilir; o yüzden öbür ünitelerin de çalıştığı düşülere bakılır."""
     sonuc = []
     for u in santral.makine.uniteler:
         if u.etiket_mw is not None:
             sonuc.append(u.etiket_mw)
             continue
-        en_cok = 0.0
-        for k in range(25, 51):  # makine._anma_gucu ile aynı yükler
-            net = net_dusu(santral, santral.turbin_maks_m3s * k / 50, None)
-            q = u.debi_maks_m3s * k / 50
-            en_cok = max(en_cok, guc_mw(q, net, _verim(santral, u, q, net)))
+        en_cok, obur = 0.0, santral.turbin_maks_m3s - u.debi_maks_m3s
+        for x, pay in product(anma_yukleri(u), (0, 0.25, 0.5, 0.75, 1) if u.performans else (0,)):
+            q = u.debi_maks_m3s * x
+            net = net_dusu(santral, q + pay * obur, None)
+            if net > 0:
+                en_cok = max(en_cok, guc_mw(q, net, _verim(santral, u, q, net)))
         sonuc.append(en_cok / (1 - _iletim(santral, u)))
     return tuple(sonuc)
 
@@ -342,8 +352,11 @@ def _guc_dizi(santral, i: int, q: np.ndarray, net: np.ndarray, sinirli: np.ndarr
 # ---------------------------------------------------------------- paylaşım
 
 
-def paylastir(santral, acik: tuple[int, ...], debi, brut=None) -> tuple[np.ndarray, np.ndarray]:
-    """Toplam debiyi `acik` ünitelere en çok gücü verecek biçimde böler.
+def paylastir(
+    santral, acik: tuple[int, ...], debi, brut=None, en_az_guc: bool = False
+) -> tuple[np.ndarray, np.ndarray]:
+    """Toplam debiyi `acik` ünitelere en çok gücü verecek biçimde böler. `en_az_guc`: fiyat eksiyken
+    geçmesi zorunlu su en az güçle geçirilir.
 
     `debi` ve `brut` aynı boyda dizilerdir. (satır, açık ünite) debileri ve toplam gücü verir;
     paylaşım yoksa güç -sonsuzdur. Boru ortak olduğundan toplam debi verilince düşü de bellidir."""
@@ -352,8 +365,10 @@ def paylastir(santral, acik: tuple[int, ...], debi, brut=None) -> tuple[np.ndarr
     net = np.array([net_dusu(santral, float(q), float(b)) for q, b in zip(debi, brut, strict=True)])
     en_iyi, en_cok = np.zeros((len(debi), len(acik))), np.full(len(debi), -np.inf)
     for secim in _aralik_secimleri(santral, acik):
-        q, p = _secimde_paylastir(santral, acik, secim, debi, net, brut > santral.net_dusu_m)
-        iyi = p > en_cok
+        q, p = _secimde_paylastir(
+            santral, acik, secim, debi, net, brut > santral.net_dusu_m, en_az_guc
+        )
+        iyi = np.isfinite(p) & (~np.isfinite(en_cok) | (p < en_cok if en_az_guc else p > en_cok))
         en_iyi[iyi], en_cok[iyi] = q[iyi], p[iyi]
     return en_iyi, en_cok
 
@@ -374,7 +389,7 @@ def _aralik_secimleri(santral, acik: tuple[int, ...]) -> tuple:
     return tuple(sonuc)
 
 
-def _secimde_paylastir(santral, acik, secim, debi, net, sinirli, kaba=False):
+def _secimde_paylastir(santral, acik, secim, debi, net, sinirli, en_az_guc=False, kaba=False):
     """Her ünitenin aralığı belliyken paylaşım. `kaba`: planlayıcı eğrisi için hızlı arama."""
     alt, ust = np.array(secim).T
     gen = ust - alt
@@ -387,7 +402,8 @@ def _secimde_paylastir(santral, acik, secim, debi, net, sinirli, kaba=False):
     artan = np.clip(debi[uygun] - alt.sum(), 0, gen.sum())
 
     def guc(k, x):
-        return _guc_dizi(santral, acik[k], alt[k] + x, net, sinirli)
+        p = _guc_dizi(santral, acik[k], alt[k] + x, net, sinirli)
+        return np.where(np.isfinite(p), -p, p) if en_az_guc else p
 
     m = len(acik)
     baslar = [gen * (artan / (gen.sum() or 1.0))[:, None]]
@@ -402,6 +418,8 @@ def _secimde_paylastir(santral, acik, secim, debi, net, sinirli, kaba=False):
         x, toplam = _ikili_gelistir(guc, gen, x.copy())
         iyi = toplam > en_p
         en_x, en_p = np.where(iyi[:, None], x, en_x), np.where(iyi, toplam, en_p)
+    if en_az_guc:
+        en_p = np.where(np.isfinite(en_p), -en_p, en_p)
     q[uygun], p[uygun] = alt + en_x, en_p
     return q, p
 
@@ -479,20 +497,24 @@ def durum_uniteleri(santral, durum: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(sorted(i for g, n in secilen for i in g[:n]))
 
 
-def guc_egrileri(santral) -> list[tuple[tuple[int, ...], np.ndarray, np.ndarray]]:
-    """(durum, toplam debi, en çok güç): anma düşüsünde, her aralık seçimi için kesintisiz eğri."""
+def guc_egrileri(
+    santral, brut: float | None = None, en_az_guc: bool = False
+) -> list[tuple[tuple[int, ...], np.ndarray, np.ndarray]]:
+    """(durum, toplam debi, en çok güç): `brut` düşüsünde (yoksa anma düşüsünde), her aralık seçimi
+    için kesintisiz eğri. `en_az_guc`: aynı debide en az gücün eğrisi; tek ünitede ikisi aynıdır."""
+    sinirli = brut is not None and brut > santral.net_dusu_m
     sonuc = []
     for durum in calisma_durumlari(santral.makine.uniteler):
         acik = durum_uniteleri(santral, durum)
-        if not acik:
+        if not acik or (en_az_guc and len(acik) == 1):
             continue
         for secim in _aralik_secimleri(santral, acik):
             alt, ust = np.array(secim).T
             nokta = 401 if len(acik) <= 2 else 101
             q = np.linspace(alt.sum(), ust.sum(), nokta if ust.sum() > alt.sum() else 1)
-            net = np.array([net_dusu(santral, float(x), None) for x in q])
+            net = np.array([net_dusu(santral, float(x), brut) for x in q])
             _, p = _secimde_paylastir(
-                santral, acik, secim, q, net, np.zeros(len(q), bool), kaba=True
+                santral, acik, secim, q, net, np.full(len(q), sinirli), en_az_guc, kaba=True
             )
             # Düşü sınırı eğriyi kesebilir; kalan her parça ayrı eğridir
             iyi = np.flatnonzero(np.isfinite(p))
@@ -502,7 +524,7 @@ def guc_egrileri(santral) -> list[tuple[tuple[int, ...], np.ndarray, np.ndarray]
     return sonuc
 
 
-def debileri_dagit(santral, durumlar, turbin, brut=None) -> list[tuple[float, ...]]:
+def debileri_dagit(santral, durumlar, turbin, brut=None, fiyat=None) -> list[tuple[float, ...]]:
     """Grup sayılarından her adımda her ünitenin debisi. En uzun çalışan önce durur, en uzun
     duran önce açılır; en az süreler böylece sayılarla sağlanıyorsa ünitelerle de sağlanır."""
     uniteler = santral.makine.uniteler
@@ -517,18 +539,22 @@ def debileri_dagit(santral, durumlar, turbin, brut=None) -> list[tuple[float, ..
             while len(calisan) < durumlar[t][k]:
                 calisan.append(duran.pop(0))
             acik[t] += calisan
-    return paylasimi_yenile(santral, [tuple(sorted(a)) for a in acik], turbin, brut)
+    return paylasimi_yenile(santral, [tuple(sorted(a)) for a in acik], turbin, brut, fiyat)
 
 
-def paylasimi_yenile(santral, acik, turbin, brut=None) -> list[tuple[float, ...]]:
-    """Açık üniteler verilmişken debileri yeniden paylaştırır."""
+def paylasimi_yenile(santral, acik, turbin, brut=None, fiyat=None) -> list[tuple[float, ...]]:
+    """Açık üniteler verilmişken debileri yeniden paylaştırır. Fiyatın eksi olduğu adımlarda aynı
+    suyla en az güç üretilir."""
     n, adet = len(turbin), len(santral.makine.uniteler)
     sonuc = np.zeros((n, adet))
     turbin = np.asarray(turbin, float)
-    for grup in set(acik) - {()}:
-        satir = np.array([t for t in range(n) if acik[t] == grup])
+    eksi = [False] * n if fiyat is None else [x < 0 for x in fiyat]
+    for grup, en_az_guc in set(zip(acik, eksi, strict=True)):
+        if not grup:
+            continue
+        satir = np.array([t for t in range(n) if (acik[t], eksi[t]) == (grup, en_az_guc)])
         h = None if brut is None else np.asarray(brut, float)[satir]
-        q, p = paylastir(santral, grup, turbin[satir], h)
+        q, p = paylastir(santral, grup, turbin[satir], h, en_az_guc)
         if not np.isfinite(p).all():  # izinli düşünün dışı: orantılı bölünür, simülatör bildirir
             u = [santral.makine.uniteler[i] for i in grup]
             alt = np.array([x.debi_min_m3s for x in u])

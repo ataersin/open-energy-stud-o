@@ -15,7 +15,6 @@ import scipy.sparse as sp
 from scipy.optimize import Bounds, LinearConstraint, milp
 
 from hesplan import iptal
-from hesplan.denetim import SenaryoHatasi
 from hesplan.dogrusal_model import _KaskatModeli, _kaydir
 from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat
@@ -80,17 +79,38 @@ def en_iyi_plan(
         unite=[
             None
             if k is None
-            else _unite_serisi(s.santral, _sayilar(s.santral, kaskat.egri_hatasi)[k], q)
-            for s, k, q in zip(kaskat.santraller, secim, turbin, strict=True)
+            else _unite_serisi(
+                s, _sayilar(s.santral, *_egri_ayari(kaskat, i))[k], q, _plan_dusu(kaskat, i)
+            )
+            for i, (s, k, q) in enumerate(zip(kaskat.santraller, secim, turbin, strict=True))
         ],
         ust_sinir_tl=ust_sinir,
     )
 
 
-def _unite_serisi(santral: Santral, sayilar: np.ndarray, turbin: np.ndarray):
-    if santral.makine.uniteler:
-        return debileri_dagit(santral, sayilar.tolist(), turbin)
+def _unite_serisi(s, sayilar: np.ndarray, turbin: np.ndarray, brut: float | None):
+    if s.santral.makine.uniteler:
+        dusu = None if brut is None else np.full(len(turbin), brut)
+        return debileri_dagit(s.santral, sayilar.tolist(), turbin, dusu, s.fiyat_tl_mwh)
     return sayilar[:, 0]
+
+
+def _plan_dusu(kaskat: Kaskat, i: int) -> float | None:
+    return kaskat.plan_dusu_m and kaskat.plan_dusu_m[i]
+
+
+def _egri_ayari(kaskat: Kaskat, i: int) -> tuple[float, float | None, bool]:
+    """Güç eğrisinin payı, düşüsü ve en az güç eğrilerinin de gerekip gerekmediği.
+
+    Fiyat eksiyken geçmesi zorunlu su en az güçle geçirilir; farklı ünitelerde bu, paylaşımı da
+    değiştirir. En az güç eğrileri listenin sonuna eklendiğinden, eksi fiyat olmayan pencerenin
+    parça numaraları bütün dönemde de aynı parçayı gösterir."""
+    s = kaskat.santraller[i]
+    eksi = min(s.fiyat_tl_mwh) < 0 or (
+        kaskat.plan_fiyati is not None and min(kaskat.plan_fiyati[i]) < 0
+    )
+    farkli = bool(s.santral.makine and s.santral.makine.uniteler)
+    return kaskat.egri_hatasi, _plan_dusu(kaskat, i) if farkli else None, eksi and farkli
 
 
 def _bastaki_sayilar(santral: Santral) -> list[int]:
@@ -201,6 +221,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
                 x and tuple(y[bas:son] for y in x)
                 for x in (kaskat.plan_fiyati, kaskat.turbin_tavani_m3s)
             ),
+            plan_dusu_m=kaskat.plan_dusu_m,
         )
         cozum = _unite_sec(parca, durum, hedef)
         if cozum is None:
@@ -209,7 +230,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
         for i, s in enumerate(kaskat.santraller):
             if unite[i] is not None:
                 secim[i][bas:cekirdek] = cozum.secim[i][:adet]
-                unite[i][bas:cekirdek] = _sayilar(s.santral, kaskat.egri_hatasi)[
+                unite[i][bas:cekirdek] = _sayilar(s.santral, *_egri_ayari(kaskat, i))[
                     secim[i][bas:cekirdek]
                 ]
             baypas = s.santral.can_suyu_yolu == "baypas"
@@ -303,7 +324,7 @@ class _Model(_KaskatModeli):
                 self._z.append(None)
                 continue
             sayilar, tablolar, pay = _egriler(
-                santral, nokta_sayisi, kip == "zarf", kaskat.egri_hatasi
+                santral, nokta_sayisi, kip == "zarf", *_egri_ayari(kaskat, i)
             )
             self._egri_payi_mw += pay
             # Gruplar: bir adımda, bir ünite sayısı için eğri noktalarının ağırlıkları
@@ -508,12 +529,16 @@ class _Model(_KaskatModeli):
 
 @lru_cache(maxsize=64)
 def _parcalar(
-    santral: Santral, hata: float = PARCA_PAYI
+    santral: Santral, hata: float = PARCA_PAYI, brut: float | None = None, eksi_fiyat: bool = False
 ) -> list[tuple[tuple[int, ...], np.ndarray, np.ndarray]]:
     """(her gruptan çalışan sayısı, debi, güç): iç bükey sayılabilecek parçalara bölünmüş eğriler."""
     makine = santral.makine
     if makine.uniteler:
-        egriler = guc_egrileri(santral)
+        egriler = guc_egrileri(santral, brut)
+        if eksi_fiyat:
+            egriler += guc_egrileri(santral, brut, en_az_guc=True)
+        if not egriler:  # bakım, arıza veya düşü yüzünden hiçbiri çalışamaz: su yalnız savaklanır
+            return [((0,) * len(gruplar(makine.uniteler)), np.zeros(1), np.zeros(1))]
     else:
         birim = santral.turbin_maks_m3s / makine.unite_sayisi
         egriler = []
@@ -535,18 +560,16 @@ def _parcalar(
     return parcalar
 
 
-def _sayilar(santral: Santral, hata: float = PARCA_PAYI) -> np.ndarray:
+def _sayilar(santral: Santral, *egri_ayari) -> np.ndarray:
     """Eğri parçası numarasının (0: kapalı) her gruptan çalışan ünite sayısı."""
-    parcalar = _parcalar(santral, hata)
-    if not parcalar:
-        raise SenaryoHatasi("Hiçbir ünite çalışamıyor: durumlarını ve düşü sınırlarını denetleyin")
+    parcalar = _parcalar(santral, *egri_ayari)
     return np.array([(0,) * len(parcalar[0][0]), *(m for m, _, _ in parcalar)])
 
 
 @lru_cache(maxsize=64)
-def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool, hata: float = PARCA_PAYI):
+def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool, *egri_ayari):
     """Parçaların ünite sayısı, seçilmiş (debi, güç) noktaları ve en büyük eksik (MW)."""
-    parcalar = _parcalar(santral, hata)
+    parcalar = _parcalar(santral, *egri_ayari)
     if zarf:
         q = np.concatenate([[0.0], *(q for _, q, _ in parcalar)])
         p = np.concatenate([[0.0], *(p for _, _, p in parcalar)])
@@ -561,7 +584,7 @@ def _egriler(santral: Santral, nokta_sayisi: int, zarf: bool, hata: float = PARC
         secilen, pay = _nokta_sec(q, p, nokta_sayisi)
         tablolar.append((q[secilen], p[secilen]))
         en_buyuk = max(en_buyuk, pay)
-    return _sayilar(santral, hata)[1:], tablolar, en_buyuk
+    return _sayilar(santral, *egri_ayari)[1:], tablolar, en_buyuk
 
 
 def _dis_kabuk(q, p) -> np.ndarray:

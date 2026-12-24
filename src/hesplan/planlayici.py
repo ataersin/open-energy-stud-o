@@ -122,9 +122,22 @@ def _planla_uniteli(kaskat: Kaskat) -> KaskatSonucu:
         (q, s) if u is None else (q, s, u)
         for q, s, u in zip(plan.turbin_m3s, plan.savak_m3s, plan.unite, strict=True)
     ]
-    sonuc = simule_kaskat(kaskat, planlar)
+    sonuc = simule_kaskat(_plan_dususuyle(kaskat), planlar)
     _denetle(sonuc)
     return replace(sonuc, ust_sinir_tl=max(plan.ust_sinir_tl, sonuc.gelir_tl))
+
+
+def _plan_dususuyle(kaskat: Kaskat) -> Kaskat:
+    """Güç eğrisi başka bir düşüde çizildiyse simülatör de planı o düşüyle denetler."""
+    if kaskat.plan_dusu_m is None:
+        return kaskat
+    santraller = []
+    for s, h in zip(kaskat.santraller, kaskat.plan_dusu_m, strict=True):
+        rez = s.rezervuar
+        if h is not None:
+            rez = replace(rez, dusu_egrisi=((rez.min_hm3, h), (rez.maks_hm3 + 1, h)))
+        santraller.append(replace(s, rezervuar=rez))
+    return replace(kaskat, santraller=tuple(santraller))
 
 
 def _denetle(sonuc: KaskatSonucu) -> None:

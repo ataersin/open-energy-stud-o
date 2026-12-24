@@ -12,11 +12,12 @@ from test_fizibilite import girdi as _fizibilite_girdisi
 from hesplan import dinamik, fizibilite, masa, tarama
 from hesplan.degisken_dusu import planla_degisken
 from hesplan.denetim import SenaryoHatasi
+from hesplan.formuller import iz
 from hesplan.iz_rapor import izler
 from hesplan.kaskat import Kaskat, simule_kaskat
 from hesplan.makine import Makine, etiket_gucu_mw, kurulu_guc_mw, net_guc_mw, santral_gucu_mw
 from hesplan.plan_denetimi import denetle
-from hesplan.planlayici import planla, planla_kaskat
+from hesplan.planlayici import CozumYok, planla, planla_kaskat
 from hesplan.senaryo import Rezervuar, Santral, Senaryo
 from hesplan.simulator import duz_isletme, simule_et
 from hesplan.uniteler import (
@@ -85,6 +86,96 @@ def test_hesap_izinde_unite_satirlari_gucu_verir():
     assert "A: Q = 8 m³/s, η = 0,9, P_h = 3,5316 MW, P_s = 3 MW, güç 3 MW" in z["not"]
     assert "B: Q = 4 m³/s, η = 0,8, P_h = 1,5696 MW, sınır yok" in z["not"]
     assert all(x["tutuyor"] for x in satirlar.values())
+
+
+def test_hicbir_unite_calisamazken_su_savaklanir():
+    ariza = {"durum": "ariza"}
+    s = santral(A | ariza, B | {"durum": "bakim"})
+    x = senaryo(s, [1000, 2000], 5, bas=1.0, en_az=1.0, en_cok=1.0)
+    plan = planla(x)
+    assert plan.turbin_m3s == pytest.approx([0, 0]) and plan.savak_m3s == pytest.approx([5, 5])
+    assert plan.unite_debisi_m3s == ((0.0, 0.0),) * 2 and plan.gelir_tl == 0
+    assert plan.hacim_hm3 == pytest.approx([1, 1]) and not plan.ihlaller
+    assert duz_isletme(x).savak_m3s == pytest.approx([5, 5])
+    # Savak 4 m3/s geçiriyorsa 1 m3/s'ye yer yoktur
+    with pytest.raises(CozumYok):
+        planla(replace(x, santral=replace(s, savak_maks_m3s=4)))
+    r = model.makine_bilgisi(
+        {
+            "net_dusu_m": 50,
+            "verim": ortalama_verim(s.makine.uniteler),
+            "turbin_maks_m3s": 14,
+            "makine": {"uniteler": [A | ariza, B | ariza]},
+        }
+    )
+    assert r["guc_mw"] == 0 and r["verim"] == []
+
+
+def test_eksi_fiyatta_zorunlu_su_en_az_gucle_gecer():
+    # 12 m3/s geçmek zorunda. 8 + 4: 5,1012 MW; 6 + 6: 5,0031 MW, saatte 98,1 TL daha az zarar
+    s = replace(santral(A, B), savak_maks_m3s=0)
+    x = senaryo(s, [-1000, 1000], 12, bas=1.0, en_az=1.0, en_cok=1.0)
+    plan = planla(x)
+    assert plan.unite_debisi_m3s[0] == pytest.approx((6, 6), abs=1e-6)
+    assert plan.unite_debisi_m3s[1] == pytest.approx((8, 4), abs=1e-6)
+    assert plan.gelir_adim_tl == pytest.approx([-5003.1, 5101.2], rel=1e-6)
+
+
+@pytest.mark.parametrize("fiyat", [[900, -800, -1500, 1200, -300], [-200, -900, 400, -50, -1000]])
+def test_eksi_fiyatli_plan_sayimla_ayni(fiyat):
+    a = A | {"start_gideri_tl": 300, "en_az_calisma_saat": 2}
+    b = B | {"durdurma_gideri_tl": 100, "yasak_bolgeler": [[3.5, 5]], "en_az_calisma_saat": 1}
+    kat = 0.0018  # 0,5 m3/s x 1 saat; giriş 10 m3/s, savak yok
+    s = replace(santral(a, b), savak_maks_m3s=0)
+    x = senaryo(s, fiyat, 10, 6 * kat, 0.0, 12 * kat, 4 * kat)
+    birimler = [(range(8, 17), 0.9, 300, 0, 2, 1), ((6, 7, 10, 11, 12), 0.8, 0, 100, 1, 1)]
+    en_iyi = en_iyi_sayimla(fiyat, 20, 6, 0, 12, 4, birimler)
+    kaskat = planla_kaskat(Kaskat("k", (x,)))
+    plan = kaskat.santraller[0]
+    assert not plan.ihlaller
+    ciro = 5 * 5.1 * max(map(abs, fiyat))
+    assert plan.gelir_tl >= en_iyi - 1.5e-3 * ciro
+    assert kaskat.ust_sinir_tl >= en_iyi - 1e-6 * ciro
+
+
+def test_anma_dususunde_calisamayan_unite_yuksek_golde_calisir():
+    # Anma 50 m, üniteler 60-70 m ister, göl 65 m verir: 9,81 x 65 x (8 x 0,9 + 4 x 0,8) / 1000
+    dusu = {"dusu_min_m": 60, "dusu_maks_m": 70, "etiket_mw": 9}
+    s = santral(A | dusu, B | dusu)
+    x = senaryo(s, [1000], 12, bas=1.0, en_az=1.0, en_cok=1.0 + 1e-9, egri=((0, 65), (2, 65)))
+    plan = planla(x)
+    assert plan.guc_mw[0] == pytest.approx(6.63156, abs=1e-6) and not plan.ihlaller
+    # Tersi: anma düşüsünde çalışan ünite göl yüksekken sınırının dışındadır, çalıştırılmaz
+    b = B | {"dusu_maks_m": 55}
+    x = replace(x, santral=santral(A | {"etiket_mw": 9}, b))
+    plan = planla(x)
+    assert plan.unite_debisi_m3s[0] == pytest.approx((8, 0)) and not plan.ihlaller
+    assert plan.guc_mw[0] == pytest.approx(9.81 * 65 * 8 * 0.9 / 1000)
+
+
+@pytest.mark.parametrize("farkli", [False, True])
+def test_debi_sabitken_dusu_artinca_guc_azalmaz(farkli):
+    """#54: ortak boruda tek ünite çalışırken jeneratör sınırı gücü aşağı sıçratmaz."""
+    if farkli:  # tam debide 12 m kayıp; A tek başına 8 m3/s: 50 - 12 (8/14)^2 = 46,08163 m
+        s = santral(A, B, boru_kaybi_m=12)
+        beklenen = 9.81 * 8 * 46.0816326531 * 0.9 / 1000
+
+        def guc(h, tek=True):
+            return sum(unite_gucleri_mw(s, (8, 0) if tek else (8, 6), h))
+    else:  # iki eş ünite, tek ünite 10 m3/s: 50 - 12 / 4 = 47 m
+        s = Santral(50, 0.9, 20, makine=Makine("sabit", unite_sayisi=2, boru_kaybi_m=12))
+        beklenen = 9.81 * 10 * 47 * 0.9 / 1000
+
+        def guc(h, tek=True):
+            return santral_gucu_mw(s, 10 if tek else 20, 1 if tek else 2, h)
+
+    assert guc(50) == pytest.approx(beklenen, rel=1e-9)
+    for tek in (True, False):
+        seri = [guc(h, tek) for h in np.arange(45, 70, 0.01)]
+        assert min(np.diff(seri)) >= -1e-9
+    assert guc(65) == pytest.approx(beklenen, rel=1e-9)  # sınır, tek ünitenin anma düşüsündeki gücü
+    if farkli:  # plan eğrisi de aynı sınırı kullanır
+        assert paylastir(s, (0,), [8.0], [50.01])[1][0] == pytest.approx(beklenen, rel=1e-9)
 
 
 def test_uc_unitede_paylasim_sayimla_ayni():
@@ -156,8 +247,11 @@ def test_performans_tablosunun_disinda_plan_yok_simulator_bildirir():
     assert ihlal.miktar == pytest.approx(10)
     # Kenardaki verimle hesaplanır: 60 m satırında 0,90
     assert sonuc.guc_mw[0] == pytest.approx(9.81 * 6 * 70 * 0.9 / 1000)
-    with pytest.raises(SenaryoHatasi, match="Hiçbir ünite çalışamıyor"):
-        planla(x)
+    x = replace(x, rezervuar=Rezervuar(0.5, 1.0, 1.0, 1.0))
+    plan = planla(x)  # plan üniteyi çalıştırmaz, suyu savaklar
+    assert plan.enerji_mwh == 0 and plan.savak_m3s == pytest.approx([6]) and not plan.ihlaller
+    with pytest.raises(CozumYok):
+        planla(replace(x, santral=replace(s, savak_maks_m3s=0)))
 
 
 def en_iyi_sayimla(fiyat, giris_birim, bas, en_az, en_cok, son, uniteler, birim=0.5):
@@ -289,6 +383,17 @@ def test_acma_kapama_giderleri_gelirden_duser():
     # A iki kez açılır, iki kez durur; B başta durur (gideri yok), sonda açılır
     assert r.start_gideri_tl == 2 * 700 + 2 * 50 + 30
     assert r.start_sayisi == 3
+    # Hesap izi açma ve durdurma giderini ayrı yazar: 2. saatte yalnız A durur
+    seri = {"turbin": r.turbin_m3s, "savak": r.savak_m3s, "hacim": r.hacim_hm3, "guc": r.guc_mw}
+    seri |= {"gelir": r.gelir_adim_tl, "unite": r.unite, "unite_debi": r.unite_debisi_m3s}
+    for t, giderler in enumerate([(700, 0), (0, 50), (700, 0), (30, 50)]):
+        z = iz(Kaskat("k", (x,)), [seri | {"ustten": [0] * 4}], 0, t, r.gelir_tl)["satirlar"]
+        z = {y["kimlik"]: y for y in z}
+        assert "HES-GELIR-01" not in z
+        g = z["HES-GELIR-02"]
+        assert tuple(g["degerler"][3:]) == giderler and g["tutuyor"]
+        assert g["yerine"] == pytest.approx(1000 * r.guc_mw[t] - sum(giderler))
+    assert g["not"] == "A durdu (50 TL), B açıldı (30 TL)."
     enerji = 9.81 * 50 / 1000 * (16 * 0.9 + 3 * 0.8)
     assert r.gelir_tl == pytest.approx(enerji * 1000 - r.start_gideri_tl)
     assert not r.ihlaller
@@ -310,10 +415,11 @@ def test_degisken_dusude_paylasim_gercek_dusuyle_yapilir():
         assert r.guc_mw[t] == pytest.approx(en_iyi, rel=1e-6)
 
 
-def test_uzun_donem_ve_duz_isletme_kurallara_uyar():
+@pytest.mark.parametrize("taban", [1500, 500])  # 500: fiyat bazı saatlerde eksiye düşer
+def test_uzun_donem_ve_duz_isletme_kurallara_uyar(taban):
     a = A | {"en_az_calisma_saat": 3, "en_az_durus_saat": 2, "start_gideri_tl": 400}
     s = santral(a, a | {"kimlik": "A2"}, B | {"yasak_bolgeler": [[3.5, 4.5]]}, boru_kaybi_m=2)
-    fiyat = [1500 + 900 * np.sin(t / 3.7) + 200 * np.cos(t * 1.3) for t in range(300)]
+    fiyat = [taban + 900 * np.sin(t / 3.7) + 200 * np.cos(t * 1.3) for t in range(300)]
     x = senaryo(s, fiyat, 9)
     kaskat, duz = planla_kaskat(Kaskat("k", (x,))), duz_isletme(x)
     plan = kaskat.santraller[0]

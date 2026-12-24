@@ -10,8 +10,10 @@ jeneratör verimi, iletim kaybı, durumu, yasak debi aralıkları, açma ve durd
 süresi (saat) vardır.
 
 - Etiket gücü jeneratör çıkışındadır ve yazılırsa üretimi sınırlar. Yazılmazsa 0005'teki gibi, anma düşüsünde
-  ulaşılan en büyük güç yalnız düşü anma değerinin üstündeyken sınır olur.
-- Bakımdaki veya arızalı ünite bütün dönemde çalışmaz. Dönem içinde başlayan bakım henüz yoktur.
+  ulaşılan en büyük güç yalnız düşü anma değerinin üstündeyken sınır olur. Bu güç, borudan yalnız o ünitenin suyu
+  geçerken bulunur (0010).
+- Bakımdaki veya arızalı ünite bütün dönemde çalışmaz. Hiçbir ünite çalışamıyorsa plan üretim yapmaz, su savaklanır;
+  savak yetmiyorsa plan yoktur. Dönem içinde başlayan bakım henüz yoktur.
 - Çalışan ünitenin debisi sıfırdan büyüktür. 0005'teki "su geçirmeden açık ünite" burada yoktur.
 - Santralin türbin debisi ünitelerin toplamı, verimi debiyle ağırlıklı ortalamasıdır. Dosyada farklı bir değer varsa
   model hata verir, sessizce düzeltmez.
@@ -33,8 +35,11 @@ en çok  Σ min(ρ g q_j H η_j(q_j, H) / 10⁶, etiket_j)      Σ q_j = Q,  q_j
 
 Yasak bölgeler üniteyi ayrı aralıklara böler; her aralık seçimi ayrı çözülür. Başlangıç noktaları orantılı bölüşüm ve
 kafes üzerinde dinamik programlamadır; sonra debi ünite çiftleri arasında kaydırılarak iyileştirilir. Verim eğrileri
-iç bükey olmadığından üç ve daha çok ünitede genel en iyi kanıtlanmaz. Testte 0,05 m³/s adımlı tam sayımla
+iç bükey olmadığından üç ve daha çok ünitede genel en iyi kanıtlanmaz; bu durumda ekranda üst sınır da yazılmaz. Testte 0,05 m³/s adımlı tam sayımla
 karşılaştırılır.
+
+Fiyatın eksi olduğu saatte geçmesi zorunlu su en az güçle geçirilir: aynı debide en az gücü veren paylaşım seçilir, plan
+da bu eğriyi ayrı seçenek olarak görür.
 
 ## Plan
 
@@ -43,13 +48,18 @@ tam sayılı modelin kararıdır; her birlikte çalışma durumunun kendi güç 
 başına yazılır. En çok 64 birlikte çalışma durumu olabilir. Sayılardan ünitelere geçerken en uzun çalışan önce durur.
 
 Göl seviyesi düşüyü değiştiriyorsa çalışma kararı 0010'daki yinelemeyle, paylaşım ise her adımın kendi düşüsüyle
-yapılır. Sınırlara uyan plan, geliri düşük olsa da uymayandan önce gelir. Kalan ihlal "Model denetimi"nde görünür.
+yapılır. Güç eğrileri, düşü sınırları ve performans tablosu modeldeki düşüden değil planın kendi düşüsünden okunur: önce
+başlangıç seviyesi, sonra önceki turun ortalaması. Plan yine de bir ünitenin düşü sınırını geçiyorsa dönemin en düşük ve
+en yüksek düşüsüyle de denenir. Dönem içinde her saat ayrı düşü sınırı kullanılmaz; göl sınırın iki yanında gidip
+geliyorsa daha iyi bir plan kaçabilir. Sınırlara uyan plan, geliri düşük olsa da uymayandan önce gelir. Kalan ihlal "Model denetimi"nde görünür.
 
 ## Doğrulama
 
 - El hesabı: A 4-8 m³/s η 0,90, B 3-6 m³/s η 0,80, 50 m, 12 m³/s. En iyi 8 + 4: 5,1012 MW; eşit 6 + 6: 5,0031 MW.
 - İki farklı ünite, beş adım: bütün 0,5 m³/s katları, açma ve durdurma gideri, en az süreler ve yasak bölgeyle ayrı
   yazılmış bir sayım. Gelir farkı en çok %0,15.
+- Eksi fiyat, 12 m³/s zorunlu: 6 + 6 ile saatte 5003,1 TL zarar, 8 + 4 ile 5101,2 TL. Beş adımda aynı sayımla kıyas.
+- Düşü 45-70 m arasında 1 cm artarken güç hiç azalmaz (eş ve farklı ünite, 12 m kayıp).
 - Eş iki ünite, eski modelle ve tek tek yazılarak: aynı debide aynı güç.
 
 ## Hesaplanmayanlar
