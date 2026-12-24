@@ -48,6 +48,7 @@ main { padding: 14px 18px 32px; }
 .denetim, .veri-kaynagi { list-style: none; margin: 8px 0; padding: 0 10px; background: #fff; border: 1px solid var(--cizgi); border-radius: 7px; }
 .denetim li { display: grid; grid-template-columns: 20px 1fr; gap: 9px; padding: 8px 0; } .denetim li + li, .veri-kaynagi li + li { border-top: 1px solid #e3eaf3; }
 .denetim i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 12px/1 "Segoe UI", system-ui, sans-serif; background: #6b7890; }
+.denetim .notr i { background: #2b659c; }
 .denetim .gecti i { background: #23814a; } .denetim .kaldi i { background: var(--hata); }
 .denetim b { font-weight: 600; } .denetim .sonuc { float: right; font-size: 13px; color: var(--soluk); } .denetim .gecti .sonuc { color: #1b6a3b; } .denetim .kaldi .sonuc { color: var(--hata); font-weight: 600; }
 #panel small { display: block; color: var(--soluk); font-size: 12.8px; line-height: 1.35; }

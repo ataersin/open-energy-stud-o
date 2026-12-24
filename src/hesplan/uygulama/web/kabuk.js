@@ -93,22 +93,23 @@ function cubukCiz(p) {
 
 // ---- Sağ panel ----
 const panelGorunur = () => u.gorunum() !== "baslangic" && (panelAcik ?? (!DAR.matches && u.gorunum() !== "harita"));
-const DURUM = { gecti: ["✓", "Geçti"], kaldi: ["✕", "Kaldı"], belirsiz: ["?", "Belirsiz"] };
+const DURUM = { gecti: ["✓", "Geçti"], kaldi: ["✕", "Kaldı"], belirsiz: ["?", "Belirsiz"], bilgi: ["i", "Bilgi"] };
 const SONUC = { yok: ["Hesaplanmadı", ""], suruyor: ["Hesaplanıyor", "mavi"], hata: ["Çözülemedi", "kotu"], eski: ["Güncelliğini yitirdi", ""], guncel: ["Güncel", "iyi"] };
 // Çok küçük farklar sıfır gibi görünmesin
 const olculen = (x) => x === 0 ? "0" : Math.abs(x) < 0.001 ? "0,001'den küçük" : sayi(x, x < 1 ? 3 : 2);
 
 function denetimSekmesi() {
   const s = u.sonuc(), [ad, sinif] = SONUC[s.durum], d = s.veri?.denetim;
-  const satir = (m) => h("li", { class: m.durum }, h("i", { "aria-hidden": "true" }, DURUM[m.durum][0]), h("div", {}, h("b", {}, m.ad), h("span", { class: "sonuc" }, DURUM[m.durum][1]), h("small", {}, m.aciklama + (m.deger === null ? "" : `. En büyük fark ${olculen(m.deger)}${m.birim === "%" ? "%" : ` ${m.birim}`}${m.tolerans ? `, sınır ${m.tolerans < 0.001 ? "0,000001" : sayi(m.tolerans)} ${m.birim}` : ""}`) + ".")));
+  const satir = (m) => h("li", { class: m.durum === "bilgi" ? "notr" : m.durum }, h("i", { "aria-hidden": "true" }, DURUM[m.durum][0]), h("div", {}, h("b", {}, m.ad), h("span", { class: "sonuc" }, DURUM[m.durum][1]), h("small", {}, m.aciklama + (m.deger === null ? "" : `. En büyük fark ${olculen(m.deger)}${m.birim === "%" ? "%" : ` ${m.birim}`}${m.tolerans ? `, sınır ${m.tolerans < 0.001 ? "0,000001" : sayi(m.tolerans)} ${m.birim}` : ""}`) + ".")));
   return [h("div", { class: "ust" }, h("h2", {}, "Model denetimi"), h("span", { class: `rozet ${sinif}`, id: "sonuc-durumu" }, ad)),
     s.ad && not(s.ad),
     s.durum === "hata" && h("p", { class: "bilgi hata" }, s.hata), s.durum === "eski" && bilgi("Girdiler bu sonuçtan sonra değişti. Aşağıdaki denetim eski girdiler içindir."),
     s.durum === "yok" && not("Plan hesaplanınca su dengesi ve sınırlar burada denetlenir."),
     d && h("ul", { class: "denetim" }, d.maddeler.map(satir)), s.veri && !d && bilgi("Bu sonuç eski bir sürümle hesaplandı, denetimi yok. Yeniden çözün."),
     d && not("Bu denetim planın modele uyduğunu gösterir. Modelin gerçek santrale uyduğunu göstermez."),
-    h("h2", {}, "Kullanılan veri"), h("ul", { class: "veri-kaynagi" }, u.veriKaynaklari().map(([tur, ad2, metin]) => h("li", {}, h("b", {}, ad2), h("span", { class: `etiket ${tur}` }, { olcum: "Ölçüm", tahmin: "Tahmin", varsayim: "Varsayım", sentetik: "Sentetik", girdi: "Girdi" }[tur]), h("small", {}, metin))))];
+    s.veri && kaynakListesi("Kullanılan veri", s.kaynaklar), s.durum !== "guncel" && kaynakListesi("Sonraki hesabın verisi", u.veriKaynaklari())];
 }
+const kaynakListesi = (baslik, liste) => [h("h2", {}, baslik), h("ul", { class: "veri-kaynagi" }, liste.map(([tur, ad2, metin]) => h("li", {}, h("b", {}, ad2), h("span", { class: `etiket ${tur}` }, { olcum: "Ölçüm", tahmin: "Tahmin", varsayim: "Varsayım", sentetik: "Sentetik", girdi: "Girdi" }[tur]), h("small", {}, metin))))];
 function ozellikSekmesi() {
   const p = u.proje(), i = u.secili(), s = p.santraller[i], st = s.santral, r = s.rezervuar, t = tesis(i), m = st.makine;
   // Alanlar projedeki değeri doğrudan değiştirir, ayrı kopya tutulmaz
@@ -140,6 +141,6 @@ export function panelCiz() {
   const sec = (k, odakla) => { sekme = k; panelCiz(); if (odakla) $(`#ps-${k}`).focus(); }, adlar = Object.keys(SEKMELER);
   panel.replaceChildren(h("div", { role: "tablist", "aria-label": "Sağ panel" }, adlar.map((k, j) => h("button", { id: `ps-${k}`, role: "tab", "aria-selected": String(k === sekme), "aria-controls": "panel-ic", tabindex: k === sekme ? 0 : -1, onclick: () => sec(k), onkeydown: (o) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[o.key]; if (d) sec(adlar[(j + d + adlar.length) % adlar.length], true); } }, SEKMELER[k][0])),
     h("button", { class: "kapat", "aria-label": "Sağ paneli kapat", onclick: () => { panelAcik = false; panelCiz(); dugme.focus(); } }, "✕")),
-    h("div", { id: "panel-ic", role: "tabpanel", "aria-labelledby": `ps-${sekme}` }, ...SEKMELER[sekme][1]().flat().filter(Boolean)));
+    h("div", { id: "panel-ic", role: "tabpanel", "aria-labelledby": `ps-${sekme}` }, ...SEKMELER[sekme][1]().flat(2).filter(Boolean)));
   panel.scrollTop = kaydir; if (odak) document.getElementById(odak)?.focus({ preventScroll: true });
 }

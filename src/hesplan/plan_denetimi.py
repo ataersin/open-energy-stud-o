@@ -7,7 +7,7 @@ gösterir, modelin gerçek santrale uyduğunu göstermez. Kurallar: docs/kararla
 from hesplan.kaskat import Kaskat, KaskatSonucu
 from hesplan.simulator import DEBI_TOLERANSI_M3S, HACIM_TOLERANSI_HM3
 
-GECTI, KALDI, BELIRSIZ = "gecti", "kaldi", "belirsiz"
+GECTI, KALDI, BELIRSIZ, BILGI = "gecti", "kaldi", "belirsiz", "bilgi"
 SU_DENGESI_TOLERANSI_M3 = 1.0
 HM3_M3 = 1e6
 
@@ -47,12 +47,13 @@ def denetle(kaskat: Kaskat, plan: KaskatSonucu) -> dict:
     ]
     santraller = [s.santral for s in kaskat.santraller]
     for ad, (turler, tolerans, birim, carpan) in SINIRLAR.items():
-        if ad == "Savak kapasitesi" and all(s.savak_maks_m3s is None for s in santraller):
-            maddeler.append(_madde(ad, BELIRSIZ, "Savak kapasitesi yazılmadı, sınırsız sayıldı"))
-            continue
         if ad == "Ünite süreleri" and all(s.makine is None for s in santraller):
             continue
-        maddeler.append(_sinir(kaskat, plan, ad, turler, tolerans, birim, carpan))
+        madde = _sinir(kaskat, plan, ad, turler, tolerans, birim, carpan)
+        yazilmayan = [s.ad for s in kaskat.santraller if s.santral.savak_maks_m3s is None]
+        if ad == "Savak kapasitesi" and madde["durum"] == GECTI and yazilmayan:
+            madde = _madde(ad, BELIRSIZ, f"Kapasitesi yazılmadı: {', '.join(yazilmayan)}")
+        maddeler.append(madde)
     yontem, cozum = _cozum(kaskat, plan)
     return {"yontem": yontem, "maddeler": [*maddeler, cozum]}
 
@@ -93,14 +94,9 @@ def _cozum(kaskat, plan) -> tuple[str, dict]:
         if plan.ust_sinir_tl is None or kaskat.santraller[0].adim_sayisi > 240:
             return yontem, _madde(ad, BELIRSIZ, "Uzun dönemde üst sınır yeterince sıkı değil")
         uzaklik = 100 * (plan.ust_sinir_tl - plan.gelir_tl) / max(1.0, abs(plan.ust_sinir_tl))
-        return yontem, _madde(
-            ad,
-            GECTI,
-            "Bu modelde olabilecek en yüksek gelire en çok bu kadar uzak",
-            uzaklik,
-            None,
-            "%",
-        )
-    return "Doğrusal program (HiGHS)", _madde(
-        ad, GECTI, "Bu model ve fiyatla en yüksek gelirli plan", 0.0, None, "%"
-    )
+        aciklama = "Gelir, aşılamayacak üst sınırın en çok bu kadar altında"
+        return yontem, _madde(ad, BILGI, aciklama, uzaklik, None, "%")
+    yontem = "Doğrusal program (HiGHS)"
+    if not plan.en_iyi:
+        return yontem, _madde(ad, BELIRSIZ, "Planın en iyi olduğu kanıtlanmadı")
+    return yontem, _madde(ad, BILGI, "Çözücüye göre bu model ve fiyatla en yüksek gelirli plan")

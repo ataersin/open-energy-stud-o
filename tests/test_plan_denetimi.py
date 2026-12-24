@@ -1,9 +1,11 @@
 """Model denetimi. İhlaller bilerek kurulan planlardan, miktarları elle hesaplanır."""
 
+from dataclasses import replace
+
 import pytest
 
 from hesplan import plan_denetimi
-from hesplan.kaskat import Kaskat, simule_kaskat
+from hesplan.kaskat import Baglanti, Kaskat, simule_kaskat
 from hesplan.makine import Makine
 from hesplan.planlayici import planla_kaskat
 
@@ -31,6 +33,8 @@ def denetle(ornek):
 
 def test_sinirda_plan_gecer(denetle):
     d = denetle()
+    # Elle hazırlanan planın en iyi olduğu bilinmez
+    assert d.pop("En iyiye uzaklık")["durum"] == "belirsiz"
     assert {m["durum"] for m in d.values()} == {"gecti"}
     assert d["Su dengesi"]["deger"] < 1
     assert "Ünite süreleri" not in d  # makine tanımlı değil
@@ -74,3 +78,36 @@ def test_cozulen_plan_gecer(ornek):
     sonuc = plan_denetimi.denetle(k, planla_kaskat(k))
     assert "kaldi" not in {m["durum"] for m in sonuc["maddeler"]}
     assert sonuc["yontem"].startswith("Doğrusal")
+    assert sonuc["maddeler"][-1]["durum"] == "bilgi"
+
+
+@pytest.mark.parametrize(
+    ("savak", "sinirlar", "durum", "asim"),
+    [
+        (40, (50, None), "belirsiz", None),  # ikinci santralin sınırı bilinmiyor
+        (55, (50, None), "kaldi", 5),  # bilinen sınır aşıldıysa bilinmeyen onu gizlemez
+        (40, (50, 50), "gecti", 0),
+    ],
+)
+def test_kaskatta_savak_santral_santral_denetlenir(ornek, savak, sinirlar, durum, asim):
+    a, b = (
+        ornek(ad=ad, santral={"savak_maks_m3s": x})
+        for ad, x in zip(("Üst", "Alt"), sinirlar, strict=True)
+    )
+    n = a.adim_sayisi
+    k = Kaskat("ikili", (a, b), (Baglanti(1, (0,)),))
+    plan = simule_kaskat(k, [((0,) * n, (savak,) + (0,) * (n - 1)), ((0,) * n, (0,) * n)])
+    madde = {m["ad"]: m for m in plan_denetimi.denetle(k, plan)["maddeler"]}["Savak kapasitesi"]
+    assert madde["durum"] == durum
+    assert madde["deger"] == (None if asim is None else pytest.approx(asim))
+    assert ("Alt" in madde["aciklama"]) == (durum == "belirsiz")
+
+
+def test_uniteli_planda_uzaklik_bilgidir(ornek):
+    # Üst sınır gelirin 1,2 katı: 0,2 / 1,2 = %16,67
+    k = Kaskat("örnek", (ornek(santral={"makine": Makine()}),), ())
+    plan = planla_kaskat(k)
+    madde = plan_denetimi.denetle(k, replace(plan, ust_sinir_tl=1.2 * plan.gelir_tl))["maddeler"][
+        -1
+    ]
+    assert (madde["durum"], madde["deger"]) == ("bilgi", pytest.approx(100 / 6))

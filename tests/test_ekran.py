@@ -75,7 +75,7 @@ def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
         pytest.fail(f"Ekran açılmadı. Alınamayan: {alinamayan}, sayfa hatası: {hatalar}\n{e}")
     p.get_by_text("Örnek projeyle dene").click()
     p.get_by_role("button", name="Tek santral, 24 saat").click()
-    expect(p.locator("#santral-sec")).to_have_value("0")
+    expect(yaprak(p, "genel")).to_have_attribute("aria-current", "page")
     yield p
     p.close()
     s.shutdown()
@@ -270,7 +270,7 @@ def test_denetim_motorun_sonucunu_gosterir(sayfa):
         saatlik_coz(sayfa)
     beklenen = yanit.value.json()
     maddeler = beklenen["denetim"]["maddeler"]
-    ad = {"gecti": "Geçti", "kaldi": "Kaldı", "belirsiz": "Belirsiz"}
+    ad = {"gecti": "Geçti", "kaldi": "Kaldı", "belirsiz": "Belirsiz", "bilgi": "Bilgi"}
     satirlar = sayfa.locator("#panel .denetim li")
     expect(satirlar.locator("b")).to_have_text([m["ad"] for m in maddeler])
     expect(satirlar.locator(".sonuc")).to_have_text([ad[m["durum"]] for m in maddeler])
@@ -352,6 +352,31 @@ def test_proje_kaydedilip_acilir(sayfa):
     expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
     ekrana_git(sayfa, "model", "turbin")
     expect(debi).to_have_value("33")
+
+
+def test_eski_planin_veri_kaynagi_degismez(sayfa):
+    ekrana_git(sayfa, "plan", "takvim")
+    durum, listeler = sayfa.locator("#sonuc-durumu"), sayfa.locator("#panel .veri-kaynagi")
+    expect(durum).to_have_text("Güncel", timeout=30_000)
+    sayfa.get_by_role(
+        "button", name="Aylık", exact=True
+    ).click()  # aylık plan kendiliğinden çözülmez
+    sayfa.locator("#calistir").click()
+    expect(sayfa.locator("#panel")).to_contain_text("30 günlük plan", timeout=60_000)
+    expect(durum).to_have_text("Güncel", timeout=60_000)
+    expect(listeler).to_have_count(1)
+    expect(listeler).not_to_contain_text("Bugünkü akış")
+    akis = sayfa.locator("main").get_by_label("Ölçülen akış")
+    akis.fill("12")
+    akis.press("Tab")
+    expect(durum).to_have_text("Güncelliğini yitirdi")
+    expect(listeler).to_have_count(2)
+    expect(listeler.first).not_to_contain_text("Bugünkü akış")
+    expect(listeler.last).to_contain_text("Bugünkü akış")
+    sayfa.locator("#calistir").click()
+    expect(durum).to_have_text("Güncel", timeout=60_000)
+    expect(listeler).to_have_count(1)
+    expect(listeler).to_contain_text("Bugünkü akış")
 
 
 def test_iki_yol_korunur(sayfa):

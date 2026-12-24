@@ -38,10 +38,10 @@ let sonGosterilen = null;  // girdi değişince "güncelliğini yitirdi" denebil
 const planYeri = () => `${u.projeNo()}|${u.secili()}`, planAdi = (v) => `${v.gunler.length === 1 ? "24 saatlik plan" : `${v.gunler.length} günlük plan`}, ilk gün ${kisa(v.gunler[0].tarih)}`;
 export function durum() {
   const k = anahtar(), v = sonuclar.get(k);
-  if (v) { sonGosterilen = { yer: planYeri(), plan: v }; return { durum: "guncel", ad: planAdi(v), veri: v.sonuc }; }
+  if (v) { sonGosterilen = { yer: planYeri(), plan: v }; return { durum: "guncel", ad: planAdi(v), veri: v.sonuc, kaynaklar: v.kaynaklar }; }
   if (hesapliyor) return { durum: "suruyor" };
   if (hata?.k === k) return { durum: "hata", hata: hata.metin };
-  if (sonGosterilen?.yer === planYeri()) return { durum: "eski", ad: planAdi(sonGosterilen.plan), veri: sonGosterilen.plan.sonuc };
+  if (sonGosterilen?.yer === planYeri()) return { durum: "eski", ad: planAdi(sonGosterilen.plan), veri: sonGosterilen.plan.sonuc, kaynaklar: sonGosterilen.plan.kaynaklar };
   return { durum: "yok" };
 }
 export function veriKaynaklari() {
@@ -54,7 +54,8 @@ const denenen = new Set();  // hata veren girdi kendiliğinden yeniden denenmez
 async function hesapla(k) {
   if (hesapliyor) return;
   hesapliyor = true; denenen.add(k); u.bildir("Simülasyon sürüyor");
-  try { sonuclar.set(k, await u.istek("takvim", girdi())); secili = 0; hata = null; u.bildir("Simülasyon hazır."); }
+  const kaynaklar = veriKaynaklari();  // hesap anındaki kaynaklar sonuçla saklanır
+  try { sonuclar.set(k, { ...await u.istek("takvim", girdi()), kaynaklar }); secili = 0; hata = null; u.bildir("Simülasyon hazır."); }
   catch (e) { hata = { k, metin: e.message }; u.bildir(e.message, true); }
   finally { hesapliyor = false; }
   if (["takvim", "teklif"].includes(u.gorunum())) u.ciz(); else u.agac();

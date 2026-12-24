@@ -136,7 +136,7 @@ function sonucDurumu() {
   const c = seciliCalisma(), ad = c?.ad;
   if (hesapliyor) return { durum: "suruyor" };
   if (sonHata && sonHata.model === modelMetni(hesapModeli())) return { durum: "hata", hata: sonHata.metin };
-  return c ? { durum: guncelMi(c) ? "guncel" : "eski", ad, veri: c.sonuc } : { durum: "yok" };
+  return c ? { durum: guncelMi(c) ? "guncel" : "eski", ad, veri: c.sonuc, kaynaklar: veriKaynaklari() } : { durum: "yok" };
 }
 function veriKaynaklari() {
   if (!SAATLIK.includes(gorunum)) return takvim.veriKaynaklari();
