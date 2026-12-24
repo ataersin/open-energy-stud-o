@@ -218,6 +218,12 @@ def test_kullanilmamasi_gereken_model_aylik_akisa_karismaz():
         ("Yağış mm", "Sıcaklık °C", "Debi m3 / h", False),
         ("Yağış mm", "Sıcaklık °C", "Debi hm³", False),
         ("Yağış inch", "Sıcaklık °C", "Debi m3/s", False),
+        ("Yağış (günlük toplam, mm)", "Sıcaklık °C", "Debi m3/s", True),
+        ("Yağış (m)", "Sıcaklık °C", "Debi m3/s", False),
+        ("Precip [m]", "Sıcaklık °C", "Debi m3/s", False),
+        ("Yağış m", "Sıcaklık °C", "Debi m3/s", False),
+        ("Yağış mm", "Sıcaklık (R)", "Debi m3/s", False),
+        ("Yağış mm", "Sıcaklık °C", "Debi [gpm]", False),
     ],
 )
 def test_birimler(yagis, sicaklik, debi, olur):

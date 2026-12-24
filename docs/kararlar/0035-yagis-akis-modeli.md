@@ -17,7 +17,7 @@ yeniden yazıldı, kod alınmadı.
 
 ## Veri
 
-- Günlük tablo: tarih, yağış mm, sıcaklık °C, debi m³/s. En az 4 yıl. Başlıkta mm/saat, inç, K, m³/gün, l/s gibi başka
+- Günlük tablo: tarih, yağış mm, sıcaklık °C, debi m³/s. En az 4 yıl. Başlıkta mm/saat, inç, K, m, m³/gün, l/s gibi başka
   bir birim yazıyorsa dosya reddedilir; dönüştürülmez. Birim hiç yazılmamışsa mm/gün, °C ve m³/s sayılır ve ekranda söylenir.
   Tekrar eden gün ve okunamayan tarih de reddedilir.
 - Yağış ve sıcaklıkta en çok %5 boş gün kabul edilir: yağış sıfır, sıcaklık komşu günlerden alınır ve ekranda yazılır.

@@ -42,7 +42,7 @@ _BIRIM = {
 }
 # Birime benzeyen her sözcük; izinli değilse sütun reddedilir
 _BIRIM_GIBI = (
-    r".*/.*|[°º].*|mm.*|cm|inch|inches|m3.*|hm3.*|dm3.*|l|lt|litre|ft3?|cfs|cms|mcm|h|saat.*|hour.*|"
+    r".*/.*|[°º].*|mm.*|cm|inch|inches|m3.*|hm3.*|dm3.*|m|metre|meter|l|lt|litre|ft3?|cfs|cms|mcm|h|saat.*|hour.*|"
     r"kelvin|fahrenheit|celsius"
 )
 
@@ -57,7 +57,10 @@ def _birim_yazili(baslik: str, ad: str) -> bool:
     desen = _BIRIM_GIBI + ("|[cfk]" if ad == "sicaklik" else "")
     birimler = [x for x in sozcukler if re.fullmatch(desen, x)]
     uygun = [x in _BIRIM[ad] for x in birimler]
-    if not all(uygun) or (not uygun and "in" in sozcukler):
+    # Ayraç içi birim yeridir: izinli birim içermeyen "(m)" veya "[kg]" birimsiz sayılmaz
+    ayraclar = [re.split(r"[\s,;]+", x) for x in re.findall(r"[(\[{]([^)\]}]*)", b)]
+    taninmayan = any(not _BIRIM[ad] & {x.strip(".:") for x in a} for a in ayraclar)
+    if taninmayan or not all(uygun) or (not uygun and "in" in sozcukler):
         raise SenaryoHatasi(
             f"Birim uygun değil: {baslik!r}. Yağış mm/gün, sıcaklık °C, debi m³/s olmalı"
         )
