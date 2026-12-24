@@ -28,8 +28,8 @@ saatlik motorun kendi güç fonksiyonundan çıkan eğriyi kullanır:
   biriktirdiği için iki yük arasında dönüşümlü çalışılabilir; zarf bunu anlatır.
 - Güç bir debiden sonra azalsa da eğri türbinin geçirebildiği son debiye kadar sürer: su geçirme kapasitesi ile
   en yüksek güç aynı şey değildir.
-- Fiyat eksiyken (üretmek zarar) savak serbestse üretilmez; değilse su, dur-tam yük dönüşümüyle en az enerjiyle
-  geçirilir. Bu saatlerde eğri yerine 0 ile tam yük arasındaki doğru kullanılır.
+- Fiyat eksiyken (üretmek zarar) savak serbestse üretilmez; değilse su en az enerjiyle
+  geçirilir. Bu saatlerde çalışma noktalarının (her ünite sayısı dahil) alt dışbükey zarfı kullanılır.
 - Zarf, en büyük gücün binde birinden az hatayla birkaç doğru parçasına indirilir.
 
 48 santral durumunda, her biri iki fiyatla (4 türbin tipi, 1-2 ünite, %35, %70, %100 akış, boru kaybı %0 ve %5, düz ve gün içi değişen

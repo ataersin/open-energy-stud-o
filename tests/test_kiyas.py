@@ -520,6 +520,28 @@ def test_eksi_fiyatta_su_az_enerjiyle_gecirilir(dusu):
     assert fizibilite._aylik(plan, egri.uret(plan))[1].sum() == pytest.approx(-1800 * 4 * 365)
 
 
+def test_eksi_fiyatta_verimsiz_yuk_secilir():
+    # Verim %40 yükte 0,3, tam yükte 0,9. Gelen 4 m3/s'yi sürekli %40 yükte geçirmek en az zarar:
+    # 9,81 x 4 x 100 x 0,3 / 1000 = 1,1772 MW; yılda 10312,272 MWh ve -1.031.227,2 TL
+    makine = {"turbin_tipi": "ozel", "verim_egrisi": [[0.4, 0.3], [1, 0.9]]}
+    s = {"net_dusu_m": 100, "verim": 0.9, "turbin_maks_m3s": 10, "savak_maks_m3s": 0}
+    g = {"santral": s | {"makine": makine}, "rezervuar": {"min_hm3": 0, "maks_hm3": 1}}
+    mw, tl = yillik(g, 4, 0, -100)
+    assert 8760 * mw == pytest.approx(10312.272)
+    assert 8760 * tl == pytest.approx(-1031227.2)
+    # Bakımda kalan ünitenin alt zarfı: 2 ünitenin 1'i açıkken en çok 5 m3/s geçer
+    egri = fizibilite._guc(
+        fizibilite._oku(g),
+        10,
+        None,
+        {"santral": s | {"makine": makine | {"unite_sayisi": 2}}},
+        1,
+    )
+    # Açık ünite %40 yükte (2 m3/s): 9,81 x 2 x 100 x 0,3 / 1000
+    assert np.interp(2, *egri.alt) == pytest.approx(0.5886)
+    assert egri.alt[0][-1] == pytest.approx(5)
+
+
 def test_bakimda_kapali_unitenin_verimi_kullanilmaz():
     # İki eş 10 m3/s ünite, verim %50 yükte 0,9, %100 yükte 0,6; toplam 10 m3/s, düşü 100 m
     makine = {

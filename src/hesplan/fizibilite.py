@@ -232,31 +232,24 @@ def _yil_plani(
         egri = _Guc(
             debi * net, net, ref, np.array([0, debi]), np.array([0, debi * net]), np.full(2, net)
         )
-    dq = np.diff(egri.debi)
     birim_mw = egri.guc[1] / egri.debi[1]  # ilk parçada 1 m3/s = 1 birim güç
     mw = egri.guc / birim_mw
-    egim, genislik = np.outer(np.diff(mw) / dq, np.ones(n)), np.outer(dq, np.ones(n))
-    if bakim is not None:
-        kapali, az = bakim
-        dq2 = np.diff(az.debi) if az else np.zeros(1)
-        fazla = max(0, len(dq2) - len(dq))
-        egim, genislik = (np.pad(x, ((0, fazla), (0, 0))) for x in (egim, genislik))
-        egim[:, kapali] = genislik[:, kapali] = 0
-        if az:
-            egim[: len(dq2), kapali] = (np.diff(az.guc) / birim_mw / dq2)[:, None]
-            genislik[: len(dq2), kapali] = dq2[:, None]
-    # Ucuz saatte az güçle su geçirmek kazandırır: fiyat eksiyken eğri değil, 0 ile tam yük arasındaki
-    # kiriş geçerlidir (`_Guc.anlik`). İçbükey eğride parçalar eksi fiyatla ters sırada dolardı.
-    eksi = f < 0
-    if eksi.any():
-        tam_debi = genislik[:, eksi].sum(axis=0)
-        tam_guc = (egim * genislik)[:, eksi].sum(axis=0)
-        egim[:, eksi] = genislik[:, eksi] = 0
-        egim[0, eksi] = tam_guc / np.maximum(tam_debi, 1e-9)
-        genislik[0, eksi] = tam_debi
+    eksi, kapali = f < 0, np.zeros(n, bool) if bakim is None else bakim[0]
+    az = bakim[1] if bakim else None
+    gruplar = [  # adımlar ve o adımlarda geçerli debi-güç noktaları
+        (~kapali & ~eksi, egri.debi, egri.guc),
+        (~kapali & eksi, *egri.alt),
+        *([(kapali & ~eksi, az.debi, az.guc), (kapali & eksi, *az.alt)] if az else []),
+    ]
+    gruplar = [x for x in gruplar if x[0].any()]
+    parca = max((len(q) - 1 for _, q, _ in gruplar), default=1)
+    egim, genislik = np.zeros((parca, n)), np.zeros((parca, n))
+    for adimlar, q, p in gruplar:
+        dq = np.diff(q)
+        egim[: len(dq), adimlar] = (np.diff(p) / dq / birim_mw)[:, None]
+        genislik[: len(dq), adimlar] = dq[:, None]
     tepe = int(np.argmax(mw))
     taban = np.vstack([np.zeros(n), np.cumsum(genislik, axis=0)[:-1]])
-    parca = len(egim)
     esitlik = sparse.hstack([hm3 * birim] * (parca + 1) + [birim - onceki], format="csc")
     gelen = hm3 * np.repeat(akis - can if baypas else akis, adim)
     en_az_birak = {}
@@ -448,12 +441,16 @@ class _Guc:
     debi: np.ndarray  # eğrinin noktaları; aralar doğrusal
     guc: np.ndarray
     dusu: np.ndarray  # o debideki net düşü, m
+    alt_zarf: tuple[np.ndarray, np.ndarray] | None = None  # debi, güç; yoksa 0-tam yük doğrusu
+
+    @property
+    def alt(self) -> tuple[np.ndarray, np.ndarray]:
+        """Aynı suyu en az üretimle geçiren çalışma: eksi fiyatlı saatlerin dışbükey eğrisi."""
+        return self.alt_zarf or (self.debi[[0, -1]], self.guc[[0, -1]])
 
     def anlik(self, debi: np.ndarray, fiyat: np.ndarray) -> np.ndarray:
-        """Anma düşüsündeki güç, MW. Fiyat eksiyse aynı su, dur-tam yük dönüşümüyle en az üretimle
-        geçirilir."""
-        kiris = debi * self.guc[-1] / self.debi[-1]
-        return np.where(fiyat < 0, kiris, np.interp(debi, self.debi, self.guc))
+        """Anma düşüsündeki güç, MW. Fiyat eksiyse aynı su en az üretimle geçirilir."""
+        return np.where(fiyat < 0, np.interp(debi, *self.alt), np.interp(debi, self.debi, self.guc))
 
     def uret(self, plan: dict, bakim=None) -> np.ndarray:
         """Planın her üç saatteki gücü, MW. Göl seviyesi değişiyorsa net düşüyle orantılanır."""
@@ -484,7 +481,7 @@ def _guc(
         q = np.array([0.0, debi])
         dusu, mw = np.full(2, net), 9.81 * q * net * o["verim"] / 1000
     else:
-        q, mw, dusu = _makine_egrisi(o, debi, cap, g["santral"]["verim"], makine)
+        q, mw, dusu, alt = _makine_egrisi(o, debi, cap, g["santral"]["verim"], makine)
     en_cok = float(mw.max())
     iletim, hat = g["santral"].get("iletim_kaybi_orani") or 0.0, g.get("hat") or {}
     if not iletim and hat.get("kv") and hat.get("km"):
@@ -492,15 +489,16 @@ def _guc(
     if not makine:
         mw = mw * (1 - iletim)
     elif iletim or acik_unite:  # motor verim tavanını iletim kaybından sonra uygular
-        q, mw, dusu = _makine_egrisi(
+        q, mw, dusu, alt = _makine_egrisi(
             o, debi, cap, g["santral"]["verim"], makine, iletim, acik_unite
         )
-    return _Guc(en_cok, net, o["brut"], q, mw, dusu)
+    return _Guc(en_cok, net, o["brut"], q, mw, dusu, alt if makine else None)
 
 
 def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
     """Her debide en iyi ünite sayısıyla güç. Göl suyu biriktirdiği için iki çalışma noktası arasında
-    dönüşümlü çalışılabilir; bu yüzden noktaların dışbükey zarfı alınır."""
+    dönüşümlü çalışılabilir; bu yüzden noktaların üst (içbükey) zarfı alınır. Son değer alt zarftır:
+    aynı su en az kaç MW ile geçirilebilir."""
     boru = {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": _boru_kaybi(o, debi, cap)}
     if cap and o["boy"]:
         boru = {"boru_capi_m": cap, "boru_boyu_m": o["boy"], "boru_kaybi_m": 0.0}
@@ -513,7 +511,7 @@ def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
     )
     m = santral.makine
     acik = acik_unite or m.unite_sayisi
-    noktalar = [(0.0, 0.0)]
+    noktalar, dipler = [(0.0, 0.0)], [(0.0, 0.0)]
     for x in np.linspace(0, acik / m.unite_sayisi, EGRI_NOKTASI + 1)[1:]:
         q = float(x * debi)
         guc = [
@@ -525,10 +523,13 @@ def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
             kuyruk = _kuyruk_yukselmesi(o, q)
             hq = o["brut"] - _boru_kaybi(o, q, cap)
             noktalar.append((q, max(guc) * (hq - kuyruk) / hq))
+            dipler.append((q, -min(guc) * (hq - kuyruk) / hq))
     q, p = np.array(_zarf(noktalar)).T
-    q, p = _seyrelt(q, p)
+    q, p = _seyrelt(q, p, p.max())
+    q_alt, p_alt = _seyrelt(*np.array(_zarf(dipler)).T, p.max())
     net = [o["brut"] - _kayip(o, float(x), cap) for x in q[1:]]
-    return q, p, np.array([net[0], *net])  # ilk noktanın altında o noktada aralıklı çalışılır
+    # İlk noktanın altında o noktada aralıklı çalışılır
+    return q, p, np.array([net[0], *net]), (q_alt, -p_alt)
 
 
 def _zarf(noktalar) -> list[tuple[float, float]]:
@@ -543,12 +544,12 @@ def _zarf(noktalar) -> list[tuple[float, float]]:
     return zarf
 
 
-def _seyrelt(q, p):
-    """Yıllık plan küçük kalsın diye, gücü en çok EGRI_HATASI kadar düşük gösteren az sayıda nokta."""
+def _seyrelt(q, p, olcek):
+    """Yıllık plan küçük kalsın diye, eğriden en çok EGRI_HATASI x olcek ayrılan az sayıda nokta."""
     secilen = [0, len(q) - 1]
     while True:
         hata = p - np.interp(q, q[secilen], p[secilen])
-        if hata.max() <= EGRI_HATASI * p.max():
+        if hata.max() <= EGRI_HATASI * olcek:
             return q[secilen], p[secilen]
         secilen = sorted([*secilen, int(np.argmax(hata))])
 
