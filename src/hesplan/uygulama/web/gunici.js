@@ -10,6 +10,7 @@ export const bagla = (uygulama) => { u = uygulama; };
 const santral = () => u.proje().santraller[u.secili()], ss = (k) => `${String(k % 24).padStart(2, "0")}:00`;
 const VARSAYILAN = { sapma_orani: 0.03, deneme_gunu: 5, su_hatasi: 0.2, fiyat_hatasi: 0.1 };
 
+export function varsayilan() { delete ayar().saat; }  // saat girdi değil, ekranın açıldığı andır
 function ayar() {
   const s = santral(), t = tesis(), a = (t.gunici ??= {});
   a.saat ??= olcumAni(Date.now() / 1000).saat; a.unite ??= s.santral.makine?.bastaki_unite ?? 0; a.sure_saat ??= 12;

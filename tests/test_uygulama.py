@@ -127,7 +127,7 @@ def test_bozuk_otomatik_kayit_acilisi_engellemez(klasor):
 
 
 @pytest.mark.parametrize(
-    "bozma", [{"fiyat_tl_mwh": 5}, {"santraller": [{}]}, {"adim_saat": "1"}, {"surum": 2}]
+    "bozma", [{"fiyat_tl_mwh": 5}, {"santraller": [{}]}, {"adim_saat": "1"}, {"surum": 3}]
 )
 def test_bozuk_proje_dosyasi_anlasilir_hata_verir(bozma):
     with pytest.raises(SenaryoHatasi):
@@ -167,6 +167,15 @@ def test_hata_ekran_diliyle_gelir(sunucu):
     hata = json.loads(metin)["hata"]
     assert "Santral 1: Başlangıç hacmi" in hata and "_hm3" not in hata
     assert ekran_dili("net_dusu_m pozitif olmalı: 0") == "Net düşü pozitif olmalı: 0"
+
+
+def test_iptal_hesaptan_once_de_gelebilir(sunucu):
+    proje = model.yeni_proje()
+    proje["fiyat_tl_mwh"][0] = 1111.25
+    assert iste(sunucu, "/api/iptal", {"is": "k1"})[0] == 200
+    kod, metin = iste(sunucu, "/api/calistir", {"proje": proje, "is": "k1"})
+    assert kod == 400 and json.loads(metin)["hata"] == "Hesap durduruldu"
+    assert iste(sunucu, "/api/calistir", {"proje": proje, "is": "k2"})[0] == 200
 
 
 def test_ptf_istekleri(sunucu):

@@ -14,6 +14,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.optimize import Bounds, LinearConstraint, milp
 
+from hesplan import iptal
 from hesplan.dogrusal_model import _KaskatModeli, _kaydir
 from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat
@@ -183,6 +184,7 @@ def _unite_sec(
         "time_limit": SURE_SINIRI_S / 2 if hedef else SURE_SINIRI_S,
     }
     ayar |= ek_ayar or {}
+    iptal.denetle()
     for on_cozum in (True, False):  # HiGHS ön çözümü bazı modellerde hata veriyor
         sonuc = milp(
             model.gelir_maliyeti(),

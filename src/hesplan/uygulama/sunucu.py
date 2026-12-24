@@ -30,17 +30,19 @@ from hesplan import (
     su_ozellikleri,
     taskin,
 )
+from hesplan.iptal import Iptal, izle
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.su_yolu import MALZEMELER, YEREL
-from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum
+from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum, senaryolar
 
 gunluk = logging.getLogger(__name__)
 DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
+    "/senaryo.js": "text/javascript",
     "/olcumkural.js": "text/javascript",
     "/grafik.js": "text/javascript",
     "/uygulama.css": "text/css",
@@ -138,6 +140,23 @@ def _disa_aktar(istek):
     return {"klasor": str(klasor)}
 
 
+_isler: dict[str, threading.Event] = {}
+
+
+def _isaret(kimlik: str) -> threading.Event:
+    """İptal isteği hesaptan önce gelse de kaybolmasın diye işareti ilk gelen oluşturur."""
+    return _isler.setdefault(kimlik, threading.Event())
+
+
+def _calistir(istek):
+    kimlik = istek.get("is", "")
+    try:
+        with izle(_isaret(kimlik)):
+            return model.simulasyon(istek["proje"], istek.get("kaynaklar", []))
+    finally:
+        _isler.pop(kimlik, None)
+
+
 def _belge_yaz(istek):
     """Ekranda hazırlanan raporu veya tabloyu projenin rapor klasörüne yazar."""
     yol = depo.belge_yaz(istek["proje_adi"], istek["ad"], istek["metin"])
@@ -169,6 +188,8 @@ ISLEMLER = {
         "klasor": str(depo.ana_klasor()),
         "son": depo.otomatik_ac(),
         "bugun": isletme.bugun(),
+        "motor": senaryolar.MOTOR,
+        "ozet_surumu": senaryolar.OZET_SURUMU,
         "yerel_kayip": YEREL,
         "ptf_tavan": fiyat.AZAMI_FIYAT_TL_MWH,
         "boru_malzemeleri": list(MALZEMELER.values()),
@@ -183,7 +204,9 @@ ISLEMLER = {
     "denetle": lambda i: depo.denetle(i["proje"]),
     "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True),
     "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
-    "calistir": lambda i: model.calistir(i["proje"]),
+    "calistir": _calistir,
+    "iptal": lambda i: _isaret(i["is"]).set(),
+    "senaryo_farki": lambda i: senaryolar.farklar(i["once"], i["sonra"]),
     "ekonomi": lambda i: model.ekonomi_hesapla(i["proje"]),
     "makine": lambda i: model.makine_bilgisi(i["santral"]),
     "ptf_oku": lambda i: fiyat.metinden(i["metin"], i.get("baslangic")),
@@ -342,7 +365,7 @@ class _Istek(BaseHTTPRequestHandler):
             return self._json(413, {"hata": "Dosya çok büyük"})
         try:
             self._json(200, islem(json.loads(self.rfile.read(uzunluk) or b"{}")))
-        except (SenaryoHatasi, CozumYok) as hata:
+        except (SenaryoHatasi, CozumYok, Iptal) as hata:
             self._json(400, {"hata": ekran_dili(str(hata))})
         except OSError as hata:
             self._json(400, {"hata": f"Dosya yazılamadı veya okunamadı: {hata}"})
