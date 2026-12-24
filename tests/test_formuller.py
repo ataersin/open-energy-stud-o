@@ -268,11 +268,13 @@ def test_rapor_kunyesi_ve_formul_dosyasi():
     depo.disa_aktar(p, kayit | {"kunye": eski})
     assert "orijinal iz değildir" in (klasor / "rapor.html").read_text(encoding="utf-8")
     # Önceki raporun yatırım ve santral dosyaları kalmaz, kullanıcının kendi dosyası kalır
-    for ad in ("ekonomi.html", "plan_9.csv", "notum.csv"):
+    kendi = ("notum.csv", "plan_1_notlar.csv", "plan_2026_arsiv.csv", "plan_2026.csv")
+    for ad in ("ekonomi.html", "plan_9.csv", *kendi):
         (klasor / ad).write_text("eski", encoding="utf-8")
     depo.disa_aktar(p, kayit | {"gelir_tl": 1.0})
     adlar = {x.name for x in klasor.iterdir()}
-    assert {"plan_1.csv", "plan_2.csv", "notum.csv"} <= adlar
+    assert {"plan_1.csv", "plan_2.csv"} <= adlar
+    assert all((klasor / ad).read_text(encoding="utf-8") == "eski" for ad in kendi)
     assert not adlar & {"ekonomi.html", "plan_9.csv"}
     assert "kayıtla aynı değil" in (klasor / "rapor.html").read_text(encoding="utf-8")
 
