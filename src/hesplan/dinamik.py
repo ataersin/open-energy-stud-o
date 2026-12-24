@@ -9,7 +9,7 @@ import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import _oku, et_kalinligi_m
-from hesplan.makine import Makine
+from hesplan.makine import Makine, es_unite_iste
 from hesplan.su_ozellikleri import en_yuksek_kurulum_m
 from hesplan.su_yolu import G, dalga_hizi, kayiplar
 
@@ -64,6 +64,7 @@ class _Sistem:
             raise SenaryoHatasi("Boru ekranında boru çapını ve boyunu yazın")
         self.tip = makine_tipi(g)
         ambalman, self.bosta, self.hiz_etkisi = TURBIN[self.tip]
+        es_unite_iste(g["santral"])
         makine = g["santral"].get("makine") or {}
         self.unite = makine.get("unite_sayisi") or 1
         self.brut, self.debi, self.cap, self.boy = o["brut"], o["debi"], o["cap"], o["boy"]
@@ -342,6 +343,7 @@ def _bolge(tip: str, oran: float) -> str:
 def turbin_ici(g: dict) -> dict:
     """Her yük için çarktaki hızlar, emme borusundaki akış, kavitasyon ve titreşim uyarıları."""
     o, ek, tip = _oku(g), g.get("dinamik") or {}, makine_tipi(g)
+    es_unite_iste(g["santral"])
     ham = g["santral"].get("makine") or {}
     makine = Makine.sozlukten({k: v for k, v in ham.items() if v is not None} or {})
     unite = makine.unite_sayisi

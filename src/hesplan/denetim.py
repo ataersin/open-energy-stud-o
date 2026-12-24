@@ -22,3 +22,7 @@ def _alanlar(veri, yer: str, zorunlu: set[str], istege_bagli: set[str] = frozens
             f"{yer} bölümünde bilinmeyen alan: {', '.join(sorted(fazla))}. "
             "Alan adındaki birimi de kontrol edin"
         )
+
+
+class PlanBulunamadi(Exception):
+    """Planlayıcının modeli bu sınırlarla çözülemiyor."""

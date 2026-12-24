@@ -9,7 +9,7 @@ from itertools import pairwise
 from pathlib import Path
 
 from hesplan.denetim import SenaryoHatasi, _alanlar, _sayi
-from hesplan.makine import Makine
+from hesplan.makine import Makine, unite_toplami_denetle
 
 HM3_CARPANI = 3600 / 1e6  # 1 m3/s debinin bir saatteki hm3 karşılığı
 SUTUNLAR = ("zaman", "giris_m3s", "can_suyu_m3s", "fiyat_tl_mwh")
@@ -53,6 +53,8 @@ class Santral:
             )
         if isinstance(self.makine, dict):
             object.__setattr__(self, "makine", Makine.sozlukten(self.makine))
+        if self.makine and self.makine.uniteler:
+            unite_toplami_denetle(self)
         if self.makine and self.makine.boru_kaybi(self.turbin_maks_m3s) >= self.net_dusu_m / 3:
             raise SenaryoHatasi(
                 "Boru kaybı tam debide düşünün üçte birinden az olmalı: "

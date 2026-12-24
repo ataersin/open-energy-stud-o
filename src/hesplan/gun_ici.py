@@ -106,11 +106,13 @@ def _coz(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, yol):
     en_cok = max(t.rez.min_hm3, v - 1e-9)
     fark = np.diff(gecmis)
     durum = [
-        _Durum(
-            int(gecmis[-1]),
-            tuple(np.maximum(0, fark).tolist()),
-            tuple(np.maximum(0, -fark).tolist()),
-        )
+        [
+            _Durum(
+                int(gecmis[-1]),
+                tuple(np.maximum(0, fark).tolist()),
+                tuple(np.maximum(0, -fark).tolist()),
+            )
+        ]
     ]
     hedef = min(t.hedef_hm3, en_cok)
     # Ünite kuralları hedefi olanaksız kılarsa hedef adım adım gevşer

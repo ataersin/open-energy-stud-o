@@ -965,3 +965,40 @@ def test_formul_kartlari_plandaki_sayilari_gosterir(sayfa):
     rapor.evaluate("dispatchEvent(new Event('beforeprint'))")
     assert rapor.locator("details.formul:not([open])").count() == 0
     rapor.close()
+
+
+def test_farkli_uniteler_girilir_ve_saat_saat_gorunur(sayfa):
+    ekrana_git(sayfa, "model", "turbin")
+    kart = sayfa.locator("#farkli-uniteler")
+    sayfa.get_by_role("button", name="Üniteleri tek tek yaz").click()
+    expect(kart.locator(".unite")).to_have_count(2)
+    ikinci = kart.locator(".unite").nth(1)
+    ikinci.locator("summary").click()
+    debi = ikinci.get_by_label("En çok debi")
+    debi.fill("10")
+    debi.press("Tab")
+    # Santralin debisi ünitelerin toplamıdır: 20 + 10
+    ekrana_git(sayfa, "proje", "genel")
+    expect(sayfa.locator("main")).to_contain_text("Türbin debisi (30,0 m³/s)")
+    ekrana_git(sayfa, "model", "turbin")
+    yasak = ikinci.get_by_label("Yasak debiler, m³/s")
+    yasak.fill("3,5-9")
+    yasak.press("Tab")
+    expect(kart).to_contain_text("yasak bölge en az ve en çok debinin arasında kalmalı")
+    ikinci.get_by_label("Yasak debiler, m³/s").fill("6-7,5")
+    ikinci.get_by_label("Yasak debiler, m³/s").press("Tab")
+    expect(kart).not_to_contain_text("arasında kalmalı")
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.locator("#calistir").click()
+    tablo = sayfa.locator("table.uniteler")
+    expect(tablo.locator("tbody tr")).to_have_count(3, timeout=60_000)
+    # İlk açılan saat en kazançlı saattir: iki ünitenin gücü toplamı santralin gücüdür
+    guc = [float(x.replace(",", ".")) for x in tablo.locator("td:nth-child(4)").all_inner_texts()]
+    assert guc[0] > guc[1] > 0
+    assert abs(guc[0] + guc[1] - guc[2]) < 0.011
+    # Bakıma alınan ünite plana girmez
+    ekrana_git(sayfa, "model", "turbin")
+    ikinci.get_by_label("Durum").select_option("bakim")
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.locator("#calistir").click()
+    expect(tablo.locator("tbody tr").nth(1)).to_contain_text("Duruyor", timeout=60_000)

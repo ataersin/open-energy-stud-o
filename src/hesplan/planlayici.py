@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from hesplan.degisken_dusu import planla_degisken
+from hesplan.denetim import PlanBulunamadi
 from hesplan.dogrusal_model import _KaskatModeli, _kaydir
 from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat, KaskatSonucu, simule_kaskat, yurut
@@ -45,12 +46,12 @@ class Tani:
 
 
 UNITE_MESAJI = (
-    "Su yetiyor ama ünitelerin en az debisi, en az çalışma ve duruş süreleri sınırlara uymuyor. "
+    "Su yetiyor ama ünitelerin en az debisi, düşü sınırları, en az çalışma ve duruş süreleri sınırlara uymuyor. "
     "Bunları gevşetin, savak kapasitesini artırın veya dönem sonu hacmini düşürün."
 )
 
 
-class CozumYok(Exception):
+class CozumYok(PlanBulunamadi):
     def __init__(self, tanilar: dict[str, Tani]):
         self.tanilar = tanilar
         coklu = len(tanilar) > 1
@@ -122,6 +123,15 @@ def _planla_uniteli(kaskat: Kaskat) -> KaskatSonucu:
         (q, s) if u is None else (q, s, u)
         for q, s, u in zip(plan.turbin_m3s, plan.savak_m3s, plan.unite, strict=True)
     ]
+    if kaskat.plan_egrisi:  # düşü sınırları planda göl hacmiyle birlikte gözetildi
+        egriler = zip(kaskat.santraller, kaskat.plan_egrisi, strict=True)
+        kaskat = replace(
+            kaskat,
+            santraller=tuple(
+                replace(s, rezervuar=replace(s.rezervuar, dusu_egrisi=e)) if e else s
+                for s, e in egriler
+            ),
+        )
     sonuc = simule_kaskat(kaskat, planlar)
     _denetle(sonuc)
     return replace(sonuc, ust_sinir_tl=max(plan.ust_sinir_tl, sonuc.gelir_tl))
@@ -142,9 +152,7 @@ def planla_ayri_ayri(kaskat: Kaskat) -> KaskatSonucu:
     """Karşılaştırma: her santral, altındakini düşünmeden yalnız kendi gelirini en yüksek yapar."""
 
     def sec(i, senaryo):
-        plan = planla(senaryo)
-        seriler = (plan.turbin_m3s, plan.savak_m3s)
-        return seriler if plan.unite is None else (*seriler, plan.unite)
+        return planla(senaryo).plan
 
     return yurut(kaskat, sec)
 

@@ -176,6 +176,19 @@ ALANLAR = {
     "can_suyu_m3s": ("Can suyu serisi", "m³/s", 1),
     "ulasim_saat": ("Suyun ulaşım süresi", "saat", 1),
     "gecmis_birakilan_m3s": ("Önceden bırakılan debi", "m³/s", 1),
+    "kimlik": ("Ünite adı", "", 1),
+    "debi_maks_m3s": ("En çok debi", "m³/s", 1),
+    "debi_min_m3s": ("En az debi", "m³/s", 1),
+    "dusu_min_m": ("En az düşü", "m", 1),
+    "dusu_maks_m": ("En çok düşü", "m", 1),
+    "etiket_mw": ("Etiket gücü", "MW", 1),
+    "jenerator_verimi": ("Jeneratör verimi", "%", 100),
+    "durum": ("Durum", "", 1),
+    "yasak_bolgeler": ("Yasak bölgeler", "m³/s", 1),
+    "durdurma_gideri_tl": ("Bir durdurmanın gideri", "TL", 1),
+    "baslangicta_calisiyor": ("Dönem başında çalışıyor", "", 1),
+    "debi_m3s": ("Performans tablosu, debiler", "m³/s", 1),
+    "dusu_m": ("Performans tablosu, düşüler", "m", 1),
     "yatirim_tl": ("Yatırım", "TL", 1),
     "omur_yil": ("İşletme süresi", "yıl", 1),
     "iskonto_orani": ("Reel iskonto oranı", "%", 100),
@@ -233,8 +246,21 @@ def _gez(satirlar, yer, a: dict, b: dict) -> None:
         x, y = a.get(k), b.get(k)
         if isinstance(x, dict) or isinstance(y, dict):
             _gez(satirlar, yer, x or {}, y or {})
+        elif k == "uniteler":
+            _uniteler(satirlar, yer, x or [], y or [])
         else:
             _karsilastir(satirlar, yer, k, x, y)
+
+
+def _uniteler(satirlar, yer, a: list[dict], b: list[dict]) -> None:
+    """Üniteler sırayla değil kimlikle eşlenir."""
+    once, sonra = ({u.get("kimlik"): u for u in liste} for liste in (a, b))
+    for kimlik in dict.fromkeys([*once, *sonra]):
+        if kimlik in once and kimlik in sonra:
+            _gez(satirlar, f"{yer}, {kimlik}", once[kimlik], sonra[kimlik])
+        else:
+            var = [None if kimlik not in x else "var" for x in (once, sonra)]
+            satirlar.append(_satir(yer, f"{kimlik} ünitesi", "", *var))
 
 
 def _karsilastir(satirlar, yer, alan, x, y) -> None:

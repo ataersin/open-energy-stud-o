@@ -27,6 +27,8 @@ EN_AZ_DENEME, EN_COK_DENEME = 10, 2000
 
 def _yer(model: dict, ad: str, sira: int) -> dict:
     santral = model["santraller"][sira]["santral"]
+    if (santral.get("makine") or {}).get("uniteler"):
+        raise SenaryoHatasi("Üniteler tek tek yazıldıysa debi, verim ve açılış gideri taranamaz")
     if ad != "start_gideri_tl":
         return santral
     if not santral.get("makine"):

@@ -10,6 +10,7 @@ import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import ADIM_SAAT, _girdi, _guc, _guc_veya_hata, _oku, _oran, _yil_plani
+from hesplan.makine import es_unite_iste
 
 LOT_MWH = 0.1
 EN_AZ_BLOK_SAAT = 3
@@ -148,6 +149,7 @@ def bakim(g: dict) -> dict:
     _sayi("Bakım süresi", gun)
     if gun != int(gun) or not 1 <= gun <= 120:
         raise SenaryoHatasi("Bakım süresi 1 ile 120 gün arasında tam sayı olmalı")
+    es_unite_iste(g["santral"])
     unite = int((g["santral"].get("makine") or {}).get("unite_sayisi") or 1)
     akis, can, yil_f, kaynak = _girdi(g)
     egri = _guc_veya_hata(o, g)

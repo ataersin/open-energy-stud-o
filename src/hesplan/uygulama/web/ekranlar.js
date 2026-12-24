@@ -7,6 +7,7 @@ import { ikon } from "./ikon.js";
 import { kesit } from "./kesit.js";
 import { riskKarti } from "./taskin.js";
 import { sayiUyarisi } from "./sayioku.js";
+import { kaynagi } from "./uniteler.js";
 
 const MN = 1e6, DEPO_USSU = 2.5;  // V vadide hacim, derinliğin yaklaşık 2,5 üssüyle artar
 let u;
@@ -158,9 +159,9 @@ export function genelEkrani() {
     h("div", { style: "margin-top:12px" }, kesit(kesitVerisi()).el),
     h("div", { class: "olculer" }, olcu("Hesaplanan en büyük güç", sayi(guc(s), guc(s) < 10 ? 2 : 1), "MW"), t.etiket_mw && olcu("Etiket gücü", sayi(t.etiket_mw, 1), "MW"), olcu("Ortalama akış", debiYaz(ort(t.akis_m3s)), "m³/s"), olcu("Düşü", sayi(st.net_dusu_m, 1), "m"), olcu("Göl hacmi", sayi(r.maks_hm3, r.maks_hm3 < 10 ? 2 : 0), "hm³"), f && olcu("NPV", sayi(f.ekonomi.npv_tl / MN), "milyon TL")),
     h("div", { class: "izgara" },
-      kart("Santralin temel değerleri", h("div", { class: "alan genis" }, h("label", { for: "g-ad" }, "Ad"), ad), alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "net_dusu_m", { ad: "Düşü", birim: "m", alt: 0.01 }, () => { t.baraj.ek_dusu_m = r4(st.net_dusu_m - ortaSeviye(i)); u.ciz(); }), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })),
+      kart("Santralin temel değerleri", h("div", { class: "alan genis" }, h("label", { for: "g-ad" }, "Ad"), ad), !m?.uniteler && alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "net_dusu_m", { ad: "Düşü", birim: "m", alt: 0.01 }, () => { t.baraj.ek_dusu_m = r4(st.net_dusu_m - ortaSeviye(i)); u.ciz(); }), !m?.uniteler && alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })),
       kart("Göl", alan(r, "maks_hm3", { ad: "Dolu göl", birim: "hm³", alt: 0 }), alan(r, "min_hm3", { ad: "Kullanılamayan dip hacmi", birim: "hm³", alt: 0 }), not(depoYorumu(r, t))),
-      kart("Üniteler", m ? [secim("Türbin tipi", m.turbin_tipi, u.TURBINLER.filter(([k]) => k && (k !== "ozel" || m.turbin_tipi === "ozel")), (v) => { m.turbin_tipi = v; delete m.verim_egrisi; }), alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), alan(m, "en_az_calisma_saat", { ad: "Açılınca en az çalışma", birim: "saat", alt: 0 }), alan(m, "en_az_durus_saat", { ad: "Durunca en az bekleme", birim: "saat", alt: 0 })] : [not("Türbin tipi seçilmedi. Hesap sabit verimle yapılır; ünite açma kapama kuralı yoktur."), h("button", { onclick: () => u.git("turbin") }, "Türbini seç")]))];
+      kart("Üniteler", m?.uniteler ? kaynagi(st) : m ? [secim("Türbin tipi", m.turbin_tipi, u.TURBINLER.filter(([k]) => k && (k !== "ozel" || m.turbin_tipi === "ozel")), (v) => { m.turbin_tipi = v; delete m.verim_egrisi; }), alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), alan(m, "en_az_calisma_saat", { ad: "Açılınca en az çalışma", birim: "saat", alt: 0 }), alan(m, "en_az_durus_saat", { ad: "Durunca en az bekleme", birim: "saat", alt: 0 })] : [not("Türbin tipi seçilmedi. Hesap sabit verimle yapılır; ünite açma kapama kuralı yoktur."), h("button", { onclick: () => u.git("turbin") }, "Türbini seç")]))];
 }
 
 // Akış ve düşüye uygun türbin ve boru. debi: verilirse türbin debisi de değişir
@@ -193,9 +194,9 @@ export function sihirbazEkrani() {
       t.konum && not(`Seçilen yer: ${sayi(t.konum.enlem, 4)}° K, ${sayi(t.konum.boylam, 4)}° D.`)],
     () => [h("h2", {}, "Ne kadar su geliyor?"), ...akisAlani(i), alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, alt: 0, ust: 100, ipucu: "DSİ uygulamasında en az son on yıl ortalamasının %10'u istenir." }, () => { akisiYaz(i); u.ciz(); })],
     () => [h("h2", {}, "Baraj nasıl olacak?"), ...barajAlanlari(i), not(depoYorumu(s.rezervuar, t))],
-    () => [h("h2", {}, "Türbin ve cebri boru"), h("button", { class: m?.boru_capi_m ? null : "ana", onclick: oner }, "Bu akış ve düşüye göre öner"),
+    () => [h("h2", {}, "Türbin ve cebri boru"), ...(m?.uniteler ? [kaynagi(st)] : [h("button", { class: m?.boru_capi_m ? null : "ana", onclick: oner }, "Bu akış ve düşüye göre öner"),
       alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), m && secim("Türbin tipi", m.turbin_tipi, u.TURBINLER.filter(([k]) => k && k !== "ozel"), (v) => { m.turbin_tipi = v; delete m.verim_egrisi; }),
-      m && alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), m?.boru_capi_m != null && alan(m, "boru_capi_m", { ad: "Boru çapı", birim: "m", alt: 0.1 }), m?.boru_boyu_m != null && alan(m, "boru_boyu_m", { ad: "Boru boyu", birim: "m", alt: 1 }),
+      m && alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true })]), m?.boru_capi_m != null && alan(m, "boru_capi_m", { ad: "Boru çapı", birim: "m", alt: 0.1 }), m?.boru_boyu_m != null && alan(m, "boru_boyu_m", { ad: "Boru boyu", birim: "m", alt: 1 }),
       not(`Türbin debisi ortalama akışın ${sayi(st.turbin_maks_m3s / (o || 1), 1)} katı, güç ${sayi(guc(s), 1)} MW. En kârlı boyutu En kârlı boyut ekranı bulur.`)],
     () => [h("h2", {}, "Şebeke, fiyat ve para"), ...hatAlanlari(i), ...paraAlanlari(f), not("Kur ve birim fiyatlar başlangıç varsayımıdır. Hepsi Mantıklı mı? adımında değiştirilebilir.")],
   ][adim]();
@@ -256,7 +257,7 @@ export function turbinEkrani() {
     h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Hesaplanan en büyük güç"), gucYeri, " MW"), h("div", {}, h("span", {}, "Hesaplanan en büyük net güç"), netYeri, " MW"), tt.etiket_mw && olcu("Etiket gücü", sayi(tt.etiket_mw, 1), "MW"), olcu("Türbin debisi / ortalama akış", sayi(t.turbin_maks_m3s / (o || 1), 1), "kat"), olcu("Dolu göl tam yükte", sayi((s.rezervuar.maks_hm3 - s.rezervuar.min_hm3) * 1e6 / 3600 / t.turbin_maks_m3s, 1), "saat yeter")),
     h("div", { class: "izgara" }, kart("Santral",
       alan(t, "net_dusu_m", { ad: t.makine ? "Düşü (boru kaybından önce)" : "Net düşü", birim: "m", alt: 0.01 }, () => { tt.baraj.ek_dusu_m = r4(t.net_dusu_m - ortaSeviye(sira())); u.ciz(); }),
-      alan(t, "verim", { ad: t.makine ? "En yüksek toplam verim" : "Toplam verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }), alan(t, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }),
+      ...(t.makine?.uniteler ? [kaynagi(t, false)] : [alan(t, "verim", { ad: t.makine ? "En yüksek toplam verim" : "Toplam verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 }), alan(t, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 })]),
       alan(tt, "etiket_mw", { ad: "Etiket gücü (üreticinin yazdığı)", birim: "MW", alt: 0.001, bos: true }), etiketYeri, not("Etiket gücü hesaba girmez, modelin bulduğu güçle karşılaştırılır. Düşü, baraj yüksekliği değişince kendiliğinden güncellenir.")),
       u.makineKarti(t, (mw, net) => { gucYeri.textContent = sayi(mw, 1); netYeri.textContent = sayi(net, 1); etiketYeri.replaceChildren(etiketNotu(mw, tt.etiket_mw)); })),
     h("div", { class: "ikili" }, kart(null, turbinSecimi(t.net_dusu_m)), kart(null, sureklilik(aylikSureklilik(tt), t.turbin_maks_m3s, "Türbin debisi eğrinin ne kadar üstündeyse, tam güçte o kadar az çalışır.")))];

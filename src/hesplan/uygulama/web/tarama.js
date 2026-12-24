@@ -7,7 +7,7 @@ export const bagla = (uygulama) => { u = uygulama; };
 const TURLER = [["tarama", "Tarama"], ["hassasiyet", "Hassasiyet"], ["belirsizlik", "Belirsizlik"]];
 const ayar = { tur: "tarama", parametre: "akis", alt: 70, ust: 130, adim: 7, pay: 10, adet: 100, tohum: 1, akis: 25, fiyat: 15, korelasyon: 0 };
 const sonuclar = new Map();
-const parametreler = () => { const m = u.proje().santraller[u.secili()].santral.makine; return Object.entries(u.acilis().tarama).filter(([k]) => k !== "start_gideri_tl" || m?.start_gideri_tl > 0); };
+const parametreler = () => { const m = u.proje().santraller[u.secili()].santral.makine; return Object.entries(u.acilis().tarama).filter(([k]) => ["akis", "fiyat", "oynaklik"].includes(k) || !m?.uniteler && (k !== "start_gideri_tl" || m?.start_gideri_tl > 0)); };
 const anahtar = () => { const { tur, parametre, alt, ust, adim, pay, adet, tohum, akis, fiyat, korelasyon } = ayar; return JSON.stringify([u.projeNo(), u.modelMetni(), u.secili(), tur, ...(tur === "tarama" ? [parametre, alt, ust, adim] : tur === "hassasiyet" ? [pay] : [adet, tohum, akis, fiyat, korelasyon])]); };
 const yuzde = (kat) => `%${sayi(100 * kat, 1).replace(/,0$/, "")}`;
 
