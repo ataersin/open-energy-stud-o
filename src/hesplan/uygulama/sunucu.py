@@ -217,6 +217,7 @@ ISLEMLER = {
     "calistir": _durdurulabilir(lambda i: model.simulasyon(i["proje"], i.get("kaynaklar", []))),
     "deneme": _durdurulabilir(lambda i: model.deneme(i["model"], i["katlar"], i["santral"])),
     "tarama_ornekle": lambda i: tarama.ornekle(i["adet"], i["tohum"], i["sapma"], i["korelasyon"]),
+    "tarama_kunyesi": lambda i: senaryolar.deneme_kunyesi(i["model"]),
     "tarama_dagilim": lambda i: tarama.dagilim(i["degerler"]),
     "iptal": lambda i: _isaret(i["is"]).set(),
     "senaryo_farki": lambda i: senaryolar.farklar(i["once"], i["sonra"]),
@@ -379,7 +380,8 @@ class _Istek(BaseHTTPRequestHandler):
         try:
             self._json(200, islem(json.loads(self.rfile.read(uzunluk) or b"{}")))
         except (SenaryoHatasi, CozumYok, Iptal) as hata:
-            self._json(400, {"hata": ekran_dili(str(hata))})
+            tur = {SenaryoHatasi: "girdi", CozumYok: "cozumsuz"}.get(type(hata), "durduruldu")
+            self._json(400, {"hata": ekran_dili(str(hata)), "tur": tur})
         except OSError as hata:
             self._json(400, {"hata": f"Dosya yazılamadı veya okunamadı: {hata}"})
         except Exception:  # noqa: BLE001 - hata ekranda ve günlükte görünsün

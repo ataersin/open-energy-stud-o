@@ -45,7 +45,7 @@ async function istek(islem, veri = {}) {
     yanit = await fetch("/api/" + islem, { method: "POST", headers: { "X-Anahtar": ANAHTAR }, body: JSON.stringify(veri) });
   } catch { throw new Error("Uygulamayla bağlantı koptu. Pencereyi kapatıp yeniden açın."); }
   const sonuc = await yanit.json();
-  if (!yanit.ok) throw new Error(sonuc.hata);
+  if (!yanit.ok) throw Object.assign(new Error(sonuc.hata), { tur: sonuc.tur });
   return sonuc;
 }
 function bildir(metin, hata = false) { $("#durum").textContent = metin; $("footer").classList.toggle("hata", hata); }
@@ -463,7 +463,7 @@ async function denemeler(liste, sonuc) {
   const hedef = yerNo(); let durdu = false;
   hesapBasladi(true); ilerleme = { toplam: liste.length, biten: 0, simdi: null }; await ciz();
   for (const [i, veri] of liste.entries()) {
-    try { sonuc(i, await motorda("deneme", veri), null); } catch (e) { if (e instanceof Durduruldu) { durdu = true; break; } sonuc(i, null, e.message); }
+    try { sonuc(i, await motorda("deneme", veri), null); } catch (e) { if (e instanceof Durduruldu) { durdu = true; break; } sonuc(i, null, { metin: e.message, tur: e.tur ?? "teknik" }); }
     ilerleme.biten++;
     const cubuk = $("#tr-ilerleme"); if (cubuk) { cubuk.value = ilerleme.biten; cubuk.nextSibling.textContent = `${ilerleme.biten} / ${liste.length} bitti`; }
     if (hedef !== yerNo()) { durdu = true; break; }  // başka proje veya senaryo açıldı

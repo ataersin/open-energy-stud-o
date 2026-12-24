@@ -8,7 +8,7 @@ import pytest
 from hesplan import tarama
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
-from hesplan.uygulama import model
+from hesplan.uygulama import model, senaryolar
 
 MW = 9.81 * 50 * 0.9 / 1000  # 1 m3/s'nin gücü
 
@@ -112,3 +112,19 @@ def test_dagilim():
     assert tarama.dagilim([5, 5])["sayi"] == [2]
     with pytest.raises(SenaryoHatasi):
         tarama.dagilim([1])
+
+
+def test_deneme_kunyesi_temel_modele_baglidir(proje):
+    a = senaryolar.deneme_kunyesi(proje)
+    baska = copy.deepcopy(proje)
+    baska["santraller"][0]["giris_m3s"][5] += 0.1
+    assert a["model"] == senaryolar.deneme_kunyesi(copy.deepcopy(proje))["model"]
+    assert a["model"] != senaryolar.deneme_kunyesi(baska)["model"]
+    assert np.__version__ in a["uretec"]
+
+
+def test_log_korelasyon_katsayi_korelasyonundan_ayrilir():
+    # Yazılan 0,5 logaritmalar arasındadır; CV %200 iken katsayıların kendi korelasyonu
+    # (e^(0,5 ln 5) - 1) / 4 = 0,309 olur
+    k = np.array([list(x.values()) for x in tarama.ornekle(2000, 3, {"akis": 2, "fiyat": 2}, 0.5)])
+    assert np.corrcoef(np.log(k).T)[0, 1] == pytest.approx(0.5, abs=0.04)
