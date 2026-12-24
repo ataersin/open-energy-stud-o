@@ -9,8 +9,9 @@ Menü, bir şirketin yaptığı işlerin sırasını izler: saha, tesis, karar, 
 - Yıl, 3 saatlik adımlarla doğrusal programla planlanır. Saatlik adıma göre gelir farkı denemede %0,4'tür.
 - Yıl, deponun doğal olarak boşaldığı günde ve en az hacimle başlar. Başlangıç hacmini de serbest bırakan
   bağımsız bir çözümle iki depo boyutunda aynı geliri verdi.
-- Güç = 9,81 x debi x (düşü - tam debide boru kaybı) x verim x (1 - iletim kaybı) / 1000 MW. Türbin tipi
-  seçiliyse verim, kısmi yük için 0,97 ile çarpılır (kabul). Düşü göl seviyesiyle değişmez.
+- Türbin tipi seçiliyse güç, saatlik motorun debi-güç eğrisinden gelir (`0029-fizik-kiyaslari.md`): kısmi yük
+  verimi ve boru kaybı her debide ayrıdır. Türbin seçilmemişse güç = 9,81 x debi x (düşü - tam debide boru
+  kaybı) x verim x (1 - iletim kaybı) / 1000 MW.
 - Fiyat: PTF geçmişinin ay ve saat ortalamaları. Geçmiş yoksa uydurma bir gün içi biçim, kullanıcının
   yazdığı ortalamaya ölçeklenir. Plan fiyatı ve suyu önceden bildiği için gelir bir oranla (başta %85) düşürülür.
 - Can suyu: ortalama akışın %10'u; akış azsa gelenin tamamı.

@@ -272,7 +272,8 @@ def test_degisken_dusulu_yil_dp_ile_ayni(maks, ust_dusu):
     giren = (akis - can).sum() * 0.0864
     assert plan["debi"].sum() * 0.0108 + plan["savak_hm3"].sum() == pytest.approx(giren)
     anma = (40 + ust_dusu) / 2 - 2
-    gelir = 3 * (f._uret(plan, anma, anma, 2.0, 40) * plan["fiyat"]).sum()
+    guc = np.minimum(plan["debi"] * (plan["brut"] - 2.0), 40 * anma)
+    gelir = 3 * (guc * plan["fiyat"]).sum()
     dp = cevrimsel_dp(40, rez, akis, can, fiyat, dusu, 2.0, nokta=321, tur=2)
     assert 0.995 * dp <= gelir <= 1.01 * dp  # ızgara, DP'yi biraz düşük gösterir
     assert plan["sabit_oran"] < 0.97

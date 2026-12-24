@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
-from hesplan.fizibilite import ADIM_SAAT, _girdi, _katsayi, _oku, _oran, _yil_plani
+from hesplan.fizibilite import ADIM_SAAT, _girdi, _guc_veya_hata, _oku, _oran, _yil_plani
 
 LOT_MWH = 0.1
 EN_AZ_BLOK_SAAT = 3
@@ -150,12 +150,12 @@ def bakim(g: dict) -> dict:
         raise SenaryoHatasi("Bakım süresi 1 ile 120 gün arasında tam sayı olmalı")
     unite = int((g["santral"].get("makine") or {}).get("unite_sayisi") or 1)
     akis, can, yil_f, kaynak = _girdi(g)
-    k, _ = _katsayi(o, o["debi"], o["cap"], g)
+    egri = _guc_veya_hata(o, g)
     adim, can = 24 // ADIM_SAAT, np.minimum(akis, can)
 
     def gelir(acik) -> float:
-        p = _yil_plani(o["debi"], g["rezervuar"], akis, can, yil_f, acik=acik)
-        return float((p["debi"] * p["fiyat"]).sum() * k * ADIM_SAAT) * _oran(g)
+        p = _yil_plani(o["debi"], g["rezervuar"], akis, can, yil_f, acik=acik, egri=egri)
+        return float((egri.uret(p) * p["fiyat"]).sum() * ADIM_SAAT) * _oran(g)
 
     tam, satirlar = gelir(1.0), []
     for bas in range(0, 365, 7):
