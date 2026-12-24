@@ -8,11 +8,13 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
+from test_yagis_akis import veri as yagis_akis_verisi
 
 from hesplan.denetim import SenaryoHatasi
 from hesplan.makine import kurulu_guc_mw
@@ -1058,3 +1060,30 @@ def test_yalniz_gip_verisi_varken_kalite_tablosu(sayfa):
     expect(satir).to_contain_text("2026-01-02 09:30")
     expect(satir.locator("td").nth(3)).to_have_text("52")  # iki boş gün ve bugünün dört saati
     expect(satir.locator("td").nth(4)).to_have_text("0")
+
+
+def test_akis_modeli_dosyadan_ayarlanir(sayfa):
+    v = yagis_akis_verisi(5)
+    satirlar = ["Tarih;Yağış mm;Sıcaklık °C;Debi m³/s"]
+    for i, d in enumerate(zip(v["yagis_mm"], v["sicaklik"], v["debi_m3s"], strict=True)):
+        gun = date.fromisoformat(v["ilk_gun"]) + timedelta(days=i)
+        satirlar.append(";".join([f"{gun:%d.%m.%Y}", *(str(x).replace(".", ",") for x in d)]))
+    ekrana_git(sayfa, "su", "yagisakis")
+    dosya = {"name": "olcum.csv", "mimeType": "text/csv", "buffer": "\n".join(satirlar).encode()}
+    sayfa.locator("main input[type=file]").set_input_files(dosya)
+    expect(sayfa.locator("main")).to_contain_text("1.825 gün")
+    alan = sayfa.get_by_label("Yağış alanı")
+    alan.fill("100")
+    alan.press("Tab")
+    sayfa.get_by_role("button", name="Modeli ayarla").click()
+    expect(sayfa.locator("#ya-karar")).to_have_text("Bu havzada kullanılabilir", timeout=90_000)
+    expect(sayfa.locator("#ya-kiyas tbody tr")).to_have_count(3)
+    expect(sayfa.locator("#ya-kurak tbody tr")).to_have_count(5)
+    sayfa.get_by_role("button", name="Bu aylık akışı santralde kullan").click()
+    aylik = np.array(v["debi_m3s"][365:])
+    ay = np.array([(date(2011, 1, 1) + timedelta(days=i)).month for i in range(len(aylik))])
+    ekrana_git(sayfa, "su", "hidroloji")
+    ocak = f"{float(f'{aylik[ay == 1].mean():.4g}'):g}".replace(".", ",")
+    expect(sayfa.locator("main input").first).to_be_visible()
+    degerler = sayfa.locator("main input").evaluate_all("l => l.map((e) => e.value)")
+    assert ocak in degerler

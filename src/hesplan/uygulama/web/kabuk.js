@@ -15,7 +15,7 @@ const DAR = matchMedia("(max-width: 1399px)");  // bu genişliğin altında sağ
 export const AGAC = [
   { id: "proje", ad: "Proje", simge: "genel", ozet: "yer", ekranlar: ["genel", "harita", "izin", "ayarlar"] },
   { id: "model", ad: "Santral modeli", simge: "baraj", ozet: "santral", ekranlar: ["baraj", "kotlar", "govde", "taskin", "suyolu", "denge", "turbin", "turbinici", "dinamik", "sebeke"] },
-  { id: "su", ad: "Su ve hidroloji", simge: "hidroloji", ozet: "su", ekranlar: ["hidroloji", "suozellik", "sudegeri"] },
+  { id: "su", ad: "Su ve hidroloji", simge: "hidroloji", ozet: "su", ekranlar: ["hidroloji", "yagisakis", "suozellik", "sudegeri"] },
   { id: "plan", ad: "Üretim planı", simge: "takvim", ozet: "plan", ekranlar: ["takvim", "gunici", "veri", "sonuc"] },
   { id: "piyasa", ad: "Piyasa", simge: "piyasa", ozet: "fiyat", ekranlar: ["piyasa", "ptf", "karne", "teklif", "gip", "takip"] },
   { id: "ekonomi", ad: "Ekonomi", simge: "finans", ozet: "karar", ekranlar: ["fizibilite", "tasarim", "finans", "ekonomi"] },

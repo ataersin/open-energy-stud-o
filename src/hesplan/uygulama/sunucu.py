@@ -32,6 +32,7 @@ from hesplan import (
     tarama,
     taskin,
     uzlastirma,
+    yagis_akis,
 )
 from hesplan.iptal import Iptal, izle
 from hesplan.makine import TIPLER
@@ -74,6 +75,7 @@ DOSYALAR = {
     "/govde.js": "text/javascript",
     "/denge.js": "text/javascript",
     "/sudegeri.js": "text/javascript",
+    "/yagisakis.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
     "/gunici.js": "text/javascript",
@@ -288,6 +290,10 @@ ISLEMLER = {
     "risk": risk.risk,
     "dolma": risk.dolma,
     "taskin": taskin.deneme,
+    "akis_dosya": lambda i: yagis_akis.tablo_oku(
+        fiyat.dosya_metni(i["ad"], base64.b64decode(i["veri"], validate=True))
+    ),
+    "akis_ayarla": yagis_akis.ayarla,
     "takvim": lambda i: isletme.takvim(i, model.calistir),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
