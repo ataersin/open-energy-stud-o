@@ -524,6 +524,8 @@ def test_senaryolar_birbirini_degistirmez(sayfa):
     sayfa.get_by_role("button", name="Aç", exact=True).click()
     sayfa.locator("dialog .liste button").first.click()
     expect(sayfa.locator("dialog")).to_be_hidden()
+    # Pencere, proje okunmadan kapanır; durum yazısı değişince yeni proje ekrandadır
+    expect(sayfa.locator("footer")).not_to_contain_text("Kaydedildi")
     expect(sayfa.locator("#senaryo-sec option:checked")).to_have_text("Düşük verim")
     expect(main.get_by_label("En yüksek verim")).to_have_value("70")
     sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
