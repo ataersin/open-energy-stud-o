@@ -31,6 +31,7 @@ from hesplan import (
     su_ozellikleri,
     tarama,
     taskin,
+    uzlastirma,
 )
 from hesplan.iptal import Iptal, izle
 from hesplan.makine import TIPLER
@@ -217,6 +218,7 @@ ISLEMLER = {
         "birim": fizibilite.BIRIM,
         "finans": asdict(finansman.Kosullar()),
         "yekdem": finansman.YEKDEM,
+        "kurallar": uzlastirma.kural_listesi(),
         "turbinler": [[ad, *aralik] for ad, _, aralik in TIPLER.values() if aralik],
     },
     "projeler": lambda i: depo.listele(),

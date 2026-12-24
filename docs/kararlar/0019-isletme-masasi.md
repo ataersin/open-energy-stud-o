@@ -18,18 +18,8 @@ uygun haftasında bakım yapar. Bu üç iş ve yatırımcının istediği yazıl
 
 ## Plan ve gerçek
 
-Onaylanan günün saatlik planı saklanır, kullanıcı sayaç değerlerini yapıştırır. Planın tamamı gün öncesinde satılmış
-sayılır. Eksik üretim `max(PTF, SMF) (1 + k)` ile alınır, fazla üretim `min(PTF, SMF) (1 - l)` ile satılır. 2026
-katsayıları ([EPDK 14030 sayılı karar](https://www.lexpera.com.tr/resmi-gazete/metin/enerji-piyasasi-duzenleme-kurulunun-11-12-2025-tarihli-ve-14030-sayili-karari-33122)):
-
-| Sistem | l | k |
-| --- | --- | --- |
-| Açık | 0,03 | 0,06 |
-| Fazla | 0,06 | 0,03 |
-| Dengede | 0,03 | 0,03 |
-
-Sistemin yönü SMF ile PTF'nin farkından çıkarılır; bu yaklaşımdır. Dengeleme grubu, GİP işlemleri ve KÜPST yoktur.
-2027 katsayıları ayrıca denetlenmelidir.
+Onaylanan günün saatlik planı saklanır, kullanıcı sayaç değerlerini yapıştırır. Başka işlem yazılmazsa planın tamamı gün
+öncesinde satılmış sayılır. Para kalemleri, katsayılar ve tarihleri: [0034](0034-piyasa-kurallari.md).
 
 ## Bakım zamanı
 

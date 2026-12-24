@@ -147,3 +147,13 @@ def test_sifre_windowsta_sifreli_saklanir(kur, tmp_path):
     assert epias.durum()["kullanici"] == "deneme@ornek.test"
     epias.cikis()
     assert not epias.durum()["giris"]
+
+
+def test_verinin_alinma_zamani_ve_eksikleri(kur, monkeypatch):
+    kur()
+    epias.cek("ptf", 2, BUGUN)
+    monkeypatch.setattr(epias, "AZAMI_FIYAT_TL_MWH", 1020)  # 10 Mart 21, 22 ve 23 saatleri aşar
+    k = epias.goster(3, BUGUN)["kalite"]
+    assert k["ptf"]["alindi"].endswith("+03:00")
+    assert (k["ptf"]["eksik"], k["ptf"]["supheli"]) == (24, 3)
+    assert k["smf"] == {"alindi": None, "eksik": 72, "supheli": 0}

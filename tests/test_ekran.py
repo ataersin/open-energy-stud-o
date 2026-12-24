@@ -1002,3 +1002,37 @@ def test_farkli_uniteler_girilir_ve_saat_saat_gorunur(sayfa):
     ekrana_git(sayfa, "plan", "veri")
     sayfa.locator("#calistir").click()
     expect(tablo.locator("tbody tr").nth(1)).to_contain_text("Duruyor", timeout=60_000)
+
+
+def test_gun_sonunda_paranin_kalemleri(sayfa):
+    """Satılan 24 x 5, GİP'te 1 MWh alış; tutarlar elle: PTF 2000, sistem açık, SMF 2500."""
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.get_by_role("button", name="Günlük", exact=True).click()
+    sayfa.get_by_role("button", name="gününü onayla").click(timeout=60_000)
+    ekrana_git(sayfa, "piyasa", "takip")
+    sayfa.locator("#k-islemler summary").click()
+
+    def yaz(kutu, deger):
+        sayfa.locator(f"#k-{kutu}").fill(" ".join([deger] * 24))
+
+    for kutu, deger in (
+        ("gercek", "3"),
+        ("ptf", "2000"),
+        ("smf", "2500"),
+        ("gop_mwh", "5"),
+        ("gip_mwh", "-1"),
+        ("gip_fiyat", "2100"),
+        ("kgup_mwh", "4"),
+    ):
+        yaz(kutu, deger)
+    sayfa.get_by_role("button", name="Karşılaştır").click()
+    tablo = sayfa.locator("#uzlastirma")
+    # 120 x 2000; -24 x 2100; eksik 24 MWh x 2500 x 1,06; sapma (1 - 0,2) x 24 x 2500 x 0,03
+    for tutar in ("240.000", "-50.400", "-63.600", "-1.440", "124.560"):
+        expect(tablo).to_contain_text(tutar)
+    expect(sayfa.locator("#k-gip_mwh")).to_be_visible()  # yazılan işlemler açık kalır
+    sayfa.locator("#piyasa-kurallari summary").click()
+    expect(sayfa.locator("#piyasa-kurallari")).to_contain_text("14030 sayılı karar")
+    ekrana_git(sayfa, "ekonomi", "finans")
+    sayfa.locator("#finans-kurallari summary").click(timeout=30_000)
+    expect(sayfa.locator("#finans-kurallari")).to_contain_text("YEKDEM")

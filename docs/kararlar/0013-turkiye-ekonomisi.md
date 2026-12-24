@@ -7,6 +7,8 @@
 - Tutarlar o yılın TL'siyle hesaplanır, sonuç enflasyondan arındırılıp bugünün TL'siyle verilir.
 - Kur: önceki kur x (1 + TL enflasyonu) / (1 + dolar enflasyonu) x (1 + reel değişim).
 - Kredi: inşaatta faiz borca eklenir, işletmede ana para eşit taksitle ödenir. Dolar kredisinin kur farkı giderdir.
+- İnşaat döneminde borcun faizi ve kur farkı aktife eklenir, amortismanla gider olur. 24.12.2026'dan önce kur farkı
+  hiçbir yerde gider sayılmıyordu; vergi olduğundan biraz yüksek çıkıyordu (#45).
 - Vergi: gelir - işletme - bedeller - faiz - kur farkı - amortisman. Zarar 5 yıl devreder. KDV ve ÖTV yoktur.
 - Amortisman tarihî bedelle ayrılır; yeniden değerleme varsayılan olarak kapalıdır.
 - Borç karşılama oranı: vergiden sonra kalan para / o yılın taksit ve faizi. 1,20 sınırı bizim kabulümüzdür.
