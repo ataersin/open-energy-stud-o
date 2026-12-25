@@ -3008,6 +3008,8 @@ def test_ingilizce_gorunum_ve_donus(sayfa):
     expect(sayfa.get_by_role("menuitem", name="Dosya", exact=True)).to_be_visible()
     expect(baslik_).to_have_text(once)
     dil("Görünüm", "Birimler ve dil", "Dil", "en", "Uygula")
+    # Dil, tercih dosyaya yazıldıktan sonra değişir; hemen yenilemek yazma isteğini keser
+    expect(sayfa.get_by_role("menuitem", name="File", exact=True)).to_be_visible()
     sayfa.reload()
     sayfa.wait_for_selector("body[data-hazir]")
     expect(
