@@ -24,6 +24,8 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **Adım adım veri girişi:** temel bilgiler, su, gövde, boru, türbin, bağlantı ve fiyat sırayla girilir. Bilinmeyeni
   uygulama hesaplar veya tahmin eder ve nedenini yazar. Yeni santral konum olmadan da başlar. Kârlılık ekranı "yapılmalı
   mı" sorusunu yanıtlar; En kârlı boyut ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0037-adim-adim-veri-girisi.md)
+- **Santral ağı:** aynı akarsudaki santraller ve birleşen kollar sürüklenerek bağlanır; hesap bu çizimi kullanır, sonuçta su saat
+  saat aynı ağda görünür. [Kurallar](docs/kararlar/0039-havza-agi.md)
 - **Su yolu:** boruda türbülanslı akış, yerel kayıplar, Moody eğrisi ve ani kapanmada su darbesi. [Kurallar](docs/kararlar/0012-su-yolu.md)
 - **Türbinin içi:** dönen çark, su hızları, kısmi yükte girdap halatı, devir, çark çapı ve kavitasyon sınırı.
 - **Santral dinamiği:** şebeke kopması, takılan vana, talep değişimi ve devreye almada saniye saniye hız, basınç ve güç; güvenli kapanma süresi. [Kurallar](docs/kararlar/0018-santral-dinamigi.md)
