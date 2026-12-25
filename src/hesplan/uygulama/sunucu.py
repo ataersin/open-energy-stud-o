@@ -10,6 +10,7 @@ import threading
 import time
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
@@ -35,6 +36,7 @@ from hesplan import (
     taskin,
     uzlastirma,
     yagis_akis,
+    yagmur_kar,
 )
 from hesplan.iptal import Iptal, izle
 from hesplan.makine import TIPLER
@@ -82,6 +84,7 @@ DOSYALAR = {
     "/govde.js": "text/javascript",
     "/denge.js": "text/javascript",
     "/sudegeri.js": "text/javascript",
+    "/yagmur.js": "text/javascript",
     "/yagisakis.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
@@ -226,6 +229,17 @@ def _akis_tahmin(i: dict) -> dict:
     return yagis_akis.topluluk(i | {"gecmis": hava})
 
 
+@lru_cache(maxsize=8)
+def _son_yillarin_havasi(enlem: float, boylam: float, bugun: date) -> dict:
+    ilk = f"{bugun.year - yagmur_kar.GECMIS_YIL}-01-01"
+    return cevrim_ici.gunluk_hava(enlem, boylam, ilk, bugun.isoformat())
+
+
+def _yagmur_kar(i: dict) -> dict:
+    hava = _son_yillarin_havasi(i["enlem"], i["boylam"], datetime.now(TURKIYE).date())
+    return yagmur_kar.tahmin(i | {"gecmis": hava})
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -288,6 +302,11 @@ ISLEMLER = {
     },
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
+    "yagmur_kar": _yagmur_kar,
+    "yagis_debisi": lambda i: isletme.su_tahmini(
+        {"akis_m3s": i["akis_m3s"], "yagis_modeli": i["yagis_modeli"]},
+        [date.fromisoformat(t) for t in i["yagis_modeli"]["tarih"]],
+    ),
     "nehir": lambda i: cevrim_ici.nehir_tahmini(i["enlem"], i["boylam"]),
     "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
     "fizibilite": fizibilite.fizibilite,

@@ -900,7 +900,7 @@ def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
     ham = YONTEMLER[secilen][1](g, ufuk_gun)
     if secilen in ("kapsamli", "birlesim"):  # açıklama, kapsamlı modelin katkılarıdır
         kapsamli(g, 1, katki)
-    carpan, etkiler = _senaryo(g)
+    carpan, etkiler, veriden = _senaryo(g)
     # Tavan yazılmadıysa fiyat geçmişte görülen aralığın dışına taşırılmaz
     tavan = g.ayar.get("tavan_tl_mwh") or max(g.fiyat.max(), g.fiyat.max() * carpan)
     taban = (
@@ -929,7 +929,7 @@ def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
         "neden": [["Ortalama gün", katki[0]], *zip(OZELLIK_GRUBU, katki[1:], strict=True)]
         if katki
         else None,
-        "senaryo": {"carpan": carpan, "etkiler": etkiler},
+        "senaryo": {"carpan": carpan, "etkiler": etkiler, "veriden": veriden},
         "gunler": [
             tatil.ADLAR[tatil.gun_turu((g.son + timedelta(days=i)).date())] for i in range(ufuk_gun)
         ],
@@ -1054,20 +1054,25 @@ def _hata_bandi(hata: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return tuple(gun * x for x in np.percentile(komsu, [10, 90], axis=0))
 
 
-def _senaryo(g: Gecmis) -> tuple[float, list]:
-    """ "Ya gaz pahalanırsa?" Etken değişimleri fiyatı esneklik üssüyle çarpar."""
-    carpan, etkiler = 1.0, []
+def _senaryo(g: Gecmis) -> tuple[float, list, list[str]]:
+    """ "Ya gaz pahalanırsa?" Etken değişimleri fiyatı esneklik üssüyle çarpar.
+
+    Son değer, esnekliği yüklenen geçmişten ölçülen etkenlerdir."""
+    carpan, etkiler, veriden = 1.0, [], []
     olculen = esneklik_olc(g)
     for ad, degisim in (g.ayar.get("senaryo") or {}).items():
         if ad not in ESNEKLIK or not degisim:
             continue
         if not -0.9 <= degisim <= 5:
             raise SenaryoHatasi(f"{ETKEN_ADI[ad]} değişimi %-90 ile %500 arasında olmalı")
-        e = (g.ayar.get("esneklik") or {}).get(ad, olculen.get(ad, ESNEKLIK[ad]))
+        yazilan = g.ayar.get("esneklik") or {}
+        e = yazilan.get(ad, olculen.get(ad, ESNEKLIK[ad]))
+        if ad not in yazilan and ad in olculen:
+            veriden.append(ad)
         c = (1 + degisim) ** e
         carpan *= c
         etkiler.append([ETKEN_ADI[ad], degisim, e, c - 1])
-    return carpan, etkiler
+    return carpan, etkiler, veriden
 
 
 def esneklik_olc(g: Gecmis) -> dict[str, float]:

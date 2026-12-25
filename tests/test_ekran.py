@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 from test_yagis_akis import veri as yagis_akis_verisi
 
+from hesplan import isletme
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import simule_kaskat
 from hesplan.makine import kurulu_guc_mw
@@ -1122,6 +1123,106 @@ def test_yalniz_gip_verisi_varken_kalite_tablosu(sayfa):
     expect(satir.locator("td").nth(4)).to_have_text("0")
 
 
+def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
+    istekler = []
+
+    def yok(i):
+        raise SenaryoHatasi("bağlantı yok")
+
+    def model(i):
+        istekler.append(i)
+        bas, n = date.fromisoformat(i["baslangic"]), i["gun"]
+        sabit = {
+            "yagmur_mm": 3.0,
+            "kar_mm": 1.0,
+            "erime_mm": 2.0,
+            "kar_deposu_mm": 80.0,
+            "kar_normali_mm": 100.0,
+            "sicaklik": 4.0,
+            "oran": 1.5,
+            "oran_az": 0.5,
+            "oran_cok": 2.0,
+        }
+        return {ad: [x] * n for ad, x in sabit.items()} | {
+            "tarih": [(bas + timedelta(days=k)).isoformat() for k in range(n)],
+            "kaynak": ["kayit"] * 5 + ["gecmis_yillar"] * (n - 5),
+            "kayit_sonu": (bas + timedelta(days=4)).isoformat(),
+            "yil": 10,
+            "havza_kot_m": 1200,
+            "yaz_kari_mm": 0.0,
+        }
+
+    for ad, f in (("hava", yok), ("nehir", yok), ("yagmur_kar", model)):
+        monkeypatch.setitem(sunucu_modulu.ISLEMLER, ad, f)
+    ekrana_git(sayfa, "su", "yagmur")
+    main = sayfa.locator("main")
+    expect(main.locator("#yagmur-nasil li")).to_have_count(6)  # tahmin yokken de anlatılır
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    enlem = main.get_by_label("Enlem")
+    enlem.fill("38,5")
+    enlem.press("Tab")
+    ekrana_git(sayfa, "su", "yagmur")
+    main.get_by_role("button", name="Tahmini al").click()
+    expect(main).to_contain_text("Hava tahmini alınamadığı için")
+    expect(main.locator(".kpi")).to_contain_text("Olağanın %80 kadarı (100 mm)")
+    expect(main.locator(".kpi")).to_contain_text("21")  # 7 gün x 3 mm yağmur
+    expect(main.locator(".kpi")).to_contain_text("Mevsim normalinin %150 kadarı")
+    assert istekler[0]["hava"] is None and istekler[0]["enlem"] == 38.5
+    satirlar = main.locator("#yagmur-tablo tbody tr")
+    expect(satirlar).to_have_count(istekler[0]["gun"])
+    expect(main.locator("#yagmur-tablo tr.secili")).to_contain_text("bugün")
+    expect(satirlar.first).to_contain_text("Uydu ve istasyon kaydı")
+    expect(satirlar.last).to_contain_text("Geçmiş yılların ortalaması")
+    # Üretim planı aynı tahmini kullanır; tablo elle yazılınca model o havayla yeniden kurulur
+    ekrana_git(sayfa, "plan", "takvim")
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("yağmur ve kar modeli")
+    if not main.get_by_role("button", name="Kendim yazacağım").is_visible():
+        sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    main.get_by_role("button", name="Kendim yazacağım").click()
+    expect(main.locator(".tablo.hava")).to_be_visible()
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("yağmur ve kar modeli")
+    assert istekler[-1]["hava"]["kaynak"] == "elle" and all(istekler[-1]["hava"]["elle"])
+    # Ekrandaki debi, yalnız bu modelle yapılan planınkiyle aynıdır
+    ekrana_git(sayfa, "su", "yagmur")
+    akis = sayfa.evaluate("async () => (await import('./ekranlar.js')).hesapGirdisi().akis_m3s")
+    m = {k: [1.5] for k in ("oran", "oran_az", "oran_cok")}
+    bugun = date.fromisoformat(istekler[0]["baslangic"]) + timedelta(days=7)
+    plan = isletme.su_tahmini(
+        {"akis_m3s": akis, "yagis_modeli": m | {"tarih": [bugun.isoformat()]}}, [bugun]
+    )
+    debi = main.locator("#yagmur-tablo tr.secili td").nth(8).inner_text()
+    assert float(debi.replace(".", "").replace(",", ".")) == pytest.approx(
+        plan["orta"][0], rel=0.02
+    )
+    # Aynı yerde bütün kaynaklar hata verirse eski tahmin kalmaz, elle yazılan hava kalır
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "yagmur_kar", yok)
+    main.get_by_role("button", name="Tahmini yenile").click()
+    expect(main.locator("#yagmur-tablo")).to_have_count(0)
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "yagmur_kar", model)
+    ekrana_git(sayfa, "plan", "takvim")
+    if not main.get_by_label("Enlem").is_visible():
+        sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    expect(main.locator(".tablo.hava")).to_be_visible()
+    # Bir günü elle düzeltilmiş tahminden yalnız o gün kalır
+    kalan = sayfa.evaluate(
+        """async () => { const { elleKalan } = await import('./takvim.js');
+        const h = { tarih: ["2026-01-01", "2026-01-02", "2026-01-03"], yagis_mm: [20, 10, 10],
+          yagis_az_mm: [null, 5, 5], sicaklik: [4, 5, 6], kot_m: 900, kaynak: "Open-Meteo" };
+        return [elleKalan({ ...h, elle: [true, false, false] }), elleKalan(h), elleKalan(null)]; }"""
+    )
+    assert kalan[1:] == [None, None]
+    assert kalan[0] == {
+        "tarih": ["2026-01-01"], "yagis_mm": [20], "yagis_az_mm": [None], "sicaklik": [4],
+        "kot_m": 900, "elle": [True], "kaynak": "elle",
+    }  # fmt: skip
+    # Yer değişince eski yerin havası, kotu ve modeli hesaba girmez
+    main.get_by_label("Enlem").fill("37")
+    main.get_by_label("Enlem").press("Tab")
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("mevsim normali")
+    expect(main.locator(".tablo.hava")).to_have_count(0)
+
+
 def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
     v = yagis_akis_verisi(5)
     satirlar = ["Tarih;Yağış mm;Sıcaklık °C;Debi m³/s"]
@@ -1187,6 +1288,16 @@ def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
 
     # Takvim modelin son gününü aşınca kalan günlerin kaynağı ayrı yazılır
     son = date.fromisoformat(istekler[0]["baslangic"]) + timedelta(days=istekler[0]["gun"] - 1)
+    # Başka yere taşınınca A havzasının ayarı B'de kendiliğinden kullanılmaz; geri dönünce kullanılır
+    for yeni, beklenen in (("37,5", "mevsim normali"), ("38,5", "ayarlanmış akış modeli")):
+        enlem.fill(yeni)
+        enlem.press("Tab")
+        expect(su).to_contain_text("mevsim normali")
+        once = len(istekler)
+        sayfa.get_by_role("button", name="Tahmini al").click()
+        expect(su).to_contain_text(beklenen)
+        sayfa.wait_for_timeout(500)
+        assert (len(istekler) > once) == (beklenen != "mevsim normali")
     ilk_gun = sayfa.locator("#t-bas")
     ilk_gun.fill((son - timedelta(days=1)).isoformat())
     ilk_gun.press("Tab")
