@@ -200,3 +200,12 @@ def test_yagis_hic_akmasa_da_kayittaki_tepe_korunur():
     assert max(r["cikan_m3s"]) > 0 and np.isfinite(r["gelen_m3s"]).all()
     for s in r["ozet"]:
         assert s["gelen_m3s"] == pytest.approx(s["kayittan_m3s"])
+
+
+def test_gol_tam_adim_sonunda_dolunca_sonraki_adim_yukselmez():
+    """3.600 m3 boş yer 1 m3/s ile tam bir saatte dolar; ikinci saatte gelen 3.600 m3'ün hepsi çıkar."""
+    saat, gelen = np.array([0.0, 1.0, 2.0]), np.ones(3)
+    gol, savak = t.Gol([[0, 0], [0.0036, 1]], 0.0036), t.Savak(0.75, 1)  # kapasite 1,5 m3/s
+    q, h = t.otele(saat, gelen, gol, savak, -1)
+    assert h.tolist() == [-1, 0, 0] and q.tolist() == [0, 1, 1]
+    assert t.cikan_hacim(saat, gelen, gol, h) == pytest.approx([0, 3600], abs=1e-6)

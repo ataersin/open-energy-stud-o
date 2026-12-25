@@ -135,7 +135,10 @@ def otele(saat, gelen, gol: Gol, savak: Savak | float, ilk_m: float = 0.0):
             v, seviye[i], q[i] = puls(v, g0, g1, q[i - 1], dt)
             continue
         dolan = v + (g0 + g1) / 2 * dt
-        if dolan <= 0:
+        if abs(dolan) < 1e-3:  # m3: tam adımın sonunda doldu, kapaklar o anda açılır
+            v, q[i] = 0.0, min(g1, tutan)
+            continue
+        if dolan < 0:
             v, seviye[i] = dolan, np.interp(dolan / 1e6, gol.v, gol.z)
             continue
         # Dolma anı: v + g0 x + (g1 - g0) x^2 / (2 dt) = 0
