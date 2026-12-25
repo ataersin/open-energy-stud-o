@@ -2,6 +2,7 @@
 // Etkin senaryonun girdisi projenin üst düzeyindedir. Kurallar: docs/kararlar/0030-senaryolar.md
 import { baslik, bilgi, kart, not } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
+import { bag, kollu } from "./topoloji.js";
 
 let u;
 const MN = 1e6;
@@ -204,7 +205,7 @@ function girdiTablosu(liste) {
     for (const [k, a] of [["unite_sayisi", "ünite sayısı"], ["en_az_calisma_saat", "en az çalışma (saat)"], ["en_az_durus_saat", "en az duruş (saat)"], ["start_gideri_tl", "start gideri (TL)"], ["en_az_debi_orani", "en az yük"], ["boru_kaybi_m", "boru kaybı (m)"], ["boru_capi_m", "boru çapı (m)"], ["boru_boyu_m", "boru boyu (m)"]]) ekle(a, (s) => yaz(s.santral.makine?.[k]) || "-");
     ekle("savak kapasitesi (m³/s)", (s) => s.santral.savak_maks_m3s == null ? "sınırsız" : yaz(s.santral.savak_maks_m3s)); ekle("can suyu yolu", (s) => s.santral.can_suyu_yolu === "turbin" ? "türbin" : "baypas");
     ekle("hacim, en az / en çok (hm³)", (s) => `${yaz(s.rezervuar.min_hm3)} / ${yaz(s.rezervuar.maks_hm3)}`); ekle("hacim, başta / sonda en az (hm³)", (s) => `${yaz(s.rezervuar.baslangic_hm3)} / ${yaz(s.rezervuar.son_min_hm3 ?? s.rezervuar.baslangic_hm3)}`);
-    ekle("ortalama gelen su (m³/s)", (s) => ortalama(s.giris_m3s, 2)); ekle("ortalama can suyu (m³/s)", (s) => ortalama(s.can_suyu_m3s, 2)); if (i) ekle("ulaşım süresi (saat)", (s) => yaz(s.ulasim_saat ?? 0));
+    ekle("ortalama gelen su (m³/s)", (s) => ortalama(s.giris_m3s, 2)); ekle("ortalama can suyu (m³/s)", (s) => ortalama(s.can_suyu_m3s, 2)); if (i || liste.some((c) => kollu(c.model))) girdiler.push(girdi(on + "suyunu bıraktığı santral ve ulaşım süresi (saat)", (m) => { const b = m.santraller[i] && bag(m, i); return b ? `${m.santraller[b.alt].ad}, ${yaz(b.ulasim_saat)}` : "-"; }));
   }
   return girdiler.filter(([, d]) => new Set(d).size > 1);
 }

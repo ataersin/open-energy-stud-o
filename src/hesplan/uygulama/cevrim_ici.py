@@ -4,9 +4,12 @@ Kaynaklar ve koşulları: docs/kararlar/0007-harita.md. İsteklerde kullanıcıy
 gönderilmez; yalnız seçilen yerin koordinatı gider.
 """
 
+import http.client
 import json
 import math
+import queue
 import re
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,7 +23,8 @@ from hesplan.havza import AY_GUN, hat_kaybi
 from hesplan.risk import yil_katlari
 from hesplan.uygulama import depo
 
-KARO = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{}/{}/{}.png"
+KARO_SUNUCUSU = "s3.amazonaws.com"
+KARO = "/elevation-tiles-prod/terrarium/{}/{}/{}.png"
 IKLIM = "https://power.larc.nasa.gov/api/temporal/climatology/point"
 GECMIS = "https://power.larc.nasa.gov/api/temporal/daily/point"
 DEBI = "https://flood-api.open-meteo.com/v1/flood"
@@ -49,6 +53,49 @@ def _getir(adres: str, kaynak: str, veri: bytes | None = None, sure: float = 40)
         ) from None
 
 
+_karo_baglantilari: queue.LifoQueue = queue.LifoQueue(maxsize=8)
+
+
+def _karo_getir(yol: str) -> bytes:
+    """Karoyu açık bağlantıdan indirir. Her karo için yeniden bağlanmak haritayı yavaşlatır.
+
+    Bağlantı kopmuşsa bir kez yenisiyle denenir; o da olmazsa ortak yola (_getir) düşülür."""
+    try:
+        baglanti = _karo_baglantilari.get_nowait()
+    except queue.Empty:
+        baglanti = None
+    for _ in range(2):
+        try:
+            if baglanti is None:
+                baglanti = _karo_baglantisi()
+            baglanti.request("GET", yol, headers={"User-Agent": "HES-Planlayici/1.0"})
+            yanit = baglanti.getresponse()
+            veri = yanit.read()
+            if yanit.status != 200:
+                break
+            try:
+                _karo_baglantilari.put_nowait(baglanti)
+            except queue.Full:
+                baglanti.close()
+            return veri
+        except (http.client.HTTPException, OSError):
+            if baglanti is not None:
+                baglanti.close()
+            baglanti = None
+    return _getir(f"https://{KARO_SUNUCUSU}{yol}", "Yükseklik")
+
+
+def _karo_baglantisi() -> http.client.HTTPSConnection:
+    vekil = urllib.request.getproxies().get("https")
+    guven = ssl.create_default_context()
+    if vekil and not urllib.request.proxy_bypass(KARO_SUNUCUSU):
+        v = urllib.parse.urlparse(vekil if "//" in vekil else f"//{vekil}")
+        baglanti = http.client.HTTPSConnection(v.hostname, v.port or 80, timeout=40, context=guven)
+        baglanti.set_tunnel(KARO_SUNUCUSU)
+        return baglanti
+    return http.client.HTTPSConnection(KARO_SUNUCUSU, timeout=40, context=guven)
+
+
 def karo(zoom: int, x: int, y: int) -> bytes:
     """Yükseklik karosu; bir kez indirilen karo bilgisayarda saklanır."""
     if not (0 <= zoom <= 15 and 0 <= x < 2**zoom and 0 <= y < 2**zoom):
@@ -56,7 +103,7 @@ def karo(zoom: int, x: int, y: int) -> bytes:
     dosya = depo.ana_klasor() / "harita-onbellek" / f"{zoom}-{x}-{y}.png"
     if dosya.exists():
         return dosya.read_bytes()
-    veri = _getir(KARO.format(zoom, x, y), "Yükseklik")
+    veri = _karo_getir(KARO.format(zoom, x, y))
     dosya.parent.mkdir(parents=True, exist_ok=True)
     gecici = dosya.with_suffix(f".{id(veri)}.tmp")
     gecici.write_bytes(veri)
@@ -105,6 +152,40 @@ def gecmis(enlem: float, boylam: float) -> dict:
         }
     )
     return gecmis_coz(json.loads(_getir(f"{GECMIS}?{sorgu}", "NASA POWER geçmiş")), enlem)
+
+
+def gunluk_hava(enlem: float, boylam: float, ilk: str, son: str) -> dict:
+    """NASA POWER günlük yağış ve sıcaklık: {"ilk_gun", "yagis_mm", "sicaklik"}; değeri olmayan gün None."""
+    sorgu = urllib.parse.urlencode(
+        {
+            "parameters": "PRECTOTCORR,T2M",
+            "community": "RE",
+            "latitude": round(enlem, 3),
+            "longitude": round(boylam, 3),
+            "start": ilk.replace("-", ""),
+            "end": son.replace("-", ""),
+            "format": "JSON",
+        }
+    )
+    return gunluk_coz(json.loads(_getir(f"{GECMIS}?{sorgu}", "NASA POWER günlük hava")))
+
+
+def gunluk_coz(veri: dict) -> dict:
+    try:
+        seriler = veri["properties"]["parameter"]
+        yagis, sicaklik = seriler["PRECTOTCORR"], seriler["T2M"]
+        gunler = sorted(yagis)
+        ilk, son = (datetime.strptime(gunler[k], "%Y%m%d").date() for k in (0, -1))
+        if (son - ilk).days + 1 != len(gunler):
+            raise ValueError
+        # -999: veri yok; son birkaç gün genellikle böyledir
+        return {
+            "ilk_gun": ilk.isoformat(),
+            "yagis_mm": [float(yagis[g]) if yagis[g] >= 0 else None for g in gunler],
+            "sicaklik": [float(sicaklik[g]) if sicaklik[g] > -100 else None for g in gunler],
+        }
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise SenaryoHatasi("NASA POWER beklenen biçimde yanıt vermedi") from None
 
 
 def gecmis_coz(veri: dict, enlem: float) -> dict:

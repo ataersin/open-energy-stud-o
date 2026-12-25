@@ -156,6 +156,14 @@ class _Grup:
     durdurma_gideri_tl: float
 
 
+def _grup_en_az(santral: Santral) -> np.ndarray:
+    """Her gruptaki bir ünitenin en az debisi, m3/s."""
+    m = santral.makine
+    if m.uniteler:
+        return np.array([m.uniteler[g[0]].debi_min_m3s for g in gruplar(m.uniteler)])
+    return np.array([m.en_az_debi_orani * santral.turbin_maks_m3s / m.unite_sayisi])
+
+
 def _unite_gruplari(makine) -> list[_Grup]:
     if not makine.uniteler:
         return [
@@ -190,6 +198,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
     unite = [np.zeros((n, len(b)), int) if b else None for b in basta]
     secim = [np.zeros(n, int) if b else None for b in basta]
     birakilan = [np.zeros(n) for _ in kaskat.santraller]
+    ustu = list(kaskat.onceki_ustu_m3s or [None] * len(kaskat.santraller))
     hacim = [s.rezervuar.baslangic_hm3 for s in kaskat.santraller]
     for bas in range(0, n, PENCERE_ADIM):
         son = min(n, bas + PENCERE_ADIM + BINDIRME_ADIM)
@@ -208,8 +217,8 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
                 )
             )
         baglantilar = []
-        for i, b in enumerate(kaskat.baglantilar):
-            akan = np.concatenate([b.gecmis_birakilan_m3s, birakilan[i][:bas]])
+        for b in kaskat.baglantilar:
+            akan = np.concatenate([b.gecmis_birakilan_m3s, birakilan[b.ust][:bas]])
             gecikme = len(b.gecmis_birakilan_m3s)
             baglantilar.append(
                 replace(b, gecmis_birakilan_m3s=tuple(akan[len(akan) - gecikme :].tolist()))
@@ -241,6 +250,8 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
             ),
             plan_dusu_m=kaskat.plan_dusu_m,
             plan_egrisi=kaskat.plan_egrisi,
+            onceki_ustu_m3s=tuple(ustu),
+            kollu=kaskat.kollu,
         )
         cozum = _unite_sec(parca, durum, hedef)
         if cozum is None:
@@ -252,6 +263,8 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
                 unite[i][bas:cekirdek] = _sayilar(s.santral, *_egri_ayari(kaskat, i))[
                     secim[i][bas:cekirdek]
                 ]
+                en_az = float(unite[i][cekirdek - 1] @ _grup_en_az(s.santral))
+                ustu[i] = float(cozum.turbin_m3s[i][adet - 1]) - en_az
             baypas = s.santral.can_suyu_yolu == "baypas"
             can_suyu = np.array(s.can_suyu_m3s[bas:cekirdek]) if baypas else 0.0
             q = cozum.turbin_m3s[i][:adet] + cozum.savak_m3s[i][:adet]
@@ -390,6 +403,13 @@ class _Model(_KaskatModeli):
                 )
             if kaskat.satilan_mw is not None and i == 0:
                 self._sapma_ekle(kaskat, adim[grup], agirlik, p, esit, esit_sag)
+            if kip != "zarf" and santral.makine.rampa_m3s_saat is not None:
+                en_az = sayilar @ _grup_en_az(santral)
+                if kip == "secim":  # aday satırların ağırlıkları, seçilen durumda 1'e toplanır
+                    ustu = q - en_az[tablo_no[grup]]
+                else:
+                    ustu = q - en_az[tablo_no][grup]
+                self._rampa_ekle(kaskat, i, adim[grup], agirlik, ustu, kucuk, kucuk_sag, n)
             if kip != "secim":
                 esit.append((grup, agirlik, np.ones(len(grup)), len(adim)))
                 esit_sag.append(np.ones(len(adim)))
@@ -417,6 +437,22 @@ class _Model(_KaskatModeli):
         self.b_ub = np.concatenate([self.b_ub, *kucuk_sag])
         self.tam_sayi = np.concatenate(self._tam_sayi)
         self._gelir = np.concatenate(self._maliyet)
+
+    def _rampa_ekle(self, kaskat, i, adim, agirlik, ustu, kucuk, kucuk_sag, n) -> None:
+        """En az debilerin üstündeki su, bir adımda en çok rampa kadar artar veya azalır. Böylece açılan
+        ünite en az debisine, duracak ünite en az debisinden sıfıra hemen geçebilir."""
+        rampa = kaskat.santraller[i].santral.makine.rampa_m3s_saat * self.adim_saat
+        serbest = rampa + 2 * kaskat.santraller[i].santral.turbin_maks_m3s  # ilk adım bağlanmaz
+        basta = kaskat.onceki_ustu_m3s and kaskat.onceki_ustu_m3s[i]
+        sonraki = adim < n - 1
+        satir = np.concatenate([adim, adim[sonraki] + 1])
+        sutun = np.concatenate([agirlik, agirlik[sonraki]])
+        deger = np.concatenate([ustu, -ustu[sonraki]])
+        for isaret in (1, -1):
+            sag = np.full(n, float(rampa))
+            sag[0] = serbest if basta is None else rampa + isaret * basta
+            kucuk.append((satir, sutun, isaret * deger, n))
+            kucuk_sag.append(sag)
 
     def _dusu_siniri_ekle(
         self, s, egri, hacim_bas, adim, agirlik, noktalar, tablo_no, kucuk, kucuk_sag
@@ -555,11 +591,15 @@ class _Model(_KaskatModeli):
             )
             kucuk_sag.append(sag)
 
+    def _yol_mw(self, i: int) -> float:
+        """i. santralin gölündeki suyun, altındakilerle birlikte vereceği güç (m3/s başına MW)."""
+        return sum(self.mw[j] for j in self.kaskat.su_yolu(i))
+
     def _hedef_ekle(self, hedef, kucuk, kucuk_sag) -> None:
         """Pencere sonu hacmi. Eksik kalan su, üreteceği enerjinin en yüksek fiyatından pahalıdır."""
         fiyat = max(1.0, float(np.abs(self.fiyat).max()))
         for i, (s, (blok, bas)) in enumerate(zip(self.kaskat.santraller, self.yerler, strict=True)):
-            deger = 3 * fiyat * sum(self.mw[i:]) / 0.0036 / self.olcek  # TL/hm3
+            deger = 3 * fiyat * self._yol_mw(i) / 0.0036 / self.olcek  # TL/hm3
             eksik = self._ekle(1, deger, (0, np.inf))
             son = bas + blok.hacim.stop - 1
             kucuk.append((np.zeros(2, int), np.array([son, eksik[0]]), -np.ones(2), 1))
@@ -573,7 +613,7 @@ class _Model(_KaskatModeli):
         savak, enerji = np.zeros(self.boyut), np.zeros(self.boyut)
         for i, (blok, bas) in enumerate(self.yerler):
             savak[_kaydir(blok.savak, bas)] = 1
-            enerji[bas + blok.hacim.stop - 1] = -sum(self.mw[i:]) / sum(self.mw)
+            enerji[bas + blok.hacim.stop - 1] = -self._yol_mw(i) / sum(self.mw)
         return savak, enerji
 
     def egri_payi_tl(self) -> float:
@@ -654,7 +694,7 @@ def _hacim_penceresi(s, egri, sayilar, debi) -> tuple[np.ndarray, np.ndarray]:
     v, h = np.array(egri).T
     v = np.clip(np.union1d(v, [rez.min_hm3, rez.maks_hm3]), rez.min_hm3, rez.maks_hm3)
     h = np.interp(v, *np.array(egri).T)
-    kayip = np.array([santral.makine.boru_kaybi(float(q), santral.turbin_maks_m3s) for q in debi])
+    kayip = np.array([santral.makine.dusu_kaybi(float(q), santral.turbin_maks_m3s) for q in debi])
     genislik = rez.maks_hm3 - rez.min_hm3 + 1.0
     # Sınırın kendisi izinlidir; toleransın yarısı düz eğride yuvarlama yüzünden uç kaybettirmez
     en_az, en_cok = alt + kayip - DUSU_TOLERANSI_M / 2, ust + kayip + DUSU_TOLERANSI_M / 2

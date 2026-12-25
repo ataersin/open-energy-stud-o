@@ -110,6 +110,7 @@ def simule_et(senaryo: Senaryo, turbin_m3s, savak_m3s, unite=None) -> Sonuc:
         unite_debisi = santral.turbin_maks_m3s / makine.unite_sayisi
     v = rezervuar.baslangic_hm3
     hacim, guc, gelir = [], [], []
+    onceki_ustu = 0.0
     for t in range(senaryo.adim_sayisi):
         can_suyu = senaryo.can_suyu_m3s[t]
         birakilan = turbin[t] + savak[t] + (can_suyu if baypas else 0.0)
@@ -140,6 +141,14 @@ def simule_et(senaryo: Senaryo, turbin_m3s, savak_m3s, unite=None) -> Sonuc:
             en_az = unite[t] * unite_debisi * makine.en_az_debi_orani
             denetle("ünite en az debinin altında", t, en_az - turbin[t], *m3s)
             denetle("ünite kapasitesi aşıldı", t, turbin[t] - unite[t] * unite_debisi, *m3s)
+        if makine and makine.rampa_m3s_saat is not None:
+            ustu = makine.en_az_ustu(
+                turbin[t], santral.turbin_maks_m3s, debiler[t] if debiler else unite[t]
+            )
+            if t:
+                asim = abs(ustu - onceki_ustu) - makine.rampa_m3s_saat * senaryo.adim_saat
+                denetle("debi izin verilenden hızlı değişti", t, asim, *m3s)
+            onceki_ustu = ustu
         if santral.savak_maks_m3s is not None:
             denetle("savak kapasitesi aşıldı", t, savak[t] - santral.savak_maks_m3s, *m3s)
         if not baypas:

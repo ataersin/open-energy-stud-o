@@ -91,6 +91,33 @@ def test_su_tahmini_birlesim():
     assert s["cok"][6] - s["az"][6] > s["cok"][1] - s["az"][1] > 0
 
 
+def test_ayarlanmis_model_kendi_gunlerinde_obur_tahminlerin_yerine_gecer():
+    m = {"tarih": TARIH[:3], "orta": [20.0] * 3, "az": [15.0] * 3, "cok": [30.0] * 3}
+    g = {"akis_m3s": [10.0] * 12, "yagis_normal_mm": [60.0] * 12, "nehir": nehir(1.5, 1.2, 2.0)}
+    s = isletme.su_tahmini(g | {"model": m}, GUNLER)
+    assert (s["az"][2], s["orta"][2], s["cok"][2]) == pytest.approx((15, 20, 30))
+    assert (s["az"][3], s["orta"][3], s["cok"][3]) == pytest.approx((12, 15, 20))  # GloFAS
+    assert "ayarlanmış" in s["kaynak"]
+    # Eski tahmin plan günlerini kapsamıyorsa kaynak olarak da yazılmaz
+    eski = m | {"tarih": ["2020-01-01"] * 3}
+    s = isletme.su_tahmini(g | {"model": eski}, GUNLER)
+    assert s["orta"][0] == pytest.approx(15) and "ayarlanmış" not in s["kaynak"]
+
+
+def test_gunluk_hava_coz():
+    p = {"20260414": 1.5, "20260415": -999.0, "20260416": 0.0}
+    t = {"20260414": -4.0, "20260415": 3.0, "20260416": -999.0}
+    r = cevrim_ici.gunluk_coz({"properties": {"parameter": {"PRECTOTCORR": p, "T2M": t}}})
+    assert r == {
+        "ilk_gun": "2026-04-14",
+        "yagis_mm": [1.5, None, 0.0],
+        "sicaklik": [-4.0, 3.0, None],
+    }
+    del p["20260415"]  # atlanan gün sırayı kaydırırdı
+    with pytest.raises(SenaryoHatasi):
+        cevrim_ici.gunluk_coz({"properties": {"parameter": {"PRECTOTCORR": p, "T2M": t}}})
+
+
 @pytest.mark.parametrize("hedef", [None, 3.0])
 def test_takvimde_su_araligi(hedef):
     g = takvim_girdisi()
@@ -108,3 +135,43 @@ def test_takvimde_su_araligi(hedef):
         < r["gunler"][2]["gelen_cok_m3s"]
     )
     assert isletme.takvim(g, model.calistir)["aralik"] is None
+
+
+def test_akarsu_tahmini_yalniz_ayni_gun_yagisla_ortalanir():
+    gunler = [date(2026, 1, 31), date(2026, 2, 1)]
+    hava = {"tarih": ["2026-02-01"], "yagis_mm": [40.0], "sicaklik": [8.0]}
+    n = {"tarih": [d.isoformat() for d in gunler], "oran": [2.0, 2.0]}
+    n |= {"oran_az": [1.5, 1.5], "oran_cok": [2.5, 2.5]}
+    g = {"akis_m3s": [3.0] * 12, "yagis_normal_mm": [60.0] * 12, "hava": hava}
+    yagistan = isletme.su_tahmini(g, gunler)["orta"]
+    assert yagistan[0] == pytest.approx(3) and yagistan[1] > 3.1
+    s = isletme.su_tahmini(g | {"nehir": n}, gunler)
+    # Yağış tahmini başlamadan önceki gün yalnız GloFAS: 3 x 2, aralığı 3 x 1,5 ile 3 x 2,5
+    assert (s["az"][0], s["orta"][0], s["cok"][0]) == pytest.approx((4.5, 6, 7.5))
+    assert s["orta"][1] == pytest.approx((6 + yagistan[1]) / 2)
+    assert s["kaynak"] == (
+        "GloFAS akarsu tahmini (1 gün), yağış tahmini ve GloFAS akarsu tahmini (1 gün)"
+    )
+
+
+def test_modelin_gormedigi_gunlerin_kaynagi_ayri_yazilir():
+    # Modelin son günü planın ilk günü: 20 m3/s; öbür iki gün mevsim normali 3 m3/s
+    model_ = {k: [20.0] for k in ("orta", "az", "cok")} | {"tarih": ["2026-01-31"]}
+    g = {"akis_m3s": [3.0] * 12, "model": model_}
+    gunler = [date(2026, 1, 31) + timedelta(days=i) for i in range(3)]
+    s = isletme.su_tahmini(g, gunler)
+    assert s["orta"] == pytest.approx([20, 3, 3])
+    assert s["kaynak"] == "ayarlanmış akış modeli (1 gün), mevsim normali (2 gün)"
+    # Planın günlerine değmeyen GloFAS ve normali bilinmeyen yağış hiçbir güne yazılmaz
+    eski = {"tarih": ["2026-01-01"], "oran": [2.0], "oran_az": [1.0], "oran_cok": [3.0]}
+    hava = {"tarih": ["2026-02-01"], "yagis_mm": [40.0], "sicaklik": [8.0]}
+    s2 = isletme.su_tahmini(g | {"nehir": eski, "hava": hava}, gunler)
+    assert (s2["orta"], s2["kaynak"]) == (s["orta"], s["kaynak"])
+    bir_gun = eski | {"tarih": ["2026-02-02"]}
+    s3 = isletme.su_tahmini(g | {"nehir": bir_gun}, gunler)
+    assert s3["orta"] == pytest.approx([20, 3, 6])
+    assert s3["kaynak"] == (
+        "ayarlanmış akış modeli (1 gün), mevsim normali (1 gün), GloFAS akarsu tahmini (1 gün)"
+    )
+    assert isletme.su_tahmini(g, gunler[:1])["kaynak"] == "ayarlanmış akış modeli"
+    assert isletme.su_tahmini(g, gunler[1:])["kaynak"] == "mevsim normali"

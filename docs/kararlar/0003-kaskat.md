@@ -39,7 +39,7 @@ Son hacim koşulu her rezervuara ayrı uygulanır. Bütün santraller aynı zama
 
 - Gecikme debiden bağımsızdır; gerçekte yüksek debide su daha hızlı gider.
 - Alt rezervuarın seviyesi üst santralin düşüsünü etkilemez.
-- Yalnız tek kol vardır; iki kolun birleştiği düzen desteklenmez.
+- Bu belge tek kolu anlatır. Birleşen kollar 0039'dadır.
 
 ## Doğrulama (2026-12-22)
 

@@ -54,3 +54,21 @@ def test_hatali_girdi():
     for k in ({"guc": [1]}, {"unite_mw": 0}, {"rampa_orani": 0}):
         with pytest.raises(SenaryoHatasi):
             ceyrek.program(_g(**k))
+
+
+def test_surekli_calisan_unitenin_en_az_yuku_gecis_yuzunden_kaybolmaz():
+    # A 4-8 MW hep açık, B 1-2 MW ikinci saatte açılıp üçüncünün sonunda durur. Pahalı çeyreğe
+    # kaydıran programda bile toplam 4 MW'ın altına inemez.
+    g = {
+        "guc": [4.5, 5, 5, 4.5],
+        "unite": [[1, 0], [1, 1], [1, 1], [1, 0]],
+        "unite_mw": [8, 2],
+        "en_az_mw": [4, 1],
+        "fiyat": [500, 3000, 500, 3000],
+        "rampa_orani": 0.05,
+    }
+    r = ceyrek.program(g)
+    for ad in ("guc", "guc15"):
+        assert min(r[ad]) >= 4 - 1e-9
+    assert np.array(r["guc"]).reshape(4, 4).mean(axis=1) == pytest.approx([4.5, 5, 5, 4.5])
+    assert sum(r["eksik_mwh"]) == pytest.approx(0, abs=1e-9)

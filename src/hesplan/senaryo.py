@@ -62,6 +62,13 @@ class Santral:
                 f"{self.net_dusu_m:g} m düşü. Boru çapını büyütün veya kaybı düzeltin"
             )
 
+        if self.makine and self.makine.dusu_kaybi(self.turbin_maks_m3s) >= self.net_dusu_m / 2:
+            raise SenaryoHatasi(
+                "Tam debide boru kaybı ve kuyruksuyunun yükselmesi düşünün yarısını geçiyor "
+                f"({self.makine.dusu_kaybi(self.turbin_maks_m3s):.1f} m, düşü "
+                f"{self.net_dusu_m:g} m). Dere genişliğini ve türbin debisini denetleyin"
+            )
+
     @property
     def satis_verimi(self) -> float:
         """Sudan satış noktasına kadar en yüksek toplam verim."""

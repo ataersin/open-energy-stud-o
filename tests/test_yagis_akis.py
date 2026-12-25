@@ -180,11 +180,13 @@ def test_sifir_tahminde_aralik_olcumdeki_hatayi_tasir():
     t = np.r_[np.zeros(100), np.repeat(np.arange(10.0, 30), 10)]
     o = np.r_[np.full(100, 2.0), 1.1 * t[100:]]
     tahmin = np.r_[t, 0, 0.5, 20]
-    az, cok = ya._bant(tahmin, np.r_[o, [np.nan] * 3], slice(0, 300))
+    az, cok = ya._bant(ya._bant_kur(tahmin, np.r_[o, [np.nan] * 3], slice(0, 300)), tahmin)
     assert (az[-3], cok[-3]) == pytest.approx((2, 2))
     assert (az[-1], cok[-1]) == pytest.approx((22, 22))
     # Ölçüm 0 ile 4 arasında değişirse sıfır tahminin aralığı [0,4; 3,6]
-    az, cok = ya._bant(np.zeros(101), np.r_[np.linspace(0, 4, 101)], slice(0, 101))
+    az, cok = ya._bant(
+        ya._bant_kur(np.zeros(101), np.linspace(0, 4, 101), slice(0, 101)), np.zeros(101)
+    )
     assert (az[0], cok[0]) == pytest.approx((0.4, 3.6))
 
 
@@ -268,3 +270,115 @@ def test_yetersiz_veri_reddedilir():
         ya.ayarla(v | {"yagis_mm": [None] * 200 + v["yagis_mm"][200:]})
     with pytest.raises(SenaryoHatasi, match="Sınama döneminde"):
         ya.ayarla(v | {"debi_m3s": v["debi_m3s"][:1200] + [None] * 260})
+
+
+# ---- Günlük tahmin ----
+def modeli(**ek):
+    return {"parametreler": [300, -0.5, 60, 2.2, None], "alan_km2": 86.4, "enlem": 39} | (
+        {"karar": "iyi"} | ek
+    )
+
+
+def gecmis(gun, yagis=5.0, sicaklik=10.0):
+    return {"ilk_gun": "2015-01-01", "yagis_mm": [yagis] * gun, "sicaklik": [sicaklik] * gun}
+
+
+def istek(son_gun: date, gun=30, **ek):
+    n = (son_gun - date(2015, 1, 1)).days
+    return {
+        "modeli": modeli(),
+        "gecmis": gecmis(n),
+        "baslangic": son_gun.isoformat(),
+        "gun": gun,
+    } | ek
+
+
+def test_topluluk_her_yil_ayni_havada_modelin_kendisidir():
+    son = date(2025, 3, 1)
+    r = ya.topluluk(istek(son))
+    # Üç yıllık ısınma ve 30 gün; aynı hava, yayındaki denklemlerin açık çözümüyle. 86,4 km2: 1 mm = 1 m3/s
+    pe = [
+        buharlasma(date(2022, 3, 1) + timedelta(days=i), 10.0)
+        for i in range((son - date(2022, 3, 1)).days + 30)
+    ]
+    beklenen = gr4j(300, -0.5, 60, 2.2, [5.0] * len(pe), pe)[-30:]
+    assert r["orta"] == pytest.approx(beklenen, rel=1e-6)
+    assert r["az"] == pytest.approx(beklenen, rel=1e-6)
+    assert r["cok"] == pytest.approx(beklenen, rel=1e-6)
+    assert r["tarih"][0] == "2025-03-01"
+    assert r["uye"] == 10  # 2015-2024
+
+
+def buharlasma(d, t):
+    """Oudin (2005) ve FAO-56 denklem 21-25; skaler."""
+    j, fi = d.timetuple().tm_yday, math.radians(39)
+    dr = 1 + 0.033 * math.cos(2 * math.pi * j / 365)
+    egim = 0.409 * math.sin(2 * math.pi * j / 365 - 1.39)
+    ws = math.acos(-math.tan(fi) * math.tan(egim))
+    ra = 24 * 60 / math.pi * 0.0820 * dr
+    ra *= ws * math.sin(fi) * math.sin(egim) + math.cos(fi) * math.cos(egim) * math.sin(ws)
+    return ra / 2.45 * (t + 5) / 100
+
+
+def test_topluluk_araligi_gecmis_yillarin_havasindan():
+    son = date(2025, 3, 1)
+    g = istek(son)
+    # Tek yıllar mart ayında kurak: on yılın beşi
+    for i in range(len(g["gecmis"]["yagis_mm"])):
+        d = date(2015, 1, 1) + timedelta(days=i)
+        if d.month == 3 and d.year % 2:
+            g["gecmis"]["yagis_mm"][i] = 0.0
+    r = ya.topluluk(g)
+    assert r["az"][20] < r["orta"][20] < r["cok"][20]
+    # İlk gün suyun çoğu depolardan gelir, yıllar az ayrışır
+    assert r["cok"][0] - r["az"][0] < 0.2 * (r["cok"][20] - r["az"][20])
+
+
+def test_topluluk_hava_tahminini_kullanir():
+    son = date(2025, 3, 1)
+    gunler = [(son + timedelta(days=i)).isoformat() for i in range(10)]
+    kuru = {"tarih": gunler, "yagis_mm": [0.0] * 10, "sicaklik": [10.0] * 10}
+    islak = kuru | {"yagis_mm": [30.0] * 10}
+    q = [ya.topluluk(istek(son, hava=h))["orta"][9] for h in (kuru, None, islak)]
+    assert q[0] < q[1] < q[2]
+    aralik = ya.topluluk(istek(son, hava=islak | {"yagis_az_mm": [0.0] * 10}))
+    assert aralik["az"][9] == pytest.approx(q[0], rel=1e-6)
+    assert aralik["cok"][9] == pytest.approx(q[2], rel=1e-6)
+
+
+def test_topluluk_model_hatasini_araliga_ekler():
+    son = date(2025, 3, 1)
+    duz = ya.topluluk(istek(son))["orta"]
+    sinif = {"fark": False, "az": 0.8, "cok": 1.3}
+    r = ya.topluluk(
+        istek(son, modeli=modeli(hata={"sinir": [0.0, 0.1], "siniflar": [sinif, sinif, sinif]}))
+    )
+    assert r["az"] == pytest.approx([0.8 * x for x in duz])
+    assert r["cok"] == pytest.approx([1.3 * x for x in duz])
+
+
+def test_kotu_model_ve_kisa_kayit_tahmin_vermez():
+    with pytest.raises(SenaryoHatasi, match="basit yöntemden"):
+        ya.topluluk(istek(date(2025, 3, 1), modeli=modeli(karar="kullanma")))
+    with pytest.raises(SenaryoHatasi, match="dört yıllık"):
+        ya.topluluk(istek(date(2018, 6, 1)))
+
+
+def test_hava_duzeltmesi():
+    n = 730
+    hucre = {
+        "ilk_gun": "2020-01-01",
+        "yagis_mm": [2.0] * n,
+        "sicaklik": [8.0] * (n - 1) + [None],
+    }
+    istasyon = {"ilk_gun": "2019-12-01", "yagis_mm": [3.0] * n, "sicaklik": [10.0] * n}
+    r = ya.hava_duzeltme(istasyon, hucre)
+    assert r["yagis_kat"] == pytest.approx([1.5] * 12)
+    assert r["sicaklik_fark"] == pytest.approx([2.0] * 12)
+    # Düzeltme uygulanınca istasyonun havası verilmiş gibi olur
+    son = date(2025, 3, 1)
+    n = (son - date(2015, 1, 1)).days
+    g = istek(son, modeli=modeli(duzeltme=r), gecmis=gecmis(n, 5 / 1.5, 8.0))
+    assert ya.topluluk(g)["orta"] == pytest.approx(ya.topluluk(istek(son))["orta"], rel=1e-9)
+    with pytest.raises(SenaryoHatasi, match="bütün ayları"):
+        ya.hava_duzeltme(istasyon | {"ilk_gun": "2021-06-01"}, hucre)

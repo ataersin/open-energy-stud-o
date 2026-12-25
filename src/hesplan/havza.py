@@ -13,6 +13,8 @@ ZEMIN_KAPASITESI_MM = 120
 KUSAK_FARKI = (-4, -2, 0, 2, 4)  # derece; havzanın yüksek ve alçak kesimleri, yaklaşık +-600 m
 YERALTI_PAYI = 0.4  # zeminden taşan suyun yeraltına inen kısmı
 YERALTI_BOSALMA = 0.15  # yeraltı deposunun ayda boşalan payı
+HIZLI_BOSALMA = 0.7  # hızlı akışın oluştuğu ay dereye ulaşan payı
+AY_DILIMI = 10  # zemin nemi ay içinde bu kadar parçada izlenir
 BELIRSIZLIK = 0.4  # yıllık akışın kabul edilen göreli belirsizliği
 
 
@@ -42,7 +44,10 @@ def _thornthwaite_mm(sicaklik: list[float], enlem: float) -> list[float]:
 
 
 def _kusak_akisi(yagis_mm: list[float], sicaklik: list[float], enlem: float) -> list[float]:
-    """Tek yükseklik kuşağının aylık akış biçimi: kar, zemin nemi, hızlı akış ve yeraltı deposu."""
+    """Tek yükseklik kuşağının aylık akış biçimi: kar, zemin nemi, hızlı akış ve yeraltı deposu.
+
+    Zemin dolmadan da akış olur: yağışın dereye giden payı, zeminin doluluk oranı kadardır. Bu
+    pay olmazsa sonbahar yağmurunun tamamı zeminde kalır ve ekim, kasım gerçeğinden kuru çıkar."""
     pet = _thornthwaite_mm(sicaklik, enlem)
     kar, zemin, hizli, yeralti = 0.0, ZEMIN_KAPASITESI_MM / 2, 0.0, 0.0
     bicim = [0.0] * 12
@@ -52,13 +57,17 @@ def _kusak_akisi(yagis_mm: list[float], sicaklik: list[float], enlem: float) -> 
             kar += yagis_mm[ay] * kar_orani
             erime = kar * min(1.0, max(0.0, t / 6))
             kar -= erime
-            su = yagis_mm[ay] * (1 - kar_orani) + erime + zemin - pet[ay]
-            zemin = min(ZEMIN_KAPASITESI_MM, max(0.0, su))
-            fazla = max(0.0, su - ZEMIN_KAPASITESI_MM)
+            su = (yagis_mm[ay] * (1 - kar_orani) + erime) / AY_DILIMI
+            fazla = 0.0
+            for _ in range(AY_DILIMI):
+                akan = su * zemin / ZEMIN_KAPASITESI_MM
+                zemin = max(0.0, zemin + su - akan - pet[ay] / AY_DILIMI)
+                fazla += akan + max(0.0, zemin - ZEMIN_KAPASITESI_MM)
+                zemin = min(zemin, ZEMIN_KAPASITESI_MM)
             hizli += (1 - YERALTI_PAYI) * fazla
             yeralti += YERALTI_PAYI * fazla
-            bicim[ay] = hizli / 2 + YERALTI_BOSALMA * yeralti  # hızlı akışın yarısı aynı ay
-            hizli /= 2
+            bicim[ay] = HIZLI_BOSALMA * hizli + YERALTI_BOSALMA * yeralti
+            hizli *= 1 - HIZLI_BOSALMA
             yeralti *= 1 - YERALTI_BOSALMA
     return bicim
 

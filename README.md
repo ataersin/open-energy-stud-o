@@ -15,14 +15,17 @@ gerekmez. İnternet yalnız harita, hava tahmini ve EPİAŞ verisi için gerekir
 ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilgi > Yine de çalıştır** seçin.
 
 - **Başlangıç ekranı:** "Hazır santralimi simüle et" veya "Yeni santral mantıklı mı?" yolunu seçin. Solda
-  bütün ekranların bulunduğu proje ağacı, ortada seçilen ekran, sağda model denetimi, santralin özellikleri ve formüller
+  veri girişinin sırasını gösteren proje ağacı ve altında Çalıştır düğmesi, ortada seçilen ekran, sağda model denetimi, santralin özellikleri ve formüller
   vardır. [Kurallar](docs/kararlar/0028-uc-panelli-arayuz.md)
 - **Piyasa fiyatları:** ücretsiz EPİAŞ hesabınızla PTF, GİP, SMF ve eşleşme miktarları; bugün ve yarın, 3 gün, 1 hafta, 1 ay,
   1 yıl. Yarının fiyatı açıklanmadıysa tahmin edilir. [Kurallar](docs/kararlar/0017-epias-ve-arayuz.md)
 - **Harita:** yer arayın, akarsuya baraj kurun. Yağış alanı, göl hacmi, düşü ve yaklaşık akış bulunur, model
   tek düğmeyle kurulur, baraj 3B görülür. [Yöntem, kaynaklar ve sınırlar](docs/kararlar/0007-harita.md)
-- **Adım adım yeni HES:** yer, su, baraj, türbin ve boru, bağlantı. Sonunda "Mantıklı mı?" cevabı, gelir,
-  maliyet ve grafikler; Tasarım ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0008-fizibilite.md)
+- **Adım adım veri girişi:** temel bilgiler, su, gövde, boru, türbin, bağlantı ve fiyat sırayla girilir. Bilinmeyeni
+  uygulama hesaplar veya tahmin eder ve nedenini yazar. Yeni santral konum olmadan da başlar. Kârlılık ekranı "yapılmalı
+  mı" sorusunu yanıtlar; En kârlı boyut ekranında en kârlı boru çapı, güç ve yükseklik. [Kurallar](docs/kararlar/0037-adim-adim-veri-girisi.md)
+- **Santral ağı:** aynı akarsudaki santraller ve birleşen kollar sürüklenerek bağlanır; hesap bu çizimi kullanır, sonuçta su saat
+  saat aynı ağda görünür. [Kurallar](docs/kararlar/0039-havza-agi.md)
 - **Su yolu:** boruda türbülanslı akış, yerel kayıplar, Moody eğrisi ve ani kapanmada su darbesi. [Kurallar](docs/kararlar/0012-su-yolu.md)
 - **Türbinin içi:** dönen çark, su hızları, kısmi yükte girdap halatı, devir, çark çapı ve kavitasyon sınırı.
 - **Santral dinamiği:** şebeke kopması, takılan vana, talep değişimi ve devreye almada saniye saniye hız, basınç ve güç; güvenli kapanma süresi. [Kurallar](docs/kararlar/0018-santral-dinamigi.md)
@@ -39,7 +42,7 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **SCADA:** göl kotu, akış, güç ve çalışan üniteyi Modbus TCP cihazından veya CSV dosyasından okur, gün içi plana yazar. Komut göndermez ([0026](docs/kararlar/0026-scada.md)).
 - **Tahmin karnesi ve 15 dakikalık program:** fiyat tahmini geçmiş günlerde ne kadar tuttu, üniteler hangi çeyrekte kaç MW yüklenecek ([0024](docs/kararlar/0024-ceyrek-ve-karne.md)).
 - **Göl kotları:** her ay gölün kalması gereken en düşük ve en yüksek kot, gelen ve giden debiyle kotun gidişi, kuyruksuyu, su alma ağzı ve kret kotu. [Kurallar](docs/kararlar/0021-kotlar-ve-kural-egrisi.md)
-- **Bugün mü, sonra mı?:** yağış belirsizken gölde saklanan suyun değeri ve bu haftanın kararı. [Kurallar](docs/kararlar/0022-suyun-degeri.md)
+- **Suyun değeri:** yağış belirsizken gölde saklanan suyun değeri ve bu haftanın kararı. [Kurallar](docs/kararlar/0022-suyun-degeri.md)
 - **Yere göre baraj:** haritada seçilen arazi için yükseklik, göl hacmi, güç ve gövde tipi önerisi.
 - **Bakım zamanı:** üniteyi durdurmanın en az kaybettirdiği hafta. [Kurallar](docs/kararlar/0019-isletme-masasi.md)
 - **Fizibilite raporu:** "Yeni santral" yolunda Rapor düğmesi, yazdırılabilir tek dosya yazar.
@@ -100,6 +103,9 @@ havzadan gelen sudur.
 | `ulasim_saat` | Suyun üst santralden buraya ulaşma süresi, adım süresinin katı |
 | `gecmis_birakilan_m3s` | Dönem başlamadan önceki `ulasim_saat` içinde üstten bırakılan debi: tek sayı veya en eskiden yeniye liste |
 
+Birden çok kolun birleştiği akarsular uygulamadaki Santral ağı ekranında kurulur ("İki kolu birleşen dört santral"
+örneği); komut satırı tek kol okur.
+
 Kaskatın ekonomik analizi için `uv run hesplan ekonomi ornekler/kaskat_yatirim.json` çalıştırın.
 
 ## Ekonomik analiz
@@ -132,6 +138,9 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Türbin ve ünite kuralları](docs/kararlar/0005-makine.md)
 - [Fiyat tahmini](docs/kararlar/0006-fiyat-tahmini.md)
 - [Harita ve akış tahmini](docs/kararlar/0007-harita.md)
+- [Eksik değerlerin hesabı ve tahmini](docs/kararlar/0036-eksik-deger-onerileri.md)
+- [Adım adım veri girişi ve tek Çalıştır düğmesi](docs/kararlar/0037-adim-adim-veri-girisi.md)
+- [Kolları birleşen akarsular ve santral ağı](docs/kararlar/0039-havza-agi.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme

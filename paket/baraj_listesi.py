@@ -1,6 +1,7 @@
-"""Türkiye'deki barajların ve HES'lerin yerlerini Overture Maps'ten alıp uygulamaya koyar.
+"""Türkiye'deki barajların, HES'lerin, akarsuların ve göllerin yerlerini Overture Maps'ten alıp
+uygulamaya koyar.
 
-Yalnız kurulum dosyası hazırlanırken çalışır; liste depoda durmaz (.gitignore). Kaynak kayıtlar
+Yalnız kurulum dosyası hazırlanırken çalışır; dosyalar depoda durmaz (.gitignore). Kaynak kayıtlar
 OpenStreetMap'tendir, lisansı ODbL'dir. İşletmeci adı alınmaz.
 
     uv run --no-project --with pyarrow --with shapely python paket/baraj_listesi.py
@@ -16,9 +17,14 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 HEDEF = Path(__file__).parents[1] / "src/hesplan/uygulama/web/barajlar.json"
+SU_HEDEFI = HEDEF.with_name("akarsular.json")
 KOVA = "overturemaps-us-west-2"
 KUTU = (25.6, 35.8, 44.9, 42.2)  # batı, güney, doğu, kuzey; derece
 EN_AZ_KAYIT = 1000  # bundan azı gelirse kaynak değişmiş demektir
+EN_AZ_AKARSU = 5000
+SADELIK = 0.0004  # derece, yaklaşık 40 m; akarsu ve göl çizgileri bu kadar sadeleşir
+EN_KUCUK_GOL_KM2 = 0.05
+BARAJ_GOLU_M = 500  # baraj kaydına kadar yakın göllerin en yakını, o barajın gölü sayılır
 
 
 def _surum() -> str:
@@ -67,6 +73,49 @@ def sadelestir(kayitlar: list[list]) -> list[list]:
     return sonuc
 
 
+def kutuda(x0, y0, x1, y1):
+    """Şeklin kutusu ülke kutusuyla kesişiyor mu? Sınırı geçen akarsular ve göller de alınır."""
+    bati, guney, dogu, kuzey = KUTU
+    return (x0 < dogu) & (x1 > bati) & (y0 < kuzey) & (y1 > guney)
+
+
+def kodla(noktalar) -> list[int]:
+    """[boylam, enlem] çiftleri: ilk nokta, sonra farklar; birim 0,00001 derece."""
+    sonuc, x0, y0 = [], 0, 0
+    for boylam, enlem in noktalar:
+        x, y = round(boylam * 1e5), round(enlem * 1e5)
+        if sonuc and (x, y) == (x0, y0):
+            continue
+        sonuc += [x - x0, y - y0]
+        x0, y0 = x, y
+    return sonuc
+
+
+def gol_alanlari(barajlar: list[list], goller: list[tuple[float, object, str | None]]) -> None:
+    """Baraj kayıtlarının sonuna gölünün alanını (km2) yazar; bilinmiyorsa None.
+
+    Gölü, 500 m içindeki en yakın göldür. Peş peşe barajlarda alt baraj gölü üst barajın dibine dek
+    uzanır; bu yüzden bir göl yalnız bir baraja verilir: önce adı uyana, yoksa en yakınına.
+    """
+    import shapely
+
+    agac = shapely.STRtree([g[1] for g in goller]) if goller else None
+    adaylar: dict[int, list] = {}
+    for b in barajlar:
+        b.append(None)
+        if agac is None or b[3] != "baraj":
+            continue
+        nokta = shapely.Point(b[2], b[1])
+        yakin = agac.query(nokta, predicate="dwithin", distance=BARAJ_GOLU_M / 111_200)
+        if len(yakin):
+            uzaklik, i = min((nokta.distance(goller[i][1]), int(i)) for i in yakin)
+            adaylar.setdefault(i, []).append((uzaklik, b))
+    for i, liste in adaylar.items():
+        ilk = (goller[i][2] or "").split(" ")[0].casefold()
+        adas = [x for x in liste if ilk and (x[1][0] or "").casefold().startswith(ilk)]
+        min(adas or liste, key=lambda x: x[0])[1][6] = goller[i][0]
+
+
 def main() -> int:
     import pyarrow.compute as pc
     import pyarrow.dataset as ds
@@ -93,6 +142,7 @@ def main() -> int:
     shapely.prepare(sinir)
     bati, guney, dogu, kuzey = KUTU
     x0, y0 = pc.field("bbox", "xmin"), pc.field("bbox", "ymin")
+    x1, y1 = pc.field("bbox", "xmax"), pc.field("bbox", "ymax")
     satirlar = tablo(
         "theme=base/type=infrastructure",
         ["names", "class", "source_tags", "height", "geometry"],
@@ -121,9 +171,46 @@ def main() -> int:
     if len(liste) < EN_AZ_KAYIT:
         print(f"Yalnız {len(liste)} kayıt geldi, liste yazılmadı", file=sys.stderr)
         return 1
+
+    # Akarsular: bütün ırmaklar ve adı olan dereler. Göller: doğal ve baraj gölleri.
+    satirlar = tablo(
+        "theme=base/type=water",
+        ["names", "subtype", "geometry"],
+        kutuda(x0, y0, x1, y1) & pc.field("subtype").isin(["river", "stream", "lake", "reservoir"]),
+    )
+    akarsular, gol_kaydi, goller = [], [], []
+    for r in satirlar:
+        ad, tur = (r["names"] or {}).get("primary"), r["subtype"]
+        if tur == "stream" and not ad:
+            continue
+        sekil = shapely.from_wkb(r["geometry"])
+        if not shapely.intersects(sinir, sekil):
+            continue
+        sade = shapely.simplify(sekil, SADELIK)
+        if tur in ("river", "stream"):
+            if sade.geom_type == "LineString":
+                akarsular.append([ad, int(tur == "river"), kodla(sade.coords)])
+            continue
+        alan = shapely.area(sekil) * 111.2**2 * math.cos(math.radians(sekil.centroid.y))
+        if alan < EN_KUCUK_GOL_KM2:
+            continue
+        goller.append((round(alan, 3), sekil, ad))
+        parcalar = getattr(sade, "geoms", [sade])
+        gol_kaydi.append([ad, round(alan, 2), [kodla(p.exterior.coords) for p in parcalar]])
+    if len(akarsular) < EN_AZ_AKARSU:
+        print(f"Yalnız {len(akarsular)} akarsu geldi, liste yazılmadı", file=sys.stderr)
+        return 1
+    gol_alanlari(liste, goller)
+    su = {"akarsu": akarsular, "gol": gol_kaydi, "tarih": surum[:10]}
+    SU_HEDEFI.write_text(
+        json.dumps(su, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+    )
+    print(f"{len(akarsular)} akarsu, {len(goller)} göl, {SU_HEDEFI.stat().st_size // 1024} KB")
+
     veri = {"barajlar": liste, "tarih": surum[:10]}
     metin = json.dumps(veri, ensure_ascii=False, separators=(",", ":"))
     HEDEF.write_text(metin, encoding="utf-8")
+    print(f"{sum(k[6] is not None for k in liste)} barajın göl alanı bulundu")
     adli = sum(k[0] is not None for k in liste)
     print(f"{len(liste)} kayıt ({adli} adlı), {HEDEF.stat().st_size // 1024} KB, sürüm {surum}")
     return 0

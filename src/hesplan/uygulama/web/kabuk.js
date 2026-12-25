@@ -1,34 +1,36 @@
 // Üç panelli kabuk: solda proje ağacı, üstte proje ve hesap çubuğu, sağda model denetimi.
 // Ekranların içini çizmez, sonuç üretmez. Kurallar: docs/kararlar/0028-uc-panelli-arayuz.md
-import { YOLLAR, EKRANLAR, yol } from "./baslangic.js";
-import { akisiYaz, bilgi, guc, netGuc, not, tesis } from "./ekranlar.js";
+import { YOLLAR, EKRANLAR, OZETLER, yol } from "./baslangic.js";
+import { akisiYaz, bilgi, guc, netGuc, not, tesis, yazildi } from "./ekranlar.js";
 import { formulSekmesi } from "./formul.js";
 import { h, sayi } from "./grafik.js";
 import { ikon } from "./ikon.js";
+import { acikMi, dizi, durum, DURUM_ADI } from "./temel.js";
 import { kaynagi } from "./uniteler.js";
 
 let u;
 const $ = (secici) => document.querySelector(secici);
 const DAR = matchMedia("(max-width: 1399px)");  // bu genişliğin altında sağ panel çekmece olur
 
-// Bütün ekranlar buradadır. ozet: başlığın altındaki değerin geldiği adım (YOLLAR)
+// Bütün ekranlar buradadır, veri girişinin sırasıyla. ek: ayrıntı isteyenin açtığı ekranlar
 export const AGAC = [
-  { id: "proje", ad: "Proje", simge: "genel", ozet: "yer", ekranlar: ["genel", "harita", "izin", "ayarlar"] },
-  { id: "model", ad: "Santral modeli", simge: "baraj", ozet: "santral", ekranlar: ["baraj", "kotlar", "govde", "taskin", "suyolu", "denge", "turbin", "turbinici", "dinamik", "sebeke"] },
-  { id: "su", ad: "Su ve hidroloji", simge: "hidroloji", ozet: "su", ekranlar: ["hidroloji", "yagisakis", "suozellik", "sudegeri"] },
-  { id: "plan", ad: "Üretim planı", simge: "takvim", ozet: "plan", ekranlar: ["takvim", "gunici", "veri", "sonuc"] },
-  { id: "piyasa", ad: "Piyasa", simge: "piyasa", ozet: "fiyat", ekranlar: ["piyasa", "ptf", "karne", "teklif", "gip", "takip"] },
-  { id: "ekonomi", ad: "Ekonomi", simge: "finans", ozet: "karar", ekranlar: ["fizibilite", "tasarim", "finans", "ekonomi"] },
-  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama"] },
-  { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bakim", "scada"] },
+  { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita", "ag"], ek: ["ayarlar"] },
+  { id: "su", ad: "Su", simge: "hidroloji", ekranlar: ["hidroloji"], ek: ["yagisakis", "suozellik"] },
+  { id: "model", ad: "Santral", simge: "baraj", ekranlar: ["baraj", "suyolu", "turbin", "sebeke"], ek: ["kotlar", "govde", "taskin", "denge", "turbinici", "dinamik"] },
+  { id: "piyasa", ad: "Piyasa", simge: "piyasa", ekranlar: ["piyasa"], ek: ["ptf", "karne", "teklif", "gip", "takip"] },
+  { id: "ekonomi", ad: "Para ve izin", simge: "finans", ekranlar: ["fizibilite", "tasarim", "izin"], ek: ["finans", "ekonomi"] },
+  { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "gunici", "sudegeri"], ek: ["veri", "sonuc"] },
+  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama"], ek: [] },
+  { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bakim", "scada"], ek: [] },
 ];
-const grupBul = (ekran) => AGAC.find((g) => g.ekranlar.includes(ekran === "sihirbaz" ? "genel" : ekran));
-const acik = new Set(["proje", "model", "plan"]);
+const grupBul = (ekran) => AGAC.find((g) => g.ekranlar.includes(ekran) || g.ek.includes(ekran));
+const acik = new Set(["proje", "su", "model", "piyasa"]), ekAcik = new Set();
 let sonGorunum = null, arama = "", panelAcik = null, panelEni = 330, sekme = "denetim";
 
 export function bagla(uygulama) {
   u = uygulama;
-  $("#yol-sec").addEventListener("change", (o) => { const y = o.target.value; u.degistir((p) => { p.yol = y; }); u.git("genel"); });
+  $("#yol-sec").addEventListener("change", (o) => { const y = o.target.value; u.degistir((p) => { p.yol = y; }); u.git(u.gorunum() === "temel" ? "temel" : "genel"); });
+  $("#hesap-sec").addEventListener("change", (o) => u.hesapSec(o.target.value));
   $("#santral-sec").addEventListener("change", (o) => u.santralSec(+o.target.value));
   $("#senaryo-sec").addEventListener("change", (o) => { try { u.senaryoyaGec(o.target.value); } catch (e) { u.bildir(e.message, true); } });
   $("#panel-dugme").addEventListener("click", () => { panelAcik = !panelGorunur(); panelCiz(); if (panelAcik) $("#panel [role=tab][aria-selected=true]")?.focus(); });
@@ -45,31 +47,34 @@ function enYaz() {
 }
 
 // ---- Sol ağaç ----
-function yaprak(ekran, simdi, ek = {}) {
-  return h("li", {}, h("button", { class: "yaprak", "data-ekran": ekran, "aria-current": ekran === simdi ? "page" : null, onclick: () => u.git(ekran), ...ek }, ek.ad ?? EKRANLAR[ekran]));
+// Veri ekranlarında sıra numarası ve durum işareti durur; ikisini de kabuk.css çizer
+function yaprak(ekran, simdi) {
+  const p = u.proje(), no = dizi().indexOf(ekran), d = no >= 0 && durum(ekran);
+  const engel = !acikMi(ekran) ? "Santral henüz yok. Önce Temel bilgiler veya Harita ekranında modeli kurun." : ekran === "sonuc" && !p.calismalar.some((c) => c.senaryo === p.senaryo) ? "Önce Saatlik modeli çalıştırın" : ekran === "kiyas" && p.calismalar.length < 2 ? "En az iki simülasyon gerekir" : null;
+  return h("li", {}, h("button", { class: "yaprak", "data-ekran": ekran, "aria-current": ekran === simdi ? "page" : null, disabled: !!engel, title: engel ?? (d ? DURUM_ADI[d] : null), "data-no": no >= 0 ? no + 1 : null, "data-durum": d || null, onclick: () => u.git(ekran) }, EKRANLAR[ekran]));
 }
 export function agacCiz() {
   const simdi = u.gorunum(), p = u.proje(), aktif = grupBul(simdi), nav = $("#govde > nav");
-  if (sonGorunum !== simdi) { sonGorunum = simdi; if (aktif) acik.add(aktif.id); }
+  if (sonGorunum !== simdi) { sonGorunum = simdi; if (aktif) { acik.add(aktif.id); if (aktif.ek.includes(simdi)) ekAcik.add(aktif.id); } }
   const kucuk = (x) => x.toLocaleLowerCase("tr"), aranan = kucuk(arama.trim()), uygun = (g, ad) => !aranan || kucuk(ad).includes(aranan) || kucuk(g.ad).includes(aranan);
-  const adimlar = YOLLAR[yol()].adimlar;
   const gruplar = AGAC.map((g) => {
-    const ekranlar = g.ekranlar.filter((e) => uygun(g, EKRANLAR[e]));
-    if (!ekranlar.length) return null;
-    const acikMi = !!aranan || acik.has(g.id), [metin, tamam] = adimlar.find((a) => a.id === g.ozet)?.ozet() ?? [];
+    const [ekranlar, ek] = [g.ekranlar, g.ek].map((l) => l.filter((e) => uygun(g, EKRANLAR[e])));
+    if (!ekranlar.length && !ek.length) return null;
+    const grupAcik = !!aranan || acik.has(g.id), [metin, tamam] = p.taslak && g.id !== "piyasa" ? [] : OZETLER[g.id]?.() ?? [], ekGoster = !!aranan || ekAcik.has(g.id);
+    const hepsi = () => [...ekranlar.map((e) => yaprak(e, simdi)), ek.length > 0 && !aranan && h("li", {}, h("button", { class: "ek-ac", "data-ek": g.id, "aria-expanded": String(ekGoster), onclick: () => { if (ekGoster) ekAcik.delete(g.id); else ekAcik.add(g.id); agacCiz(); $(`[data-ek=${g.id}]`)?.focus(); } }, `İsteğe bağlı (${ek.length})`)), ...(ekGoster ? ek.map((e) => yaprak(e, simdi)) : [])];
     const yapraklar = () => {
-      if (g.id !== "model") return ekranlar.map((e) => yaprak(e, simdi, e === "sonuc" && !p.calismalar.some((c) => c.senaryo === p.senaryo) ? { disabled: true, title: "Önce Saatlik model ekranında çözün" } : e === "kiyas" && p.calismalar.length < 2 ? { disabled: true, title: "En az iki simülasyon gerekir" } : {}));
+      if (g.id !== "model" || p.taslak) return hepsi();
       // Her santral bir daldır; ekranlar yalnız seçili santralin altında açılır
-      return [...p.santraller.map((s, i) => h("li", {}, h("button", { class: "dal", "aria-expanded": String(i === u.secili()), onclick: () => u.santralSec(i) }, s.ad), i === u.secili() && h("ul", {}, ekranlar.map((e) => yaprak(e, simdi))))),
-        !aranan && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralEkle() }, "Aşağıya santral ekle")), !aranan && p.santraller.length > 1 && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralSil() }, "Bu santrali sil"))];
+      return [...p.santraller.map((s, i) => h("li", {}, h("button", { class: "dal", "aria-expanded": String(i === u.secili()), onclick: () => u.santralSec(i) }, s.ad), i === u.secili() && h("ul", {}, hepsi()))),
+        !aranan && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralEkle() }, "En alta santral ekle")), !aranan && p.santraller.length > 1 && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralSil() }, "Bu santrali sil"))];
     };
-    return h("li", { class: "grup" + (g === aktif ? " aktif" : "") }, h("button", { class: "grup-adi", "aria-expanded": String(acikMi), onclick: () => { if (acik.has(g.id)) acik.delete(g.id); else acik.add(g.id); agacCiz(); $(`[data-grup=${g.id}]`)?.focus(); }, "data-grup": g.id }, ikon(g.simge), h("span", {}, h("b", {}, g.ad), metin && h("small", { class: tamam === false ? "eksik" : null }, metin))),
-      acikMi && h("ul", {}, yapraklar()));
+    return h("li", { class: "grup" + (g === aktif ? " aktif" : "") }, h("button", { class: "grup-adi", "aria-expanded": String(grupAcik), onclick: () => { if (acik.has(g.id)) acik.delete(g.id); else acik.add(g.id); agacCiz(); $(`[data-grup=${g.id}]`)?.focus(); }, "data-grup": g.id }, ikon(g.simge), h("span", {}, h("b", {}, g.ad), metin && h("small", { class: tamam === false ? "eksik" : null }, metin))),
+      grupAcik && h("ul", {}, yapraklar()));
   }).filter(Boolean);
   let kutu = $("#agac-ara");
   if (!kutu) {
     kutu = h("input", { id: "agac-ara", type: "search", placeholder: "Ekran ara", "aria-label": "Ekran ara", oninput: () => { arama = kutu.value; agacCiz(); } });
-    nav.replaceChildren(kutu, h("ul", { class: "agac" }));
+    nav.prepend(kutu, h("ul", { class: "agac" }));
     nav.addEventListener("keydown", (o) => {  // oklarla satırlar arasında gezinme
       const yon = { ArrowDown: 1, ArrowUp: -1 }[o.key]; if (!yon) return;
       const l = [kutu, ...nav.querySelectorAll(".agac button:not(:disabled)")], k = l[l.indexOf(document.activeElement) + yon];
@@ -77,9 +82,9 @@ export function agacCiz() {
     });
   }
   if (document.activeElement !== kutu) kutu.value = arama;
-  const kaydir = nav.scrollTop;
-  nav.querySelector(".agac").replaceChildren(...(gruplar.length ? gruplar : [h("li", { class: "not" }, "Bu adda ekran yok.")]));
-  nav.scrollTop = kaydir;
+  const liste = nav.querySelector(".agac"), kaydir = liste.scrollTop;
+  liste.replaceChildren(...(gruplar.length ? gruplar : [h("li", { class: "not" }, "Bu adda ekran yok.")]));
+  liste.scrollTop = kaydir;
   cubukCiz(p);
 }
 
@@ -87,13 +92,14 @@ export function agacCiz() {
 const secenekler = (sec, liste, deger) => { sec.replaceChildren(...liste.map(([v, ad]) => h("option", { value: v }, ad))); sec.value = deger; };
 function cubukCiz(p) {
   secenekler($("#yol-sec"), Object.entries(YOLLAR).map(([k, y]) => [k, y.ad]), yol());
+  secenekler($("#hesap-sec"), Object.entries(u.HESAPLAR), u.hesapTuru());
   secenekler($("#santral-sec"), p.santraller.map((s, i) => [i, `${i + 1}. ${s.ad}`]), u.secili());
   $("#santral-kutu").hidden = p.santraller.length < 2;
   secenekler($("#senaryo-sec"), p.senaryolar.map((s) => { const l = p.calismalar.filter((c) => c.senaryo === s.id); return [s.id, s.ad + (l.length && !l.some(u.guncelMi) ? " (eski sonuç)" : "")]; }), p.senaryo);
 }
 
 // ---- Sağ panel ----
-const panelGorunur = () => u.gorunum() !== "baslangic" && (panelAcik ?? (!DAR.matches && u.gorunum() !== "harita"));
+const panelGorunur = () => u.gorunum() !== "baslangic" && !u.proje().taslak && (panelAcik ?? (!DAR.matches && u.gorunum() !== "harita"));
 const DURUM = { gecti: ["✓", "Geçti"], kaldi: ["✕", "Kaldı"], belirsiz: ["?", "Belirsiz"], bilgi: ["i", "Bilgi"] };
 const SONUC = { yok: ["Hesaplanmadı", ""], suruyor: ["Hesaplanıyor", "mavi"], hata: ["Çözülemedi", "kotu"], eski: ["Güncelliğini yitirdi", ""], guncel: ["Güncel", "iyi"] };
 // Çok küçük farklar sıfır gibi görünmesin
@@ -118,7 +124,7 @@ function ozellikSekmesi() {
   const alan = (o, k, ek, sonra) => u.sayiAlani({ alt: 0, onEk: "p", ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; sonra?.(); setTimeout(u.ciz, 0); } });
   const oku = (ad, deger, ekran) => h("div", { class: "alan oku" }, h("span", {}, ad), h("b", {}, deger), h("button", { class: "sade", onclick: () => u.git(ekran) }, "Ekranı aç"));
   return [h("h2", {}, s.ad), not("Değer burada değişince modelde ve kendi ekranında da değişir."),
-    ...(m?.uniteler ? [kaynagi(st)] : [alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })]),
+    ...(m?.uniteler ? [kaynagi(st)] : [alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }, () => yazildi(i, "debi_m3s")), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })]),
     alan(r, "min_hm3", { ad: "En az göl hacmi", birim: "hm³", ust: r.maks_hm3 }), alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, ust: 100 }, () => akisiYaz(i)),
     ...(!m || m.uniteler ? [] : [alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), alan(m, "start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", bos: true })]),
     h("h2", {}, "Hesaplanan"), oku("Hesaplanan en büyük güç", `${sayi(guc(s), 1)} MW`, "turbin"), oku("Hesaplanan en büyük net güç", `${sayi(netGuc(s), 1)} MW`, "sebeke"), t.etiket_mw && oku("Etiket gücü", `${sayi(t.etiket_mw, 1)} MW`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${sayi(r.maks_hm3, 2)} hm³`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];
@@ -132,7 +138,7 @@ export function panelCiz() {
   const panel = $("#panel"), gorunur = panelGorunur(), dugme = $("#panel-dugme");
   panel.hidden = !gorunur; $("#panel-kulp").hidden = !gorunur || DAR.matches;
   dugme.setAttribute("aria-expanded", String(gorunur)); enYaz();
-  const s = u.gorunum() === "baslangic" ? null : u.sonuc();
+  const s = u.gorunum() === "baslangic" || u.proje().taslak ? null : u.sonuc();
   $("#cozucu").textContent = s?.durum === "guncel" && s.veri.denetim ? `${s.veri.denetim.yontem}, ${sayi(s.veri.sure_s, 1)} sn` : "";
   dugme.dataset.durum = s?.veri?.denetim?.maddeler.some((m) => m.durum === "kaldi") || s?.durum === "hata" ? "kaldi" : s?.durum ?? "";
   if (!gorunur) return panel.replaceChildren();

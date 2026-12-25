@@ -177,14 +177,10 @@ def _su_tablosu(kaskat: Kaskat, plan: KaskatSonucu) -> str:
         hucreler = "".join(f"<td>{sayi(x, 3)}" for x in degerler)
         satirlar.append(f"<tr><td>{escape(s.ad)}{hucreler}")
     yolda = "".join(
-        f"<p>{escape(ust.ad)} ile {escape(alt.ad)} arasında yoldaki su: başta {sayi(a, 3)}, "
+        f"<p>{escape(kaskat.santraller[bag.ust].ad)} ile {escape(kaskat.santraller[bag.alt].ad)} arasında yoldaki su: başta {sayi(a, 3)}, "
         f"sonda {sayi(b, 3)} hm³. Ulaşım süresi {sayi(bag.ulasim_saat, 2)} saat.</p>"
-        for ust, alt, bag, a, b in zip(
-            kaskat.santraller,
-            kaskat.santraller[1:],
-            kaskat.baglantilar,
-            plan.yolda_ilk_hm3,
-            plan.yolda_son_hm3,
+        for bag, a, b in zip(
+            kaskat.baglantilar, plan.yolda_ilk_hm3, plan.yolda_son_hm3, strict=True
         )
     )
     return (

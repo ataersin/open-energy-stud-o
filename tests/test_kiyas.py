@@ -70,6 +70,18 @@ def iki():
     return planla_kaskat(Kaskat("kıyas", (ust, alt), (Baglanti(1, (10.0,)),)))
 
 
+@functools.cache
+def kollu():
+    """İki kol 1 ve 2 saatte aynı santralde birleşir."""
+    a, b, alt = (
+        senaryo(UST, 10, 2),
+        senaryo(UST, 10, 2),
+        senaryo(replace(ALT, turbin_maks_m3s=25), 3, 1),
+    )
+    yollar = (Baglanti(1, (10.0,), 0, 2), Baglanti(2, (10.0,) * 2, 1, 2))
+    return planla_kaskat(Kaskat("kıyas", (a, b, alt), yollar))
+
+
 def cikan_m3():
     alt = iki().santraller[1]
     return 3600 * (sum(alt.turbin_m3s) + sum(alt.savak_m3s) + 24 * 1)
@@ -248,6 +260,30 @@ KIYASLAR = [
         SAYISAL,
         "Giren (10 + 3) x 86400; hacim ve yoldaki su değişmez",
         cikan_m3,
+    ),
+    Kiyas(
+        "İki kol birleşiyor, güç",
+        12.56661,
+        "MW",
+        SAYISAL,
+        "2 x 3,5316; alt: Q = 3 + 10 + 10 - 1 = 22; 9,81 x 22 x 30 x 0,85 / 1000 = 5,50341",
+        lambda: sum(s.guc_mw[7] for s in kollu().santraller),
+    ),
+    Kiyas(
+        "İki kol birleşiyor, gelir",
+        603197.28,
+        "TL",
+        SAYISAL,
+        "12,56661 x 24 x 2000",
+        lambda: kollu().gelir_tl,
+    ),
+    Kiyas(
+        "İki kol birleşiyor, dönem sonunda yoldaki su",
+        108000,
+        "m³",
+        SAYISAL,
+        "10 m³/s x (1 + 2) saat x 3600",
+        lambda: 1e6 * sum(kollu().yolda_son_hm3),
     ),
     Kiyas(
         "Darbeli akış, 3 saat gecikme: 8. saatte gelen",

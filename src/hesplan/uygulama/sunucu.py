@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from dataclasses import asdict
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
@@ -26,6 +27,7 @@ from hesplan import (
     isletme,
     kot,
     masa,
+    oneri,
     risk,
     su_degeri,
     su_ozellikleri,
@@ -42,10 +44,15 @@ from hesplan.su_yolu import MALZEMELER, YEREL
 from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum, senaryolar
 
 gunluk = logging.getLogger(__name__)
+TURKIYE = timezone(timedelta(hours=3))
+AKIS_GECMISI_YIL = 25  # akış tahmininde havası denenen yıllar
 DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
+    "/ag.js": "text/javascript",
+    "/topoloji.js": "text/javascript",
+    "/temel.js": "text/javascript",
     "/senaryo.js": "text/javascript",
     "/formul.js": "text/javascript",
     "/tarama.js": "text/javascript",
@@ -84,6 +91,7 @@ DOSYALAR = {
     "/taskin.js": "text/javascript",
     "/piyasa.js": "text/javascript",
     "/turkiye.json": "application/json",
+    "/akarsular.json": "application/json",
 }
 EN_BUYUK_ISTEK = 200_000_000
 # Hata mesajlarındaki dosya alanı adlarının ekrandaki karşılıkları
@@ -203,6 +211,21 @@ def _ptf_dosya(i: dict) -> dict:
     return fiyat.dosyalardan(dosyalar, i.get("ptf"))
 
 
+def _akis_duzeltme(i: dict) -> dict:
+    v = i["veri"]
+    son = date.fromisoformat(v["ilk_gun"]) + timedelta(days=len(v["yagis_mm"]) - 1)
+    hucre = cevrim_ici.gunluk_hava(i["enlem"], i["boylam"], v["ilk_gun"], son.isoformat())
+    return yagis_akis.hava_duzeltme(v, hucre)
+
+
+def _akis_tahmin(i: dict) -> dict:
+    bugun = datetime.now(TURKIYE).date()
+    hava = cevrim_ici.gunluk_hava(
+        i["enlem"], i["boylam"], f"{bugun.year - AKIS_GECMISI_YIL}-01-01", bugun.isoformat()
+    )
+    return yagis_akis.topluluk(i | {"gecmis": hava})
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -258,6 +281,11 @@ ISLEMLER = {
     "iklim": lambda i: cevrim_ici.iklim(i["enlem"], i["boylam"]),
     "akis": _akis,
     "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),
+    "tamamla": lambda i: oneri.tamamla(i["yazilan"], i["yeni"] is True, i["kur_tl_usd"]),
+    "start_gideri": lambda i: {"tl": oneri.start_gideri_tl(i["unite_mw"], i["kur_tl_usd"])},
+    "ilk_yukseklik": lambda i: {
+        "m": oneri.ilk_yukseklik_m(i["egri"], i["dere_kotu_m"], i["alan_km2"], i["en_cok_m"])
+    },
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
     "nehir": lambda i: cevrim_ici.nehir_tahmini(i["enlem"], i["boylam"]),
@@ -294,6 +322,8 @@ ISLEMLER = {
         fiyat.dosya_metni(i["ad"], base64.b64decode(i["veri"], validate=True))
     ),
     "akis_ayarla": yagis_akis.ayarla,
+    "akis_duzeltme": _akis_duzeltme,
+    "akis_tahmin": _akis_tahmin,
     "takvim": lambda i: isletme.takvim(i, model.calistir),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
@@ -369,6 +399,8 @@ class _Istek(BaseHTTPRequestHandler):
             self._yanit(200, (web / "index.html").read_bytes(), "text/html")
         elif yol.startswith("/karo/"):
             self._karo(yol)
+        elif yol == "/akarsular.json" and not (web / yol[1:]).is_file():
+            self._yanit(200, b"null", "application/json")  # yalnız kurulum dosyasında bulunur
         elif yol in DOSYALAR:
             self._yanit(200, (web / yol[1:]).read_bytes(), DOSYALAR[yol])
         else:

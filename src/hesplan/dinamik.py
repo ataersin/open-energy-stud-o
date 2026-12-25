@@ -9,9 +9,11 @@ import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import _oku, et_kalinligi_m
-from hesplan.makine import Makine, es_unite_iste
+from hesplan.makine import Makine
 from hesplan.su_ozellikleri import en_yuksek_kurulum_m
 from hesplan.su_yolu import G, dalga_hizi, kayiplar
+from hesplan.uniteler import Unite, uniteleri_denetle
+from hesplan.verim import goreli_verim
 
 # tip: ambalman hızı / anma hızı, boşta su payı, debinin hıza bağlılığı (d(q)/d(n))
 TURBIN = {
@@ -27,8 +29,23 @@ ORTA = math.sqrt(0.5)  # çıkış alanını ikiye bölen yarıçapın dış yar
 SAPTIRICI_S = 1.5  # Pelton saptırıcısının su huzmesini çarktan ayırma süresi
 
 
+def _secili_unite(g: dict) -> Unite | None:
+    """Farklı ünitelerde incelenen ünite: `dinamik.unite` kimliği, yoksa en büyüğü. Eş ünitede None."""
+    uniteler = (g["santral"].get("makine") or {}).get("uniteler")
+    if not uniteler:
+        return None
+    uniteler, kimlik = uniteleri_denetle(uniteler), (g.get("dinamik") or {}).get("unite")
+    if kimlik is None:
+        return max(uniteler, key=lambda u: u.debi_maks_m3s)
+    for u in uniteler:
+        if u.kimlik == kimlik:
+            return u
+    raise SenaryoHatasi(f"İncelenecek ünite yok: {kimlik}")
+
+
 def makine_tipi(g: dict) -> str:
-    tip = (g["santral"].get("makine") or {}).get("turbin_tipi", "francis")
+    u = _secili_unite(g)
+    tip = u.turbin_tipi if u else (g["santral"].get("makine") or {}).get("turbin_tipi", "francis")
     if tip in TURBIN:
         return tip
     dusu = g["santral"]["net_dusu_m"]  # kendi eğrisi veya sabit verim: düşüye uygun tip
@@ -55,8 +72,16 @@ def _ayarlar(tw: float, tm: float) -> tuple[float, float]:
     return (2.3 - (t - 1) * 0.15) * t / tm, (5 - (t - 1) * 0.5) * t
 
 
+def _unite_verimi(u: Unite, oran: float, net: float) -> float:
+    """Farklı ünitelerden birinin, jeneratör dahil verimi."""
+    if u.performans:
+        return float(u.performans.oku(oran * u.debi_maks_m3s, net)) * u.jenerator_verimi
+    return u.verim * goreli_verim(u, oran, net) * u.jenerator_verimi
+
+
 class _Sistem:
-    """Bir santralin boru, türbin ve ünite sabitleri. Bütün üniteler birlikte davranır."""
+    """Bir santralin boru, türbin ve ünite sabitleri. Bütün üniteler birlikte davranır; farklı
+    ünitelerde ortak borudaki suyun tamamı, incelenen ünitenin tipi ve ataletiyle hesaplanır."""
 
     def __init__(self, g: dict):
         o, ek = _oku(g), g.get("dinamik") or {}
@@ -64,10 +89,10 @@ class _Sistem:
             raise SenaryoHatasi("Boru ekranında boru çapını ve boyunu yazın")
         self.tip = makine_tipi(g)
         ambalman, self.bosta, self.hiz_etkisi = TURBIN[self.tip]
-        es_unite_iste(g["santral"])
-        makine = g["santral"].get("makine") or {}
-        self.unite = makine.get("unite_sayisi") or 1
+        u = _secili_unite(g)
         self.brut, self.debi, self.cap, self.boy = o["brut"], o["debi"], o["cap"], o["boy"]
+        unite = (g["santral"].get("makine") or {}).get("unite_sayisi") or 1
+        self.birim = u.debi_maks_m3s if u else self.debi / unite
         kayip = kayiplar(self.debi, self.cap, self.boy, o["puruz"], o["yerel_k"], o["sicaklik"])
         self.kayip = kayip["surtunme_m"] + kayip["yerel_m"]
         if self.kayip >= self.brut / 2:
@@ -75,8 +100,10 @@ class _Sistem:
         self.net, self.v0 = self.brut - self.kayip, kayip["hiz_m_s"]
         kalinlik = ek.get("kalinlik_mm") or 1000 * et_kalinligi_m(self.cap, self.brut)
         self.mw = 9.81e-3 * self.debi * self.net * g["santral"]["verim"]
+        verim = u.verim * u.jenerator_verimi if u else g["santral"]["verim"]
+        birim_mw = 9.81e-3 * self.birim * self.net * verim
         self.tw = self.boy * self.v0 / (G * self.net)
-        self.tm = ek.get("tm_s") or atalet_suresi(self.mw / self.unite)
+        self.tm = ek.get("tm_s") or atalet_suresi(birim_mw)
         self.ambalman = ek.get("ambalman") or ambalman
         # Çok kısa boruda dalga yavaşlatılır: basınç dalgasının yolculuğu zaten önemsizdir
         self.a = min(dalga_hizi(self.cap, kalinlik / 1000), self.boy / 0.01)
@@ -253,7 +280,7 @@ def dinamik(g: dict) -> dict:
     t, kayit, basinc, senkron = s.coz(olay, sure, 20, yuk=yuk, hedef=hedef, saptirici=saptirici)
     sec = np.unique(np.linspace(0, len(t) - 1, min(len(t), 400)).round().astype(int))
     yer = np.unique(np.linspace(0, basinc.shape[1] - 1, 11).round().astype(int))
-    devir = tasarim_devri(s.tip, s.debi / s.unite, s.net, _jet(g), ek.get("devir_dk"))["devir_dk"]
+    devir = tasarim_devri(s.tip, s.birim, s.net, _jet(g), ek.get("devir_dk"))["devir_dk"]
     sonuc = {
         "olay": olay,
         "tip": s.tip,
@@ -287,6 +314,9 @@ def dinamik(g: dict) -> dict:
 
 # ---- Çarkın içi ----
 def _jet(g: dict) -> int:
+    u = _secili_unite(g)
+    if u:
+        return int(u.jet_sayisi)
     return int((g["santral"].get("makine") or {}).get("jet_sayisi") or 2)
 
 
@@ -343,22 +373,26 @@ def _bolge(tip: str, oran: float) -> str:
 def turbin_ici(g: dict) -> dict:
     """Her yük için çarktaki hızlar, emme borusundaki akış, kavitasyon ve titreşim uyarıları."""
     o, ek, tip = _oku(g), g.get("dinamik") or {}, makine_tipi(g)
-    es_unite_iste(g["santral"])
+    u = _secili_unite(g)
     ham = g["santral"].get("makine") or {}
     makine = Makine.sozlukten({k: v for k, v in ham.items() if v is not None} or {})
-    unite = makine.unite_sayisi
     kayip = makine.boru_kaybi(o["debi"], o["debi"])
-    net, debi = o["brut"] - kayip, o["debi"] / unite
+    net = o["brut"] - kayip
+    debi = u.debi_maks_m3s if u else o["debi"] / makine.unite_sayisi
     if net <= 0:
         raise SenaryoHatasi("Boru kaybı düşüden büyük. Boru çapını büyütün")
     e, d = G * net, tasarim_devri(tip, debi, net, _jet(g), ek.get("devir_dk"))
     n = d["devir_dk"] / 60
     oranlar = [k / 20 for k in range(2, 21)]
-    verimler = [makine.goreli_verim(x, net) for x in oranlar]
+    if u:
+        asinma = [1 - makine.asinma_kaybi_orani * (1 + (1 - x) / 0.75) for x in oranlar]
+        verimler = [_unite_verimi(u, x, net) * a for x, a in zip(oranlar, asinma, strict=True)]
+    else:
+        verimler = [makine.goreli_verim(x, net) * g["santral"]["verim"] for x in oranlar]
     en_iyi = oranlar[int(np.argmax(verimler))]
     satirlar = []
-    for x, goreli in zip(oranlar, verimler, strict=True):
-        q, verim = debi * x, goreli * g["santral"]["verim"]
+    for x, verim in zip(oranlar, verimler, strict=True):
+        q = debi * x
         satir = {"yuk": x, "verim": verim, "mw": 9.81e-3 * q * net * verim}
         if tip == "pelton":
             c = 0.97 * math.sqrt(2 * e)

@@ -126,19 +126,12 @@ h1 .ikon { display: inline-block; vertical-align: -4px; margin-right: 8px; }
 svg text.kalin { fill: var(--yazi); font-size: 12px; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 .ikili { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 14px; margin-top: 14px; }
 .ikili .kart { margin-top: 0; min-width: 0; }
-/* Genel bakış ve sihirbaz */
+/* Özet */
 .durumlar { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 14px; }
 .durumlar button { display: grid; grid-template-columns: 30px 1fr; gap: 0 10px; text-align: left; padding: 10px 12px; align-items: center; }
 .durumlar .ikon { width: 28px; height: 28px; grid-row: span 2; }
 .durumlar b { font-weight: 600; }
 .durumlar small { color: var(--soluk); font-size: 13.5px; }
-.adimlar { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
-.adimlar button { display: flex; gap: 8px; align-items: center; }
-.adimlar button[aria-current=step] { background: var(--koyu); border-color: var(--koyu); color: #fff; font-weight: 600; }
-.adimlar button[aria-current=step] .ikon path { stroke: #fff; }
-.sihirbaz { display: grid; grid-template-columns: minmax(330px, 400px) 1fr; gap: 14px; margin-top: 14px; align-items: start; }
-.sihirbaz .kart { margin-top: 0; min-width: 0; }
-@media (max-width: 1150px) { .sihirbaz { grid-template-columns: 1fr; } }
 .aylik { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
 .aylik label { font-size: 13px; color: var(--soluk); }
 .aylik input { width: 100%; border: 1px solid #b9c7cc; border-radius: 4px; padding: 4px 6px; text-align: right; }
@@ -177,7 +170,6 @@ table.isi td.isaretli { outline: 3px solid var(--yazi); }
 .konum { max-width: calc(100% - 24px); }
 .kart > .grafik:first-child { margin-top: 0; }
 .tornado { max-width: 760px; }
-.sihirbaz .kesit text { font-size: 18px; } .sihirbaz .kesit text.buyuk { font-size: 22px; }
 /* Açılış ekranı ve adımlar */
 body.acilis #govde > nav, body.acilis header > :not(.marka) { display: none; }
 .baslangic { max-width: 980px; margin: 3vh auto 0; }

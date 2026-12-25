@@ -62,7 +62,7 @@ async function aktar() {
     Object.assign(a, olcumAni(olcum.zaman));
     if (d.kot !== undefined && kotUygun(d.kot)) { a.hacim_hm3 = +Math.min(s.rezervuar.maks_hm3, Math.max(s.rezervuar.min_hm3, hacim(d.kot))).toPrecision(6); yazilan.push("göl"); alanlar.push("hacim_hm3"); }
     if (d.akis !== undefined) { a.akis_simdi_m3s = +Math.max(0, d.akis).toPrecision(5); yazilan.push("akış"); alanlar.push("akis_simdi_m3s"); }
-    if (d.unite !== undefined) { const n = Math.min(s.santral.makine?.unite_sayisi ?? 1, Math.max(0, Math.round(d.unite))); if (n !== a.unite) a.sure_saat = 0; a.unite = n; yazilan.push("ünite"); alanlar.push("unite"); }
+    if (d.unite !== undefined && !s.santral.makine?.uniteler) { const n = Math.min(s.santral.makine?.unite_sayisi ?? 1, Math.max(0, Math.round(d.unite))); if (n !== a.unite) a.sure_saat = 0; a.unite = n; yazilan.push("ünite"); alanlar.push("unite"); }
     t.olcum_kaydi = { kaynak: ayar().kaynak, zaman: olcum.zaman, zaman_kaynagi: olcum.zaman_kaynagi ?? null, kalite: olcum.kalite ?? null, yazilan, deger: Object.fromEntries(alanlar.map((k) => [k, a[k]])) };
   });
   u.bildir(`Saat ${saatYaz(olcum.zaman)} ölçümü gün içi plana yazıldı: ${yazilan.join(", ")}.`); u.git("gunici");
@@ -83,7 +83,7 @@ export function scadaEkrani() {
       !son && !hataYazi && not("Henüz okunmadı. Şimdi oku düğmesine basın."),
       sorun && h("p", { class: "bilgi hata" }, sorun),
       kayitlar.length > 1 && zamanGrafikleri(kayitlar.map(([z]) => saatYaz(z)), Object.entries(SINYAL).filter(([k]) => kayitlar.some(([, x]) => x[k] !== undefined)).map(([k, [ad, birim, renk]]) => ({ ad, birim, boy: 110, basamak: k === "kot" ? 2 : 1, seriler: [{ ad, renk, veri: kayitlar.map(([, x]) => x[k] ?? NaN) }] })), { secili: kayitlar.length - 1 }).el].filter(Boolean));
-    plana.disabled = !son || !!sorun || !((d.kot !== undefined && kotUygun(d.kot)) || d.akis !== undefined || d.unite !== undefined);
+    plana.disabled = !son || !!sorun || !((d.kot !== undefined && kotUygun(d.kot)) || d.akis !== undefined || (d.unite !== undefined && !santral().santral.makine?.uniteler));
   };
   const plana = h("button", { disabled: true, onclick: u.dene(aktar) }, "Gün içi plana yaz");
   const surekli = h("button", { onclick: () => { if (canli) { durdur(); u.ciz(); return; } canli = setInterval(async () => { if (u.gorunum() !== "scada") return durdur(); if (kimligiDenetle()) return u.ciz(); await oku(); if (yer.isConnected) goster(); else if (u.gorunum() === "scada") u.ciz(); }, 1000 * Math.max(2, a.saniye)); u.ciz(); } }, canli ? "Sürekli okumayı durdur" : `${sayi(a.saniye)} saniyede bir oku`);

@@ -176,7 +176,8 @@ ALANLAR = {
     "can_suyu_m3s": ("Can suyu serisi", "m³/s", 1),
     "ulasim_saat": ("Suyun ulaşım süresi", "saat", 1),
     "gecmis_birakilan_m3s": ("Önceden bırakılan debi", "m³/s", 1),
-    "kimlik": ("Ünite adı", "", 1),
+    "kimlik": ("Kimlik", "", 1),
+    "hedef": ("Suyunu bıraktığı santral", "", 1),
     "debi_maks_m3s": ("En çok debi", "m³/s", 1),
     "debi_min_m3s": ("En az debi", "m³/s", 1),
     "dusu_min_m": ("En az düşü", "m", 1),
@@ -205,6 +206,7 @@ ALANLAR = {
 }
 # Modelin dışındaki kayıtlar tek tek değil, bölüm olarak bildirilir
 BOLUMLER = {
+    "taslak": "Santral modeli (henüz kurulmadı)",
     "ptf": "Fiyat geçmişi",
     "tesisler": "Tesis ayrıntıları (gövde, hat, akış, işletme)",
     "fizibilite": "Maliyet ve karar ayarları",
@@ -215,6 +217,7 @@ BOLUMLER = {
 }
 # Yazılmamış sayılan değerler. Öbür varsayılanları ekran, karşılaştırmadan önce iki girdide de yazar.
 ESDEGER = [("sabit_dusu", False)]
+GORUNUM = {"sema_yeri", "seri_izi"}  # çizimdeki yer ve iç işaretler girdi değildir
 SERILER = {"fiyat_tl_mwh", "giris_m3s", "can_suyu_m3s", "gecmis_birakilan_m3s"}
 
 
@@ -291,7 +294,7 @@ def _satir(yer, ad, birim, once, sonra) -> dict:
 def _sade(x):
     """Boş kayıt ile hiç yazılmamış alan aynıdır; düşü ayarı yazılmadıysa göl seviyesini izler."""
     if isinstance(x, dict):
-        sade = {k: _sade(v) for k, v in x.items() if (k, v) not in ESDEGER}
+        sade = {k: _sade(v) for k, v in x.items() if (k, v) not in ESDEGER and k not in GORUNUM}
         return {k: v for k, v in sade.items() if v is not None} or None
     if isinstance(x, list):
         return [_sade(v) for v in x] or None

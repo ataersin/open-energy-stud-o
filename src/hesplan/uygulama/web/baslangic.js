@@ -1,27 +1,23 @@
-// Açılış ekranı, iki yolun adımları ve mevcut santralden işletme modeli kurma.
+// Açılış ekranı, ekran adları ve az sayıda değerden santral modeli kurma.
 import { h, s, sayi } from "./grafik.js";
 import { ikon } from "./ikon.js";
 import { aylikSeri } from "./harita.js";
 import { debiYaz, guc, ort, sonFizibilite, tesis } from "./ekranlar.js";
-import { sayiUyarisi } from "./sayioku.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
-// Her yol birkaç adımdır; bir adımın ekranları üstte sekme olur. ozet: menüde adın altında duran değer.
+export const YOLLAR = { islet: { ad: "Santralimi işlet" }, kur: { ad: "Yeni santral" } };
+// Menüde grubun altında duran değer: [metin, veri var mı]
 const para = (x) => Math.abs(x) >= 1e6 ? `${sayi(x / 1e6, 1)} mn TL` : `${sayi(x / 1e3)} bin TL`;
-const SU = { id: "su", ad: "Gelen su", ekranlar: ["hidroloji", "yagisakis", "suozellik"], ozet: () => { const t = tesis(); return [`Ortalama ${debiYaz(ort(t.akis_m3s))} m³/s`, !t.varsayim]; } };
-const FIYAT = { id: "fiyat", ad: "Piyasa fiyatı", ekranlar: ["piyasa", "ptf", "karne"], ozet: () => { const p = u.proje().ptf; if (!p || p.sentetik) return ["Örnek fiyat", false]; const son = new Date(Date.parse(p.ilk_gun.slice(0, 10)) + (p.fiyat_tl_mwh.length / 24 - 1) * 864e5).toISOString(); return [`${p.kaynak === "epias" ? "EPİAŞ" : "PTF"}, ${son.slice(8, 10)}.${son.slice(5, 7)} gününe kadar`, true]; } };
-const SANTRAL = { id: "santral", ad: "Santral", ekranlar: ["genel", "baraj", "govde", "kotlar", "taskin", "suyolu", "denge", "turbin", "turbinici", "dinamik", "sebeke"], ozet: () => { const s = u.proje().santraller[u.secili()]; return [`${sayi(guc(s), guc(s) < 10 ? 1 : 0)} MW, ${sayi(s.santral.net_dusu_m)} m düşü`, !!s.santral.makine]; } };
-const PLAN = { id: "plan", ad: "Üretim planı", ekranlar: ["takvim", "gunici", "sudegeri", "teklif", "gip", "takip", "bakim", "scada"], ozet: () => { const v = u.sonPlan(); return v ? [`${v.gunler.length} gün: ${para(v.sonuc.ozet.gelir_tl)}`, true] : ["Günlük, haftalık, aylık", null]; } };
-export const YOLLAR = {
-  islet: { ad: "Santralimi işlet", adimlar: [SANTRAL, SU, FIYAT, PLAN] },
-  kur: { ad: "Yeni santral", adimlar: [
-    { id: "yer", ad: "Yer", ekranlar: ["harita"], ozet: () => { const k = tesis().konum; return k ? [`${sayi(k.enlem, 2)}° K, ${sayi(k.boylam, 2)}° D`, true] : ["Haritadan seçin", false]; } }, SU,
-    { ...SANTRAL, ad: "Santral tasarımı" }, FIYAT,
-    { id: "karar", ad: "Mantıklı mı?", ekranlar: ["fizibilite", "tasarim", "finans", "izin"], ozet: () => { const f = sonFizibilite(u.secili()); return f ? [`NPV ${sayi(f.ekonomi.npv_tl / 1e6)} mn TL`, true] : ["Para kazandırır mı?", null]; } },
-    { ...PLAN, ad: "İşletmeyi dene", ekranlar: ["takvim", "gunici", "sudegeri"] }] },
+export const OZETLER = {
+  proje: () => { const k = tesis().konum; return k ? [`${sayi(k.enlem, 2)}° K, ${sayi(k.boylam, 2)}° D`, true] : ["Yer seçilmedi", null]; },
+  su: () => { const t = tesis(); return [`Ortalama ${debiYaz(ort(t.akis_m3s))} m³/s`, !t.varsayim]; },
+  model: () => { const x = u.proje().santraller[u.secili()]; return [`${sayi(guc(x), guc(x) < 10 ? 1 : 0)} MW, ${sayi(x.santral.net_dusu_m)} m düşü`, !!x.santral.makine]; },
+  piyasa: () => { const p = u.proje().ptf; if (!p || p.sentetik) return ["Örnek fiyat", false]; const son = new Date(Date.parse(p.ilk_gun.slice(0, 10)) + (p.fiyat_tl_mwh.length / 24 - 1) * 864e5).toISOString(); return [`${p.kaynak === "epias" ? "EPİAŞ" : "PTF"}, ${son.slice(8, 10)}.${son.slice(5, 7)} gününe kadar`, true]; },
+  ekonomi: () => { const f = sonFizibilite(u.secili()); return f ? [`NPV ${sayi(f.ekonomi.npv_tl / 1e6)} mn TL`, true] : ["Para kazandırır mı?", null]; },
+  plan: () => { const v = u.sonPlan(); return v ? [`${v.gunler.length} gün: ${para(v.sonuc.ozet.gelir_tl)}`, true] : ["Günlük, haftalık, aylık", null]; },
 };
-export const EKRANLAR = { genel: "Özet", harita: "Harita", hidroloji: "Akış", yagisakis: "Akış modeli", suozellik: "Suyun özellikleri", baraj: "Gövde ve göl", suyolu: "Boru", turbin: "Türbin ve jeneratör", turbinici: "Türbinin içi", dinamik: "Santral dinamiği", sebeke: "Şebeke", taskin: "Taşkın", piyasa: "Piyasa fiyatları", ptf: "Tahmin ayrıntısı", takvim: "Günlük, haftalık, aylık plan", gunici: "Şu andan sonrası", teklif: "Satış teklifi", kotlar: "Göl kotları", scada: "SCADA", govde: "Gövde hesabı", karne: "Tahmin karnesi", denge: "Denge bacası", sudegeri: "Bugün mü, sonra mı?", gip: "Gün içi piyasası", takip: "Plan ve gerçek", bakim: "Bakım zamanı", fizibilite: "Karar", tasarim: "En kârlı boyut", finans: "Kredi ve YEKDEM", izin: "İzinler", ayarlar: "Hesap ayarları", sonuc: "Simülasyon sonucu", senaryolar: "Senaryo listesi", kiyas: "Karşılaştırma", tarama: "Tarama ve belirsizlik", veri: "Saatlik model", ekonomi: "Ayrıntılı ekonomi" };
+export const EKRANLAR = { genel: "Özet", temel: "Temel bilgiler", harita: "Harita", ag: "Santral ağı", hidroloji: "Gelen su", yagisakis: "Akış modeli", suozellik: "Suyun özellikleri", baraj: "Gövde ve göl", suyolu: "Boru", turbin: "Türbin ve jeneratör", turbinici: "Türbinin içi", dinamik: "Santral dinamiği", sebeke: "Şebeke bağlantısı", taskin: "Taşkın", piyasa: "Piyasa fiyatları", ptf: "Tahmin ayrıntısı", takvim: "Günlük, haftalık, aylık plan", gunici: "Şu andan sonrası", teklif: "Satış teklifi", kotlar: "Göl kotları", scada: "SCADA", govde: "Gövde hesabı", karne: "Tahmin karnesi", denge: "Denge bacası", sudegeri: "Suyun değeri", gip: "Gün içi piyasası", takip: "Plan ve gerçek", bakim: "Bakım zamanı", fizibilite: "Kârlılık", tasarim: "En kârlı boyut", finans: "Kredi ve YEKDEM", izin: "İzinler", ayarlar: "Hesap ayarları", sonuc: "Simülasyon sonucu", senaryolar: "Senaryo listesi", kiyas: "Karşılaştırma", tarama: "Tarama ve belirsizlik", veri: "Saatlik model", ekonomi: "Ayrıntılı ekonomi" };
 export const yol = () => YOLLAR[u.proje().yol] ? u.proje().yol : u.proje().harita ? "kur" : "islet";
 
 function resim(tur) {
@@ -38,61 +34,35 @@ export function baslangicEkrani() {
     son && h("button", { class: "devam", onclick: isle(() => u.devam()) }, ikon("sonuc"), h("span", {}, h("b", {}, `Kaldığım yerden devam et: ${son.ad}`), h("small", {}, `${YOLLAR[son.yol]?.ad ?? "Proje"}, ${son.santraller.map((x) => x.ad).join(", ")}`))),
     h("div", { class: "yollar" },
       kart("islet", "Hazır santralimi simüle et", "Santral çalışıyor. Bugünkü su ve PTF ile hangi saatte ne kadar üretmeli, günde veya haftada ne kazanır?",
-        h("button", { class: "ana", onclick: isle(async () => { if (await u.yeniYol("islet", "genel")) await isletmeyeAl(null, null); }) }, "Santral bilgilerimi gir"), h("button", { onclick: isle(() => u.yeniYol("islet", "harita")) }, "Santralimi haritada bul")),
-      kart("kur", "Yeni santral mantıklı mı?", "Henüz santral yok. Yer seçin; ne kadar su gelir, kaça mal olur, para kazandırır mı görün.",
-        h("button", { class: "ana", onclick: isle(() => u.yeniYol("kur", "harita")) }, "Haritadan yer seç"), h("button", { onclick: isle(() => u.yeniYol("kur", "sihirbaz")) }, "Değerleri kendim gireceğim"))),
+        h("button", { class: "ana", onclick: isle(() => u.yeniYol("islet", "temel")) }, "Santral bilgilerimi gir"), h("button", { onclick: isle(() => u.yeniYol("islet", "harita")) }, "Santralimi haritada bul")),
+      kart("kur", "Yeni santral mantıklı mı?", "Henüz santral yok. Yer seçerek veya yer seçmeden başlayın; ne kadar üretir, kaça mal olur, para kazandırır mı görün.",
+        h("button", { class: "ana", onclick: isle(() => u.yeniYol("kur", "temel")) }, "Konum olmadan, değerlerle başla"), h("button", { class: "ana", onclick: isle(() => u.yeniYol("kur", "harita")) }, "Haritadan yer seç"))),
     u.epiasKarti(),
     h("div", { class: "ust alt-secenek" }, h("button", { class: "sade", onclick: isle(() => u.projeSec(false)) }, "Kayıtlı proje aç"), h("button", { class: "sade", onclick: isle(() => u.projeSec(true)) }, "Örnek projeyle dene")))];
 }
 
-export const adimBul = (gorunum) => YOLLAR[yol()].adimlar.findIndex((a) => a.ekranlar.includes(gorunum === "sihirbaz" ? "genel" : gorunum));
-// Sayfanın altında önceki ve sonraki adım
-export function adimCubugu(gorunum) {
-  const a = YOLLAR[yol()].adimlar, i = adimBul(gorunum);
-  if (i < 0) return null;
-  const on = a[i - 1], ard = a[i + 1];
-  return h("nav", { class: "adim-cubugu", "aria-label": "Adımlar" }, on ? h("button", { onclick: () => u.git(on.ekranlar[0]) }, `Geri: ${on.ad}`) : h("span", {}), ard && h("button", { class: "ana", onclick: () => u.git(ard.ekranlar[0]) }, `Sonraki: ${ard.ad}`));
-}
-
 // ---- Mevcut santral ----
 const r4 = (x) => +x.toPrecision(4), DEPO_USSU = 2.5;  // V vadi kabulü, ekranlar.js ile aynı
-const BICIM = [0.9, 1, 1.4, 1.9, 1.6, 1, 0.6, 0.45, 0.45, 0.6, 0.9, 1.2];  // yağış alınamazsa uydurma ama tipik yıl
-export function santralKur({ ad, mw, dusu, hacim, akis, bicim = BICIM, yukseklik, konum, yagis }, p) {
-  const q = r4(mw * 1000 / (9.81 * dusu * 0.9)), o = bicim.reduce((a, b) => a + b, 0) / 12, aylik = bicim.map((x) => r4(x / o * akis)), H = yukseklik ?? Math.max(3, Math.min(150, Math.round(dusu / 0.8)));
+export const BICIM = [0.9, 1, 1.4, 1.9, 1.6, 1, 0.6, 0.45, 0.45, 0.6, 0.9, 1.2];  // yağış alınamazsa uydurma ama tipik yıl
+export function santralKur({ ad, mw, dusu, debi, hacim, akis, bicim = BICIM, yukseklik, konum, yagis, turbin, unite, gider }, p) {
+  const q = debi ?? r4(mw * 1000 / (9.81 * dusu * 0.9)), o = bicim.reduce((a, b) => a + b, 0) / 12, aylik = bicim.map((x) => r4(x / o * akis)), H = yukseklik;
   const oran = 0.6, min = r4(hacim * oran ** DEPO_USSU), bas = r4((min + hacim) / 2), can = 0.1;
   const orta = H * (bas / hacim) ** (1 / DEPO_USSU);
   return {
-    santral: { ad, santral: { net_dusu_m: dusu, verim: 0.9, turbin_maks_m3s: q, makine: { turbin_tipi: dusu > 300 ? "pelton" : dusu > 35 ? "francis" : "kaplan", unite_sayisi: mw > 200 ? 4 : 2, en_az_calisma_saat: 3, en_az_durus_saat: 1 } },
+    santral: { ad, santral: { net_dusu_m: dusu, verim: 0.9, turbin_maks_m3s: q, makine: { turbin_tipi: turbin, unite_sayisi: unite, en_az_calisma_saat: 3, en_az_durus_saat: 1, start_gideri_tl: gider } },
       rezervuar: { min_hm3: min, maks_hm3: hacim, baslangic_hm3: bas }, giris_m3s: aylikSeri(p, aylik), can_suyu_m3s: aylikSeri(p, aylik.map((x) => Math.min(can * akis, 0.9 * x))) },
     tesis: { akis_m3s: aylik, can_orani: can, yagis_mm: yagis ?? null, ...(konum ? { konum } : {}), izin: {}, baraj: { tip: H > 60 ? "dolgu" : "beton", yukseklik_m: H, tepe_boyu_m: 4 * H, en_az_oran: oran, ek_dusu_m: r4(dusu - orta) }, hat: { kv: mw > 40 ? 154 : 34.5, km: 10 } },
   };
 }
-// b: tıklanan kayıt, es: yanındaki baraj veya santral kaydı; [ad, enlem, boylam, tür, MW, yükseklik]
+// Haritadaki bir tesisi alır: bilinen değerler Temel bilgiler ekranına yazılır, kalanı orada tamamlanır.
+// b: tıklanan kayıt, es: yanındaki baraj veya santral kaydı; [ad, enlem, boylam, tür, MW, yükseklik, göl alanı km²]
 export async function isletmeyeAl(b, es) {
-  const mw0 = b?.[4] ?? es?.[4] ?? null, H = b?.[5] ?? es?.[5] ?? null, yazi = (x) => x == null ? "" : String(r4(x)).replace(".", ",");
-  const kutu = (id, ad, birim, deger, not) => { const e = h("input", { id, inputmode: "decimal", value: yazi(deger) }); return { e, el: h("div", { class: "alan" }, h("label", { for: id }, ad, not && h("small", { class: "not", style: "display:block" }, not)), e, h("span", { class: "birim" }, birim)) }; };
-  const ad = h("input", { id: "i-ad", value: b?.[0] ?? "Santralim", maxlength: 60 });
-  const k = { mw: kutu("i-mw", "Kurulu güç (etiket)", "MW", mw0), dusu: kutu("i-dusu", "Net düşü", "m", H && 0.8 * H, H ? `Baraj yüksekliği ${sayi(H)} m, bunun %80'i önerildi` : null), hacim: kutu("i-hacim", "Göl hacmi (dolu)", "hm³", null, "Boşsa 10 günlük su kabul edilir"), akis: kutu("i-akis", "Yıllık ortalama akış", "m³/s", null, "Boşsa santral yılın %40'ında tam güç çalışır sayılır") };
-  const uyari = h("p", { class: "uyari-metin", role: "alert" });
-  let v = null;
-  while (!v) {
-    const c = await u.soru(b ? "Santralin bilgilerini tamamlayın" : "Santralin temel bilgileri", [h("div", { class: "alan genis" }, h("label", { for: "i-ad" }, "Ad"), ad), ...Object.values(k).map((x) => x.el), uyari, h("p", { class: "not" }, b ? "Açık haritada hacim ve akış yazmaz. Bildiğiniz değerleri yazın, sonra her ekrandan değiştirebilirsiniz." : "Sonra her ekrandan değiştirebilirsiniz.")],
-      [["Vazgeç", null], ["Modeli kur", () => Object.fromEntries(Object.entries(k).map(([a, x]) => [a, x.e.value.trim() ? u.sayiOku(x.e.value) : null])), true]]);
-    if (!c) return false;
-    const eksik = Object.entries(c).find(([a, x]) => x === null ? a === "mw" || a === "dusu" : !(x > 0));
-    if (eksik) uyari.textContent = sayiUyarisi(k[eksik[0]].e.value) ?? `${{ mw: "Kurulu güç", dusu: "Net düşü", hacim: "Göl hacmi", akis: "Ortalama akış" }[eksik[0]]} için sıfırdan büyük bir sayı yazın.`; else v = c;
-  }
-  const akis = v.akis ?? r4(0.4 * v.mw * 1000 / (9.81 * v.dusu * 0.9)), g = { ...v, ad: ad.value.trim() || "Santralim", akis, hacim: v.hacim ?? r4(akis * 0.864), yukseklik: H ?? undefined };
-  let not = "";
-  if (b) {
-    g.konum = { enlem: b[1], boylam: b[2] }; u.bildir("Yerin yağış ve sıcaklık ortalaması alınıyor");
-    try {  // yağış, akışın mevsimlere dağılımını verir; büyüklük kullanıcının ortalamasına uydurulur
-      const i = await u.istek("iklim", g.konum), a = await u.istek("akis", { yagis_mm: i.yagis_mm, sicaklik: i.sicaklik, olcum_kotu: i.kot_m, hedef_kot: i.kot_m, enlem: b[1], alan_km2: 1000 });
-      g.yagis = i.yagis_mm; g.bicim = a.debi_m3s;
-    } catch { not = " Yağış verisi alınamadı, akışın aylara dağılımı örnek biçimdir."; }
-  }
-  u.degistir((p) => { const x = santralKur(g, p); x.tesis.etiket_mw = v.mw; p.santraller = [x.santral]; p.tesisler = [x.tesis]; p.yol = "islet"; if (p.ad === "Yeni proje") p.ad = g.ad; });
-  u.sifirla(); u.git("genel"); await u.ciz();
-  u.bildir(`${g.ad} modele alındı.${v.hacim === null || v.akis === null ? " Boş bıraktığınız değerler varsayımdır, bildikçe düzeltin." : ""}${not}`);
-  return true;
+  if (!u.proje().taslak && !await u.soru("Bu tesis modele alınsın mı?", "Şimdiki santralin yerine yeni bir model kurulur. Geri al düğmesiyle dönebilirsiniz.", [["Vazgeç", false], ["Modele al", true, true]])) return;
+  const bilinen = (k) => b[k] ?? es?.[k] ?? undefined;
+  u.degistir((p) => {
+    p.taslak = true; p.yol = "islet"; p.santraller = p.santraller.slice(0, 1); p.tesisler = [];
+    tesis(0).temel = JSON.parse(JSON.stringify({ ad: b[0] ?? "Santralim", enlem: b[1], boylam: b[2], mw: bilinen(4), baraj_m: bilinen(5), alan_km2: bilinen(6), haritadan: ["mw", "baraj_m", "alan_km2"] }));
+  });
+  u.sifirla(); u.git("temel");
+  u.bildir("Açık haritada bilinen değerler yazıldı. Bildiklerinizi ekleyip modeli kurun.");
 }

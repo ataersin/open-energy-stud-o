@@ -229,6 +229,25 @@ def ortalama_verim(uniteler) -> float:
     ) / toplam_debi_m3s(uniteler)
 
 
+def olceklenmis(uniteler, debi_m3s: float) -> tuple[Unite, ...]:
+    """Toplam en çok debisi `debi_m3s` olan benzer üniteler: aralarındaki oran ve verim eğrileri aynı."""
+    k = debi_m3s / toplam_debi_m3s(uniteler)
+    if abs(k - 1) < 1e-9:
+        return tuple(uniteler)
+    return tuple(
+        replace(
+            u,
+            debi_maks_m3s=k * u.debi_maks_m3s,
+            debi_min_m3s=k * u.debi_min_m3s,
+            etiket_mw=u.etiket_mw and k * u.etiket_mw,
+            yasak_bolgeler=tuple((k * a, k * b) for a, b in u.yasak_bolgeler),
+            performans=u.performans
+            and replace(u.performans, debi_m3s=tuple(k * q for q in u.performans.debi_m3s)),
+        )
+        for u in uniteler
+    )
+
+
 def gruplar(uniteler) -> list[tuple[int, ...]]:
     """Çalışabilir üniteler; kimliği ve baştaki durumu dışında aynı olanlar bir arada."""
     sonuc = {}
@@ -264,11 +283,11 @@ def _iletim(santral, u: Unite) -> float:
 
 
 def net_dusu(santral, toplam_debi: float, brut: float | None) -> float:
-    """Ortak borunun kaybı düşülmüş düşü, m."""
+    """Ortak borunun kaybı ve kuyruksuyunun yükselmesi düşülmüş düşü, m."""
     brut = santral.net_dusu_m if brut is None else brut
     if toplam_debi <= 0:
         return brut
-    return brut - santral.makine.boru_kaybi(toplam_debi, santral.turbin_maks_m3s)
+    return brut - santral.makine.dusu_kaybi(toplam_debi, santral.turbin_maks_m3s)
 
 
 def en_buyuk_guc(guc, en_az: float, koseler=()) -> float:
@@ -412,6 +431,16 @@ def _aralik_secimleri(santral, acik: tuple[int, ...]) -> tuple:
     return tuple(sonuc)
 
 
+def uygun_debi(santral, acik: tuple[int, ...], istenen: float) -> float | None:
+    """`acik` ünitelerin birlikte geçirebileceği, `istenen`i aşmayan en büyük debi, m3/s."""
+    en_iyi = None
+    for secim in _aralik_secimleri(santral, acik):
+        alt, ust = (math.fsum(x[k] for x in secim) for k in (0, 1))
+        if istenen >= alt - DEBI_PAYI:
+            en_iyi = max(en_iyi or 0.0, min(ust, max(alt, istenen)))
+    return en_iyi
+
+
 def _secimde_paylastir(santral, acik, secim, debi, net, sinirli, en_az_guc=False, kaba=False):
     """Her ünitenin aralığı belliyken paylaşım. `kaba`: planlayıcı eğrisi için hızlı arama."""
     alt, ust = np.array(secim).T
@@ -532,10 +561,10 @@ def dusu_penceresi(santral, acik) -> tuple[float, float]:
 
 
 def guc_egrileri(
-    santral, brut: float | None = None, en_az_guc: bool = False
+    santral, brut: float | None = None, en_az_guc: bool = False, nokta: int | None = None
 ) -> list[tuple[tuple[int, ...], np.ndarray, np.ndarray]]:
     """(durum, toplam debi, en çok güç): `brut` düşüsünde (yoksa anma düşüsünde), her aralık seçimi
-    için kesintisiz eğri. `en_az_guc`: aynı debide en az gücün eğrisi; tek ünitede ikisi aynıdır.
+    için `nokta` noktalı kesintisiz eğri. `en_az_guc`: aynı debide en az gücün eğrisi; tek ünitede ikisi aynıdır.
 
     `brut` verilirse, o düşüde çalışamayan durumun eğrisi izinli en yakın düşüyle çizilir; hangi
     adımda çalışabileceğini planlayıcının göl kısıtı belirler."""
@@ -547,8 +576,8 @@ def guc_egrileri(
             continue
         for secim in _aralik_secimleri(santral, acik):
             alt, ust = np.array(secim).T
-            nokta = 401 if len(acik) <= 2 else 101
-            q = np.linspace(alt.sum(), ust.sum(), nokta if ust.sum() > alt.sum() else 1)
+            adet = nokta or (401 if len(acik) <= 2 else 101)
+            q = np.linspace(alt.sum(), ust.sum(), adet if ust.sum() > alt.sum() else 1)
             net = np.array([net_dusu(santral, float(x), brut) for x in q])
             if brut is not None:
                 pencere = dusu_penceresi(santral, acik)

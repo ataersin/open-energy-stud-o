@@ -58,6 +58,18 @@ eğrisi tek düşüde çizildiği için gelir en iyi olmayabilir.
 Yinelemenin sonraki turunda plan bulunamazsa önceki turun geçerli planı korunur. Eş ünitelerde jeneratör sınırına
 yeten debinin üstü güç vermez; plan bunu tercih olarak kullanır, geçmesi zorunlu su varsa debiyi kısmaz.
 
+## Öbür hesaplarda
+
+- **Fizibilite ve En kârlı boyut:** her debide en iyi birlikte çalışmanın gücü kullanılır. Denenen türbin debisi
+  ünitelerin toplamından farklıysa bütün üniteler aynı oranda büyütülür veya küçültülür (en az debi, yasak bölge, etiket
+  gücü ve performans tablosunun debileri dahil). Bugünkü arıza ve bakım yıllık hesaba girmez.
+- **Bakım zamanı:** duracak ünite seçilir; kalan ünitelerle yıl yeniden planlanır.
+- **Gün içi plan:** şu anda hangi ünitelerin çalıştığı işaretlenir. Hepsi için tek bir "ne zamandan beri" süresi vardır.
+  Plan bozulup su yetmezse, durunca kalanların en çok güç verdiği ünite durur.
+- **15 dakikalık program:** saatin en çok ve en az gücü, o saatte çalışan ünitelerin tek başına güçlerinin toplamıdır.
+- **Dinamik ve Türbinin içi:** incelenen ünite seçilir. Ortak borudaki suyun tamamı birlikte değişir; hız ve atalet
+  seçilen ünitenindir. Farklı ünitelerin birbirine etkisi hesaplanmaz.
+
 ## Doğrulama
 
 - El hesabı: A 4-8 m³/s η 0,90, B 3-6 m³/s η 0,80, 50 m, 12 m³/s. En iyi 8 + 4: 5,1012 MW; eşit 6 + 6: 5,0031 MW.
@@ -74,8 +86,10 @@ yeten debinin üstü güç vermez; plan bunu tercih olarak kullanır, geçmesi z
   eksiyken 6 + 6 ile 6,50403 MW.
 - Performans tablosunun köşesi 7,35 m³/s: 50 m'de 3,42492 MW; 50,01 m'de de aynı.
 
+- Yıllık: 12 m³/s sürekli akışta 5,1012 MW × 8760 saat. A bakımdayken 2,3544 MW, B bakımdayken 3,5316 MW kalır.
+- Tek tek yazılan iki eş ünite; yıllık üretimde, gün içi planda, 15 dakikalık programda ve dinamikte eş ünite sonucunu verir.
+
 ## Hesaplanmayanlar
 
-Kavitasyon, titreşim, rampa sınırı, debiyle yükselen kuyruksuyu, dönem içinde başlayan bakım. Fizibilite, En kârlı
-boyut, gün içi, dinamik ve çeyrek saatlik hesaplar eş ünite ister; farklı ünitelerde açık bir hata verir. Gerçek cihaz
-veya saha doğrulaması yapılmamıştır.
+Kavitasyon, titreşim, dönem içinde başlayan bakım. Rampa sınırı ve kuyruksuyu 0038'dedir. Gerçek cihaz veya saha
+doğrulaması yapılmamıştır.

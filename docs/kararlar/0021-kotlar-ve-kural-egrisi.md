@@ -22,7 +22,7 @@ Yılın her günü için iki sınır, günlük su dengesi geriye doğru yürüt�
   ([ODTÜ tezi, 2. bölüm](https://etd.lib.metu.edu.tr/upload/12623847/index.pdf)). Çamurun dipten yukarı doldurduğu
   varsayılır.
 - **Kuyruksuyu:** dikdörtgen kesitte düzgün akım (Manning). Modeldeki düşü ortalama akıştaki su yüzeyine göre sayılır.
-  Dere genişliği yazılmazsa `4,8 √Q` ile kestirilir. Kuyruksuyu yükselmesi üretim planına girmez.
+  Dere genişliği yazılmazsa `4,8 √Q` ile kestirilir. Üretim planlarına etkisi 0038'dedir.
 - **Kret:** en yüksek işletme kotu, seçilen taşkındaki yükselme ve hava payının toplamı (0011).
 
 ## Yere göre baraj

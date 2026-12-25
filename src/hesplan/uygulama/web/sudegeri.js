@@ -9,7 +9,7 @@ const SINIF = ["çok kurak", "kurak", "normal", "sulu", "çok sulu"];
 
 function girdi() {
   const i = u.secili(), g = hesapGirdisi(i), t = tesis(i), s = u.proje().santraller[i], a = t.isletme ?? {}, r = s.rezervuar, d = t.suDegeri ?? {};
-  return { akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, rezervuar: g.rezervuar, turbin_maks_m3s: s.santral.turbin_maks_m3s, santral: s.santral, dusu_egrisi: dusuEgrisi(i), ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh, baslangic: a.baslangic ?? u.acilis().bugun, hacim_hm3: Math.min(r.maks_hm3, Math.max(r.min_hm3, a.hacim_hm3 ?? r.baslangic_hm3)), bugunku_akis_m3s: a.bugunku_akis ?? null, akis_degisimi: d.akis_degisimi ?? 0.5, akis_surekliligi: d.akis_surekliligi ?? 0.8 };
+  return { akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, rezervuar: g.rezervuar, turbin_maks_m3s: s.santral.turbin_maks_m3s, santral: g.santral, dusu_egrisi: dusuEgrisi(i), ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh, baslangic: a.baslangic ?? u.acilis().bugun, hacim_hm3: Math.min(r.maks_hm3, Math.max(r.min_hm3, a.hacim_hm3 ?? r.baslangic_hm3)), bugunku_akis_m3s: a.bugunku_akis ?? null, akis_degisimi: d.akis_degisimi ?? 0.5, akis_surekliligi: d.akis_surekliligi ?? 0.8 };
 }
 export async function suDegeriEkrani() {
   const t = tesis(), s = u.proje().santraller[u.secili()], g = girdi(), k = JSON.stringify(g), ust = baslik("sudegeri", "Suyu bugün mü kullanmalı, sonra mı?");
@@ -19,7 +19,7 @@ export async function suDegeriEkrani() {
   const alan = (ad, ek) => u.sayiAlani({ ...ek, deger: g[ad], yaz: (x) => { (t.suDegeri ??= {})[ad] = x; setTimeout(u.ciz, 0); } });
   const haftalar = Array.from({ length: 52 }, (_, i) => { const d = new Date(Date.UTC(2026, 0, 1 + 7 * i)); return `${d.getUTCDate()} ${aylar[d.getUTCMonth()]}`; }), kot = (d) => d.map((v) => seviye(u.secili(), v));
   const oneri = r.calisma_saati >= 160 ? ["Bu hafta sürekli üretin. ", "Su şimdi kullanılmazsa ileride daha çok kazandırmaz."] : r.calisma_saati < 1 ? ["Bu hafta suyu saklayın. ", "Aynı su ileride daha çok kazandırır."] : [`Bu hafta ${sayi(r.calisma_saati)} saat tam yükle üretin. `, `Fiyat ${sayi(r.esik_tl_mwh)} TL/MWh veya üstündeyken çalışın, kalan suyu saklayın.`];
-  return [ust,
+  return [ust, not("Göldeki su bugün türbinlenirse bugünkü fiyata satılır, saklanırsa ileride daha pahalı bir saatte satılabilir. Suyun değeri, saklanan suyun ileride kazandıracağı paradır: bugünkü fiyat bundan yüksekse üretin, düşükse bekleyin."),
     r.depo_gun < 14 ? bilgi(`Bu göl ortalama akışla ${sayi(r.depo_gun, 1)} günde dolar, haftadan haftaya su saklayamaz. Ne zaman üretileceğine saatlik simülasyon karar verir; aşağıdaki hesap yalnız fikir verir.`) : h("p", { class: "bilgi iyi" }, h("b", {}, oneri[0]), oneri[1]),
     h("div", { class: "olculer" }, olcu("Saklanan suyun değeri", sayi(r.bugun_tl_mwh), "TL/MWh"), olcu("Bu haftanın ortalama fiyatı", sayi(r.hafta_ortalama_tl_mwh), "TL/MWh"), olcu("En pahalı saat", sayi(r.hafta_en_pahali_tl_mwh), "TL/MWh"), olcu("Akış durumu", SINIF[r.akis_sinifi])),
     kart("Göl önümüzdeki 26 haftada nereye gider?", zamanGrafikleri(Array.from({ length: 27 }, (_, i) => i ? `${i}. hafta` : "bugün"), [{ ad: "Göl hacmi", birim: "hm³", basamak: 1, boy: 230, sinirlar: [["dolu", s.rezervuar.maks_hm3], ["en az", s.rezervuar.min_hm3]], bant: { ad: "onda sekiz olasılık", alt: r.yakin.p10, ust: r.yakin.p90 }, seriler: [{ ad: "Orta durum", renk: RENK.mavi, veri: r.yakin.p50 }] }]).el,
