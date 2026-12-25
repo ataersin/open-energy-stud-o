@@ -220,7 +220,7 @@ function eksenler(EN, boy, alt, ust, sol = SOL) {
     s("line", { class: "cizgi", x1: sol, x2: EN - SAG, y1: y(v), y2: y(v), ...(Math.abs(v) < 1e-9 && alt < 0 ? { style: "stroke:var(--soluk)" } : {}) }),
     s("text", { x: sol - 7, y: y(v) + 4, "text-anchor": "end" }, sayi(v, b))]) };
 }
-function kutula(baslik, birim, svg, seriler = [], not = null, tablo = null, tip = "egri") {
+export function kutula(baslik, birim, svg, seriler = [], not = null, tablo = null, tip = "egri") {
   const deger = h("span", { class: "deger" });
   const el = h("div", { class: "grafik" }, h("div", { class: "baslik" }, h("b", {}, baslik), h("span", { class: "not", style: "margin:0" }, birim),
     seriler.length > 1 && seriler.map((d) => h("span", {}, h("i", { style: `background:${d.renk}` }), d.ad)), deger), svg, not && h("p", { class: "not" }, not));
@@ -271,15 +271,16 @@ export function egri(secenek) {
   const pay = (ust - alt || 1) * 0.06; ust += pay; if (alt < 0 || !sifirdan) alt -= pay;
   const { y, parca } = eksenler(EN, boy, alt, ust), x = (v) => SOL + (T(v) - a0) / (a1 - a0) * (EN - SOL - SAG);
   const uslu = logX && a1 - a0 > 4;
-  const xi = (uslu ? Array.from({ length: 12 }, (_, k) => 10 ** k) : logX ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000] : guzelAralik(a0, a1, 6)).filter((v) => (!logX || (T(v) >= a0 && T(v) <= a1)) && (xBasamak >= 0 || Number.isInteger(v))), xb = xBasamak < 0 ? -1 : logX ? 0 : basamakSec(xi);
+  const xi = (uslu ? Array.from({ length: 12 }, (_, k) => 10 ** k) : logX ? (a1 - a0 > 2.7 ? [1, 2, 5, 10, 50, 100, 500, 1000, 5000] : [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000]) : guzelAralik(a0, a1, 6)).filter((v) => (!logX || (T(v) >= a0 && T(v) <= a1)) && (xBasamak >= 0 || Number.isInteger(v))), xb = xBasamak < 0 ? -1 : logX ? 0 : basamakSec(xi);
   const imlec = s("line", { class: "imlec", y1: 16, y2: boy - 30, style: "display:none" }), benek = seriler.map((d) => s("circle", { r: 4, fill: d.renk, stroke: "var(--kart)", "stroke-width": 2, style: "display:none" }));
   const yol = (d) => d.noktalar.map((n) => `${x(n[0]).toFixed(1)},${y(n[1]).toFixed(1)}`).join(" ");
   const svg = s("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": baslik }, parca,
     xi.map((v) => s("text", { x: x(v), y: boy - 14, "text-anchor": x(v) > EN - 24 ? "end" : "middle" }, uslu ? "10" + [...String(Math.round(T(v)))].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]).join("") : sayi(v, xb))), s("text", { x: EN - SAG, y: boy - 1, "text-anchor": "end" }, xBirim),
+    seriler.filter((d) => d.benek).map((d) => d.noktalar.map((n) => s("circle", { cx: x(n[0]).toFixed(1), cy: y(n[1]).toFixed(1), r: 3.2, fill: d.renk, opacity: 0.8 }))),
     seriler.filter((d) => d.alan).map((d) => s("polygon", { fill: d.renk, opacity: 0.13, points: `${x(d.noktalar[0][0])},${y(Math.max(0, alt))} ${yol(d)} ${x(d.noktalar.at(-1)[0])},${y(Math.max(0, alt))}` })),
     yatay.map(([ad, v]) => [s("line", { x1: SOL, x2: EN - SAG, y1: y(v), y2: y(v), stroke: RENK.soluk, "stroke-dasharray": "5 4" }), s("text", { x: yatay.length > 1 ? EN - SAG : EN * 0.42, y: y(v) - 5, "text-anchor": yatay.length > 1 ? "end" : "start", class: "kalin" }, ad)]).flat(),
     dikey.filter(([, v]) => T(v) >= a0 && T(v) <= a1).map(([ad, v], i) => [s("line", { x1: x(v), x2: x(v), y1: 16, y2: boy - 30, stroke: RENK.koyu, "stroke-dasharray": "5 4" }), s("text", { x: x(v) + (x(v) > EN * 0.7 ? -5 : 5), y: 26 + 15 * i, "text-anchor": x(v) > EN * 0.7 ? "end" : "start", class: "kalin" }, ad)]).flat(),
-    seriler.map((d) => s("polyline", { points: yol(d), fill: "none", stroke: d.renk, "stroke-width": 2, "stroke-linejoin": "round" })),
+    seriler.filter((d) => !d.benek).map((d) => s("polyline", { points: yol(d), fill: "none", stroke: d.renk, "stroke-width": d.ince ? 1.2 : 2, "stroke-dasharray": d.ince ? "5 4" : null, "stroke-linejoin": "round" })),
     isaret.map(([ad, a, b, renk]) => [s("circle", { cx: x(a), cy: y(b), r: 5, fill: renk, stroke: "var(--kart)", "stroke-width": 2 }), s("text", { x: x(a) + (x(a) > EN * 0.75 ? -9 : 9), y: y(b) + (y(b) < 40 ? 18 : -8), "text-anchor": x(a) > EN * 0.75 ? "end" : "start", class: "kalin" }, ad)]).flat(), imlec, benek);
   const k = kutula(baslik, birim, svg, seriler, not, () => {
     const ayni = seriler.every((d) => d.noktalar.length === seriler[0].noktalar.length && d.noktalar.every((n, i) => n[0] === seriler[0].noktalar[i][0]));

@@ -27,8 +27,18 @@ const HEDEFLER = {
       const azay = n.findIndex((x) => x < 20);
       if (azay >= 0 || akis.length < 365) throw new Error(`Her aydan en az 20 farklı gün ve toplam en az 365 gün gerekir; dosyada ${sayi(akis.length)} gün var${azay >= 0 ? `, ${aylar[azay]} ayında ${n[azay]} gün` : ""}.`);
       const sirali = [...gunler.keys()].sort(), eksik = (Date.parse(sirali.at(-1)) - Date.parse(sirali[0])) / 864e5 + 1 - akis.length, sira = akis.toSorted((a, b) => b - a);
-      const yaz = () => aylikYaz(t.map((x, k) => +(x / n[k]).toPrecision(5)), Array.from({ length: 101 }, (_, k) => sira[Math.round(k / 100 * (sira.length - 1))]));
+      const enBuyuk = new Map(); akis.forEach((q, i) => { const y = tarih[i].getUTCFullYear(), x = enBuyuk.get(y) ?? [0, 0]; enBuyuk.set(y, [Math.max(x[0], q), x[1] + 1]); });
+      const tamYil = [...enBuyuk].filter(([, [q, k]]) => k >= 330 && q > 0).sort(([a], [b]) => a - b);
+      const yaz = () => { if (tamYil.length >= 10) taskinYaz(tamYil.map(([y]) => y), tamYil.map(([, [q]]) => q), "gunluk"); return aylikDebiYaz(); };
+      const aylikDebiYaz = () => aylikYaz(t.map((x, k) => +(x / n[k]).toPrecision(5)), Array.from({ length: 101 }, (_, k) => sira[Math.round(k / 100 * (sira.length - 1))]));
       return Object.assign(yaz, { not: ` ${gunTr(sirali[0])} ile ${gunTr(sirali.at(-1))} arası ${sayi(akis.length)} gün${eksik ? `, arada ${sayi(eksik)} gün eksik; ortalamalar eldeki günlerden alındı` : ", eksik gün yok"}.` });
+    } },
+  taskin: { ad: "Yıllık en büyük debiler (taşkın)", aciklama: "Her yılın en büyük debisi, en az 10 yıl. Q100 ve Q1000 buradan hesaplanır.", sutunlar: [["yil", "Yıl", [["", 1]], /y[ıi]l|year/i, "bos"], ["debi", "En büyük debi", DEBI, /debi|ak[ıi][şsm]|pik|m3|m³/i]], ornek: [["Yıl", "En büyük debi (m³/s)"], ...[84, 132, 61, 210, 95, 120, 73, 158, 102, 88, 176, 140].map((q, i) => [2010 + i, q])],
+    al: ({ yil, debi }) => {
+      if (debi.length < 10) throw new Error(`En az 10 yıl gerekir, dosyada ${debi.length} yıl var.`);
+      debi.forEach((q, i) => { if (!(q > 0)) throw new Error(`Debi pozitif olmalı; ${i + 1}. satır ${sayi(q, 2)}.`); });
+      if (yil) { const ayni = yil.findIndex((y, i) => yil.indexOf(y) !== i); if (ayni >= 0) throw new Error(`${yil[ayni]} yılı iki kez yazılmış. Her yıl için tek değer olmalı.`); }
+      return () => taskinYaz(yil, debi, "dosyadan");
     } },
   gol: { ad: "Göl kot, hacim ve alan eğrisi", aciklama: "İlk satır boş gölün kotu ve 0 hm³ olmalı. Kot ve hacim her satırda artar.", sutunlar: [["kot", "Kot", [["m", 1]], /kot|seviye|elev/i], ["hacim", "Hacim", [["hm³", 1], ["m³", 1e-6]], /hac[iı]m|vol/i], ["alan", "Göl alanı", [["km²", 1], ["ha", 0.01], ["m²", 1e-6]], /alan|area/i, "bos"]], ornek: [["Kot (m)", "Hacim (hm³)", "Alan (km²)"], [500, 0, 0], [520, 4, 0.5], [540, 22, 1.4], [560, 62, 2.7]],
     al: ({ kot, hacim, alan }) => {
@@ -48,6 +58,7 @@ const HEDEFLER = {
       return Object.assign(() => u.seriYaz({ fiyat, giris, can, adim, baslangic: tarih?.[0].toISOString().slice(0, 16) }), { onay: () => u.donemOnayi({ n, adim, baslangic: adim && `${tarih[0].toISOString().slice(0, 16)}+03:00` }, [fiyat && u.proje().fiyat_tl_mwh, giris && s.giris_m3s, can && s.can_suyu_m3s]), not: tarih && !adim ? " Tek satırdan adım süresi bilinemez; modelin başlangıcı ve adımı değişmedi." : "" });
     } },
 };
+function taskinYaz(yillar, yillik_m3s, kaynak) { const t = tesis(u.secili()); t.taskin_kaydi = { yillar: yillar ?? null, yillik_m3s, kaynak, kullan: true, ...(t.taskin_kaydi?.dagilim ? { dagilim: t.taskin_kaydi.dagilim } : {}) }; }
 function aylikYaz(akis, sureklilik) { const i = u.secili(), t = tesis(i); t.akis_m3s = akis; delete t.rejim; delete t.gunluk_degisim; delete t.glofas_hucresi; delete t.sureklilik_m3s; delete t.sureklilik_olcumu; if (sureklilik) { t.sureklilik_m3s = sureklilik; t.sureklilik_olcumu = [...akis]; } yazildi(i, "akis_m3s"); akisiYaz(i); }
 
 const b64 = async (f) => { const b = new Uint8Array(await f.arrayBuffer()); let t = ""; for (let i = 0; i < b.length; i += 32768) t += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(t); };

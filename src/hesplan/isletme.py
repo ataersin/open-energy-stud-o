@@ -153,8 +153,13 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
     }
 
 
-def fiyat_tahmini(ptf: dict | None, ortalama: float | None, ilk: date, gun: int) -> dict:
-    """İstenen günlerin 24 saatlik fiyatları. Geçmiş eskiyse aradaki günler de tahmin edilir."""
+def fiyat_tahmini(
+    ptf: dict | None, ortalama: float | None, ilk: date, gun: int, yollar: list | None = None
+) -> dict:
+    """İstenen günlerin 24 saatlik fiyatları. Geçmiş eskiyse aradaki günler de tahmin edilir.
+
+    `yollar` verilirse olası fiyat yolları (gün x 24) eklenir; bilinen fiyat her yolda aynıdır."""
+    ham = None if yollar is None else []
     if not ptf:
         if ortalama is None:
             raise SenaryoHatasi("PTF geçmişi yapıştırın veya ortalama fiyat yazın")
@@ -179,12 +184,16 @@ def fiyat_tahmini(ptf: dict | None, ortalama: float | None, ilk: date, gun: int)
         bilinen = g.fiyat[bas : bas + gun].tolist()
         eksik = gun - len(bilinen)
         if eksik:
-            t = fiyat.tahmin_et(g, eksik)["tahmin"]
+            t = fiyat.tahmin_et(g, eksik, ham)["tahmin"]
+            if ham:
+                yollar.extend(np.vstack([*bilinen, y]) for y in ham)
             bilinen += np.reshape(t, (-1, 24)).tolist()
         return {"fiyat": bilinen, "kaynak": "geçmişteki gerçek fiyat ve tahmin", "uyari": None}
     if bosluk + gun > 366:
         raise SenaryoHatasi("PTF geçmişi çok eski. Daha yeni fiyatları yapıştırın")
-    t = fiyat.tahmin_et(g, bosluk + gun)
+    t = fiyat.tahmin_et(g, bosluk + gun, ham)
+    if ham:
+        yollar.extend(y[bosluk:] for y in ham)
     seri = np.reshape(t["tahmin"], (-1, 24))[bosluk:].tolist()
     uyari = f"PTF geçmişi {bosluk} gün önce bitiyor; tahmin zayıflar." if bosluk > 7 else None
     return {"fiyat": seri, "kaynak": t["yontem"], "uyari": uyari}

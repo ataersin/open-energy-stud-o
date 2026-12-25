@@ -36,8 +36,12 @@ def _debi_tavani(santral, dusu: np.ndarray) -> np.ndarray:
     q_maks, m = santral.turbin_maks_m3s, santral.makine
     if m is None:
         return q_maks * np.minimum(1, santral.net_dusu_m / dusu)
+    if m.dusuye_gore_verim:  # açık kanattan geçen su düşünün kareköküyle azalır
+        q_az = q_maks * np.sqrt(np.minimum(1, dusu / santral.net_dusu_m))
+    else:
+        q_az = np.full(len(dusu), q_maks)
     if dusu.max() <= santral.net_dusu_m:
-        return np.full(len(dusu), q_maks)
+        return q_az
     sinir, oranlar = guc_siniri_mw(santral, m.unite_sayisi), np.linspace(m.en_az_debi_orani, 1, 201)
     dusuler, tavan = np.linspace(santral.net_dusu_m, dusu.max(), 25), []
     for h in dusuler:
@@ -45,7 +49,18 @@ def _debi_tavani(santral, dusu: np.ndarray) -> np.ndarray:
             x for x in oranlar if santral_gucu_mw(santral, q_maks * x, m.unite_sayisi, h) >= sinir
         )
         tavan.append(q_maks * next(yeten, 1.0))
-    return np.interp(dusu, dusuler, tavan)
+    return np.minimum(q_az, np.interp(dusu, dusuler, tavan))
+
+
+def _verimli_egim(santral, v, h, ust, alt, dusu):
+    """Düşü ile verim çarpanının birlikte hacme göre eğimi, düşü cinsinden; ve çarpanın kendisi."""
+
+    def carpan(x):
+        return np.maximum(0.05, santral.makine.dusu_carpani(x, santral.net_dusu_m))
+
+    h_ust, h_alt, c = np.interp(ust, v, h), np.interp(alt, v, h), carpan(dusu)
+    egim = (h_ust * carpan(h_ust) - h_alt * carpan(h_alt)) / np.maximum(ust - alt, 1e-12)
+    return egim / c, c
 
 
 def planla_degisken(
@@ -110,10 +125,15 @@ def planla_degisken(
             fark = 1e-3 * (v[-1] - v[0])
             ust, alt = np.minimum(orta + fark, v[-1]), np.maximum(orta - fark, v[0])
             egim = (np.interp(ust, v, h) - np.interp(alt, v, h)) / np.maximum(ust - alt, 1e-12)
+            carpan = 1.0
+            if (
+                x.santral.makine and x.santral.makine.dusuye_gore_verim
+            ):  # seviye verimi de değiştirir
+                egim, carpan = _verimli_egim(x.santral, v, h, ust, alt, dusu)
             # Adım boyunca ortalama hacim 1 hm3 fazla olsaydı artacak gelir, TL
             deger = p * np.array(r.guc_mw) * dt * egim / dusu
             su_degeri[i] = np.cumsum(deger[::-1])[::-1] - deger / 2  # TL/hm3
-            oranlar[i] = dusu / x.santral.net_dusu_m
+            oranlar[i] = dusu * carpan / x.santral.net_dusu_m
             if _farkli(x):  # güç sınırı ünite paylaşımında uygulanır
                 plan_dusu[i] = _yuvarla(float(dusu.mean()))
                 oranlar[i] = dusu / plan_dusu[i]

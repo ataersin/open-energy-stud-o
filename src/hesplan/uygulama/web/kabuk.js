@@ -18,11 +18,11 @@ const DAR = matchMedia("(max-width: 1399px)");  // bu genişliğin altında sağ
 // Bütün ekranlar buradadır, veri girişinin sırasıyla. ek: ayrıntı isteyenin açtığı ekranlar
 export const AGAC = [
   { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita", "ag", "denetci", "gecmis"], ek: ["ayarlar", "kilavuz"] },
-  { id: "su", ad: "Su", simge: "hidroloji", ekranlar: ["hidroloji", "yagmur"], ek: ["yagisakis", "suozellik"] },
-  { id: "model", ad: "Santral", simge: "baraj", ekranlar: ["baraj", "suyolu", "turbin", "sebeke"], ek: ["kotlar", "govde", "taskin", "denge", "turbinici", "dinamik"] },
+  { id: "su", ad: "Su", simge: "hidroloji", ekranlar: ["hidroloji", "yagmur"], ek: ["mevsim", "yagisakis", "suozellik"] },
+  { id: "model", ad: "Santral", simge: "baraj", ekranlar: ["baraj", "suyolu", "turbin", "sebeke"], ek: ["turbinsecim", "kotlar", "govde", "taskin", "denge", "turbinici", "dinamik"] },
   { id: "piyasa", ad: "Piyasa", simge: "piyasa", ekranlar: ["piyasa", "ptf"], ek: ["karne", "teklif", "gip", "takip"] },
   { id: "ekonomi", ad: "Para ve izin", simge: "finans", ekranlar: ["fizibilite", "tasarim", "izin"], ek: ["finans", "ekonomi"] },
-  { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "grafikler", "gunici", "sudegeri"], ek: ["veri", "sonuc"] },
+  { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "grafikler", "gunici", "sudegeri"], ek: ["fiyatriski", "veri", "sonuc"] },
   { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama", "kosular"], ek: [] },
   { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bakim", "scada"], ek: [] },
 ];

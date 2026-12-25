@@ -28,7 +28,8 @@ jobs:
       - name: Hesap kodunun parmak izini yaz
         run: uv run python -X utf8 -c "import pathlib; from hesplan.uygulama.senaryolar import MOTOR; pathlib.Path('src/hesplan/yapi.txt').write_text(MOTOR['parmak_izi'], encoding='utf-8')"
       - name: Sürüm bilgisini yaz
-        run: uv run python -X utf8 -c "import json, os, pathlib, datetime; pathlib.Path('src/hesplan/surum.json').write_text(json.dumps({'yapi': os.environ['GITHUB_SHA'], 'no': int(os.environ['GITHUB_RUN_NUMBER']), 'tarih': datetime.date.today().isoformat()}), encoding='utf-8')"
+        run: >-
+          uv run python -X utf8 -c "import json, os, pathlib, datetime; pathlib.Path('src/hesplan/surum.json').write_text(json.dumps({'yapi': os.environ['GITHUB_SHA'], 'no': int(os.environ['GITHUB_RUN_NUMBER']), 'tarih': datetime.date.today().isoformat()}), encoding='utf-8')"
       - name: Uygulamayı paketle
         run: >
           uv run --with pyinstaller==6.* pyinstaller --noconfirm --windowed --name HES-Planlayici

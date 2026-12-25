@@ -861,8 +861,11 @@ def _kullanilan_ek(g: Gecmis, yontem: str, gun: int) -> list[str]:
     return etkenler
 
 
-def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
-    """Yöntemleri geçmişte dener, ortalama hatası en küçük olanla tahmin yapar."""
+def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
+    """Yöntemleri geçmişte dener, ortalama hatası en küçük olanla tahmin yapar.
+
+    `yollar` verilirse her denemenin saatlik hatası tahmine eklenerek olası fiyat yolları (gün x 24)
+    listeye konur. Hata bütün olarak taşındığı için saatler ve günler arasındaki bağ korunur."""
     n = len(g.fiyat)
     if n < EN_AZ_GUN:
         raise SenaryoHatasi(f"Tahmin için en az {EN_AZ_GUN} günlük geçmiş gerekli, bulunan {n} gün")
@@ -937,6 +940,8 @@ def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
     }
     if secilen in hatalar:
         h = hatalar[secilen]
+        if yollar is not None:
+            yollar.extend(np.clip(tahmin + h * carpan, taban, tavan))
         gercek = np.array([g.fiyat[k : k + ufuk_gun] for k in kesimler])
         ortalama = float(np.abs(gercek).mean())
         sonuc["mae_orani"] = mae[secilen] / ortalama if ortalama > 0 else None

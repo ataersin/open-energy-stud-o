@@ -104,7 +104,7 @@ export async function takipEkrani() {
 }
 
 // ---- Bakım zamanı ----
-const bakimlar = new Map();
+const bakimlar = new Map(), bakimSuren = new Map();  // süren: ekran yeniden çizilince aynı hesap ikinci kez başlamaz
 export const varsayilan = () => (tesis().bakim ??= { gun: 14 });
 export function bakimEkrani() {
   const a = varsayilan(), l = santral().santral.makine?.uniteler;
@@ -113,7 +113,7 @@ export function bakimEkrani() {
   const bas = (x) => yer.replaceChildren(h("p", { class: "bilgi iyi" }, `En ucuz dönem ${kisa(x.en_iyi.tarih)} başlangıçlı ${x.gun} gün: kayıp ${birimli(x.en_iyi.kayip_tl, "TL")}. En pahalı dönem ${kisa(x.en_kotu.tarih)}: ${birimli(x.en_kotu.kayip_tl, "TL")}.`),
     kart(null, egri({ baslik: `${x.gun} günlük bakımın kaybettirdiği gelir`, birim: "bin TL", xBirim: "yılın günü, bakımın başlangıcı", basamak: 0, xBasamak: 0, seriler: [{ ad: "Kayıp", renk: RENK.turuncu, alan: true, noktalar: x.satirlar.map((s, i) => [7 * i + 1, s.kayip_tl / 1e3]) }], dikey: [["en ucuz", 7 * x.satirlar.findIndex((s) => s.tarih === x.en_iyi.tarih) + 1]], not: x.unite > 1 ? `${a.unite ? `${a.unite} ünitesi` : `Santralin ${x.unite} ünitesinden biri`} durur, diğerleri çalışır.` : "Tek ünite olduğu için santral tamamen durur." })),
     kart(null, cubuk({ baslik: "Ay ay ortalama kayıp", birim: "bin TL", etiketler: aylar, seriler: [{ ad: "Kayıp", renk: RENK.mavi, veri: aylar.map((_, m) => { const l = x.satirlar.filter((s) => +s.tarih.slice(0, 2) === m + 1); return l.reduce((t, s) => t + s.kayip_tl, 0) / l.length / 1e3; }) }] })));
-  if (r) bas(r); else { yer.append(kart(null, h("p", {}, "Yılın her haftası deneniyor…"))); u.istek("bakim", g).then((x) => { bakimlar.set(k, x); bas(x); }, (e) => yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message))); }
+  if (r) bas(r); else { yer.append(kart(null, h("p", {}, "Yılın her haftası deneniyor…"))); if (!bakimSuren.has(k)) bakimSuren.set(k, u.istek("bakim", g).then((x) => { bakimlar.set(k, x); return x; }).finally(() => bakimSuren.delete(k))); bakimSuren.get(k).then(bas, (e) => yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message))); }
   return [baslik("bakim", "Bakım ne zaman yapılmalı?"), h("div", { class: "sol-form" }, kart("Bakım", l && secim("Bakıma girecek ünite", a.unite, l.map((x) => [x.kimlik, x.kimlik]), (x) => { a.unite = x; }), u.sayiAlani({ ad: "Bir ünite kaç gün duracak?", birim: "gün", alt: 1, ust: 120, tam: true, deger: a.gun, yaz: (x) => { a.gun = x; setTimeout(u.ciz, 0); } }), not("Ortalama yağışlı yıl ve ortalama fiyatlarla hesaplanır. Su göle sığıyorsa bakım neredeyse bedavadır; bahar taşkınında en pahalıdır.")), yer)];
 }
 

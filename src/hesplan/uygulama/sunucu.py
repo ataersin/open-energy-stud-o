@@ -21,6 +21,7 @@ from hesplan import (
     dinamik,
     finansman,
     fiyat,
+    fiyat_riski,
     fizibilite,
     formuller,
     gol,
@@ -31,12 +32,14 @@ from hesplan import (
     isletme,
     kot,
     masa,
+    mevsim_tahmini,
     oneri,
     risk,
     su_degeri,
     su_ozellikleri,
     tarama,
     taskin,
+    turbin_secimi,
     uzlastirma,
     yagis_akis,
     yagmur_kar,
@@ -114,6 +117,7 @@ DOSYALAR = {
     "/neden.js": "text/javascript",
     "/suyolu.js": "text/javascript",
     "/dinamik.js": "text/javascript",
+    "/turbinsecim.js": "text/javascript",
     "/masa.js": "text/javascript",
     "/gip.js": "text/javascript",
     "/kotlar.js": "text/javascript",
@@ -123,6 +127,8 @@ DOSYALAR = {
     "/denge.js": "text/javascript",
     "/sudegeri.js": "text/javascript",
     "/yagmur.js": "text/javascript",
+    "/mevsim.js": "text/javascript",
+    "/fiyatriski.js": "text/javascript",
     "/yagisakis.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
@@ -333,6 +339,19 @@ def _son_yillarin_havasi(enlem: float, boylam: float, bugun: date) -> dict:
     return cevrim_ici.gunluk_hava(enlem, boylam, ilk, bugun.isoformat())
 
 
+def _mevsim_tahmini(i: dict) -> dict:
+    """Kayıt verilmezse GloFAS'ın geçmişi alınır; projenin aylık akışına oranla kullanılır."""
+    if i.get("kayit"):
+        k = {"ilk": i["kayit"]["ilk"], "debi_m3s": i["kayit"]["debi_m3s"], "hucre": None}
+    else:
+        dun = date.fromisoformat(isletme.bugun()) - timedelta(days=1)
+        k = cevrim_ici.uzun_debi(i["enlem"], i["boylam"], i.get("beklenen_m3s"), dun)
+    return mevsim_tahmini.tahmin(date.fromisoformat(k["ilk"]), k["debi_m3s"]) | {
+        "hucre": k["hucre"],
+        "kayit_ilk": k["ilk"],
+    }
+
+
 def _yagmur_kar(i: dict) -> dict:
     hava = _son_yillarin_havasi(i["enlem"], i["boylam"], datetime.now(TURKIYE).date())
     return yagmur_kar.tahmin(i | {"gecmis": hava})
@@ -421,6 +440,10 @@ ISLEMLER = {
     "model_debisi": lambda i: cevrim_ici.model_debisi(
         i["enlem"], i["boylam"], i.get("beklenen_m3s")
     ),
+    "mevsim_tahmini": _mevsim_tahmini,
+    "yillik_taskinlar": lambda i: cevrim_ici.yillik_taskinlar(
+        i["enlem"], i["boylam"], i.get("beklenen_m3s")
+    ),
     "tamamla": lambda i: oneri.tamamla(i["yazilan"], i["yeni"] is True, i["kur_tl_usd"]),
     "start_gideri": lambda i: {"tl": oneri.start_gideri_tl(i["unite_mw"], i["kur_tl_usd"])},
     "ilk_yukseklik": lambda i: {
@@ -465,6 +488,8 @@ ISLEMLER = {
     "tablo_oku": lambda i: {"sayfalar": veri_dosyasi.oku(i["ad"], _coz(i["veri"]))},
     "dinamik": dinamik.dinamik,
     "turbin_ici": dinamik.turbin_ici,
+    "turbin_secimi": turbin_secimi.karsilastir,
+    "verim_tepesi": turbin_secimi.tepe,
     "tasarim": _durdurulabilir(fizibilite.tasarim),
     "gecmis": lambda i: cevrim_ici.gecmis(i["enlem"], i["boylam"]),
     "risk": risk.risk,
@@ -477,6 +502,7 @@ ISLEMLER = {
     "akis_duzeltme": _akis_duzeltme,
     "akis_tahmin": _akis_tahmin,
     "takvim": _durdurulabilir(lambda i: isletme.takvim(i, model.calistir)),
+    "fiyat_riski": _durdurulabilir(lambda i: fiyat_riski.fiyat_riski(i, model.calistir)),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
     "disa_aktar": _disa_aktar,
