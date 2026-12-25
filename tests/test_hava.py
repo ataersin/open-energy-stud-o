@@ -144,6 +144,17 @@ def test_modelin_gormedigi_gunlerin_kaynagi_ayri_yazilir():
     gunler = [date(2026, 1, 31) + timedelta(days=i) for i in range(3)]
     s = isletme.su_tahmini(g, gunler)
     assert s["orta"] == pytest.approx([20, 3, 3])
-    assert s["kaynak"] == "ayarlanmış akış modeli (1 gün), kalan 2 gün mevsim normali"
+    assert s["kaynak"] == "ayarlanmış akış modeli (1 gün), mevsim normali (2 gün)"
+    # Planın günlerine değmeyen GloFAS ve normali bilinmeyen yağış hiçbir güne yazılmaz
+    eski = {"tarih": ["2026-01-01"], "oran": [2.0], "oran_az": [1.0], "oran_cok": [3.0]}
+    hava = {"tarih": ["2026-02-01"], "yagis_mm": [40.0], "sicaklik": [8.0]}
+    s2 = isletme.su_tahmini(g | {"nehir": eski, "hava": hava}, gunler)
+    assert (s2["orta"], s2["kaynak"]) == (s["orta"], s["kaynak"])
+    bir_gun = eski | {"tarih": ["2026-02-02"]}
+    s3 = isletme.su_tahmini(g | {"nehir": bir_gun}, gunler)
+    assert s3["orta"] == pytest.approx([20, 3, 6])
+    assert s3["kaynak"] == (
+        "ayarlanmış akış modeli (1 gün), mevsim normali (1 gün), GloFAS akarsu tahmini (1 gün)"
+    )
     assert isletme.su_tahmini(g, gunler[:1])["kaynak"] == "ayarlanmış akış modeli"
     assert isletme.su_tahmini(g, gunler[1:])["kaynak"] == "mevsim normali"

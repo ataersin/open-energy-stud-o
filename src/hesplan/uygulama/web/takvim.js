@@ -26,16 +26,23 @@ function ayar() {
 // Ölçüme göre ayarlanan modelin tahmini; model yeniden ayarlandıysa veya kötü çıktıysa kullanılmaz
 const modelKullanilir = (t) => t.akis_modeli && t.akis_modeli.karar !== "kullanma" && t.akis_modeli.enlem != null;
 export const modelTahmini = (a, t) => a.model && modelKullanilir(t) ? { tarih: a.model.tarih, orta: a.model.orta, az: a.model.az, cok: a.model.cok } : null;
-// Modelin tahmin ettiği günlerin sayısı; takvim ileri alınınca model kalan günleri görmez
-const modelGunu = (a, t) => { const m = modelTahmini(a, t); return m ? Array.from({ length: a.gun }, (_, i) => ekle(a.baslangic, i)).filter((g) => m.tarih.includes(g)).length : 0; };
+// Planın her gününde gerçekten kullanılan tahmin; motordaki su_tahmini ile aynı kural: [[ad, gün sayısı], ...]
+function suGunleri(a, t) {
+  const m = modelTahmini(a, t), hava = t.yagis_mm?.some((x) => x > 0) ? a.hava?.tarih : null, ilk = hava?.reduce((x, y) => x < y ? x : y), son = hava?.reduce((x, y) => x > y ? x : y), sayac = new Map();
+  for (let i = 0; i < a.gun; i++) {
+    const g = ekle(a.baslangic, i), ad = m?.tarih.includes(g) ? "model" : [hava && g >= ilk && g <= son && "hava", a.nehir?.tarih.includes(g) && "nehir"].filter(Boolean).join("+");
+    sayac.set(ad, (sayac.get(ad) ?? 0) + 1);
+  }
+  return [...sayac];
+}
+const gunluYaz = (l, adi) => l.map(([k, n]) => l.length === 1 ? adi(k) : `${adi(k)} (${n} gün)`);
 const suKaynaklari = (a, t) => {
-  const n = modelGunu(a, t), obur = [a.hava?.kaynak, a.nehir?.kaynak].filter(Boolean);
-  return !n ? obur : n === a.gun ? [a.model.kaynak] : [`${a.model.kaynak} (ilk ${n} gün)`, `kalan ${a.gun - n} gün ${obur.join(" ve ") || "mevsim normali"}`];
+  const l = suGunleri(a, t);
+  return l.length === 1 && !l[0][0] ? [] : gunluYaz(l, (k) => ({ model: () => a.model.kaynak, hava: () => a.hava.kaynak, nehir: () => a.nehir.kaynak, "hava+nehir": () => `${a.hava.kaynak} ve ${a.nehir.kaynak}` }[k]?.() ?? "mevsim normali"));
 };
 const suOzeti = (a, t) => {
-  const n = modelGunu(a, t), obur = a.hava || a.nehir ? "hava ve akarsu tahmini" : "mevsim normali";
-  if (n) return "ölçüme göre ayarlanmış akış modeli" + (n < a.gun ? ` ${n} günü görüyor, kalan ${a.gun - n} gün ${obur}. Tahmini yenileyin` : "");
-  return obur + (modelTahmini(a, t) ? ". Ayarlanmış modelin eski tahmini bu günleri görmüyor, yenileyin" : "");
+  const l = suGunleri(a, t), eksik = modelTahmini(a, t) && l.some(([k]) => k !== "model");
+  return gunluYaz(l, (k) => ({ model: "ölçüme göre ayarlanmış akış modeli", hava: "hava tahmini", nehir: "akarsu tahmini", "hava+nehir": "hava ve akarsu tahmini" }[k] ?? "mevsim normali")).join(", ") + (eksik ? ". Ayarlanmış modelin tahmini bütün günleri görmüyor, yenileyin" : "");
 };
 function girdi(i = u.secili()) {
   const g = hesapGirdisi(i), s = u.proje().santraller[i], t = tesis(i), a = { hacim_hm3: s.rezervuar.baslangic_hm3, ...(i === u.secili() ? ayar() : t.isletme) };

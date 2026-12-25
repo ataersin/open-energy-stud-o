@@ -1189,7 +1189,7 @@ def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
     ilk_gun = sayfa.locator("#t-bas")
     ilk_gun.fill((son - timedelta(days=1)).isoformat())
     ilk_gun.press("Tab")
-    expect(su).to_contain_text("2 günü görüyor, kalan 5 gün mevsim normali")
+    expect(su).to_contain_text("akış modeli (2 gün), mevsim normali (5 gün)")
     # Model cevabı beklenirken geri alınırsa eski cevap projeye yazılmaz
     birak, bekleyen = geciken(monkeypatch, "akis_tahmin")
     sayfa.get_by_role("button", name="Tahmini yenile").click()
@@ -1199,7 +1199,7 @@ def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
     birak.set()
     expect(sayfa.locator("footer")).to_contain_text("hiçbir şey değişmedi")
     expect(ilk_gun).to_have_value(geri_alinan)
-    expect(su).not_to_contain_text("kalan")
+    expect(su).not_to_contain_text("mevsim normali")
 
 
 def test_konumsuz_yeni_santral_adim_adim(sayfa):
@@ -1400,7 +1400,9 @@ def test_haritadan_aktarim_baska_senaryoya_yazmaz(sayfa, monkeypatch):
     aktar = sayfa.get_by_role("button", name="Modele aktar")
     kur = sayfa.locator("dialog").get_by_role("button", name="Modeli kur")
     footer, santraller = sayfa.locator("footer"), sayfa.locator("[data-grup=model]")
-    expect(aktar).to_be_enabled(timeout=30_000)
+    # Ekran açılınca seçili barajın arazisi kendiliğinden yüklenir; düğme ondan önce de bir an açıktır
+    expect(footer).to_contain_text("Hazır.", timeout=30_000)
+    expect(aktar).to_be_enabled()
     birak.clear()  # öbür barajın çevresi daha yüklenmedi
     aktar.click()
     expect(sayfa.locator("main")).to_contain_text("Model hazırlanıyor")

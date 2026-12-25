@@ -4,6 +4,7 @@ Kurallar ve kabuller: docs/kararlar/0009-isletme-takvimi.md
 """
 
 import math
+from collections import Counter
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -83,7 +84,8 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
     İki bağımsız tahmin birleştirilir: yağıştan hesaplanan akış ve GloFAS'ın normale oranı. İkisi de
     olan günde orta, ikisinin ortalamasıdır; aralık en düşük ve en yüksek tahmindir. Ölçüme göre
     ayarlanmış akış modeli varsa (0035) onun günlerinde yalnız o kullanılır. Yağışın az ve çok
-    hali hava modellerinin arasındaki farktır. Hiç tahmin olmayan gün normaldir, aralığı yoktur."""
+    hali hava modellerinin arasındaki farktır. Hiç tahmin olmayan gün normaldir, aralığı yoktur; son
+    yağışların etkisi o günlere azalarak taşınır. `kaynak`, her gün gerçekten kullanılan tahminlerdir."""
     akis, normal_yagis = g["akis_m3s"], g.get("yagis_normal_mm")
     hava, nehir, olculen = g.get("hava"), g.get("nehir"), g.get("bugunku_akis_m3s")
     if not (normal_yagis and sum(normal_yagis) > 0):
@@ -95,10 +97,12 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
             dizi = hava.get(f"yagis_{ad}_mm") or [None] * len(hava["tarih"])
             secilen = [y if x is None else x for x, y in zip(dizi, hava["yagis_mm"], strict=True)]
             uc[ad] = gelen_su(akis, gunler, normal_yagis, hava | {"yagis_mm": secilen})
-        son_hava = max(hava["tarih"])
+        ilk_hava, son_hava = min(hava["tarih"]), max(hava["tarih"])
     else:
-        orta, son_hava = gelen_su(akis, gunler), ""
+        orta, ilk_hava, son_hava = gelen_su(akis, gunler), "", ""
         uc = {"az": list(orta), "cok": list(orta)}
+    # Her günün kaynağı: o gün gerçekten kullanılan tahminler
+    kaynaklar = [["yağış tahmini"] if ilk_hava <= d.isoformat() <= son_hava else [] for d in gunler]
     if nehir:
         yil = ay_serisi(akis)
         sira = {t: i for i, t in enumerate(nehir["tarih"])}
@@ -111,22 +115,17 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
             if d.isoformat() <= son_hava:
                 az, o, cok = min(az, uc["az"][n]), (o + orta[n]) / 2, max(cok, uc["cok"][n])
             orta[n], uc["az"][n], uc["cok"][n] = o, az, cok
+            kaynaklar[n].append("GloFAS akarsu tahmini")
     model = g.get("model")
     if model:  # havzanın ölçümüne göre ayarlanmış model öbür tahminlerin yerine geçer
         sira = {t: i for i, t in enumerate(model["tarih"])}
         for n, d in enumerate(gunler):
             if (i := sira.get(d.isoformat())) is not None:
                 orta[n], uc["az"][n], uc["cok"][n] = (model[k][i] for k in ("orta", "az", "cok"))
-        modelli = sum(d.isoformat() in sira for d in gunler)
+                kaynaklar[n] = ["ayarlanmış akış modeli"]
     orta, az, cok = (_olcumle(q, olculen) for q in (orta, uc["az"], uc["cok"]))
-    adlar = [a for a, v in (("yağış tahmini", hava), ("GloFAS akarsu tahmini", nehir)) if v]
-    kaynak = " ve ".join(adlar) or "mevsim normali"
-    if model and modelli:  # modelin görmediği günler öbür tahminlerden gelir
-        kaynak = "ayarlanmış akış modeli" + (
-            f" ({modelli} gün), kalan {len(gunler) - modelli} gün {kaynak}"
-            if modelli < len(gunler)
-            else ""
-        )
+    sayilar = Counter(" ve ".join(k) or "mevsim normali" for k in kaynaklar)
+    kaynak = ", ".join(k if len(sayilar) == 1 else f"{k} ({x} gün)" for k, x in sayilar.items())
     return {
         "orta": orta,
         "az": [min(x, y) for x, y in zip(az, orta, strict=True)],
