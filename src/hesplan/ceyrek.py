@@ -6,8 +6,8 @@ Yöntem ve sınırları: docs/kararlar/0024-ceyrek-ve-karne.md
 import math
 
 import numpy as np
-from scipy.optimize import linprog
 
+from hesplan.cozucu import linprog
 from hesplan.denetim import SenaryoHatasi, _sayi
 
 

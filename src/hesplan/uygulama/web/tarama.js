@@ -1,6 +1,7 @@
 // Parametre taraması, hassasiyet ve belirsizlik. Her deneme planı yeniden çözer. Kurallar: docs/kararlar/0031-tarama.md
 import { baslik, bilgi, kart, not } from "./ekranlar.js";
 import { cubuk, egri, h, katkilar, RENK, sayi } from "./grafik.js";
+import { birimi, basligi, olcuDeger } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -56,25 +57,25 @@ function sonuc(r) {
   const govde = { tarama: taramaSonucu, hassasiyet: hassasiyetSonucu, belirsizlik: belirsizlikSonucu }[r.a.tur](r, iyi);
   return [...ust, ...govde, h("div", { class: "ust" }, indir), not("Her denemede plan o denemenin suyunu ve fiyatını önceden bilir. Gerçek işletmede geleceği bilmeden karar verildiği için gelir bundan azdır.")];
 }
-const tablo = (basliklar, satirlar) => h("div", { class: "tablo uzun" }, h("table", { id: "tr-tablo" }, h("thead", {}, h("tr", {}, basliklar.map((x) => h("th", {}, x)))), h("tbody", {}, satirlar.map((s) => h("tr", {}, s.map((x) => h("td", {}, x)))))));
+const tablo = (basliklar, satirlar) => h("div", { class: "tablo uzun" }, h("table", { id: "tr-tablo" }, h("thead", {}, h("tr", {}, basliklar.map((x) => h("th", {}, basligi(x))))), h("tbody", {}, satirlar.map((s) => h("tr", {}, s.map((x) => h("td", {}, x)))))));
 function taramaSonucu(r, iyi) {
   const [ad, birim] = PARAMETRE(r.a.parametre), b = birim === "TL" ? 0 : 2, ciz = (baslik2, birim2, f, basamak, renk) => kart(null, egri({ baslik: baslik2, birim: birim2, xBirim: birim, basamak, xBasamak: b, sifirdan: false, seriler: [{ ad: baslik2, renk, noktalar: iyi.map((s) => [s.deger.deger, f(s.deger)]) }] }));
   return [h("div", { class: "ikili" }, ciz("Gelir", "bin TL", (d) => d.gelir_tl / 1e3, 1, RENK.mavi), ciz("Enerji", "MWh", (d) => d.enerji_mwh, 1, RENK.turuncu)),
-    kart(null, tablo([`${ad} (${birim})`, "Bugünküne göre", "Gelir TL", "Enerji MWh", "Savak hm³", "Bir önceki noktaya göre gelir TL"], r.satirlar.map((s, i) => { const o = r.satirlar[i - 1]?.deger, kat = yuzde(s.katlar[r.a.parametre]); return s.deger ? [sayi(s.deger.deger, b), kat, sayi(s.deger.gelir_tl), sayi(s.deger.enerji_mwh, 1), sayi(s.deger.savak_hm3, 3), o ? sayi(s.deger.gelir_tl - o.gelir_tl) : "-"] : ["-", kat, HATA[s.hata.tur], "-", "-", "-"]; })))];
+    kart(null, tablo([`${ad} (${birim})`, "Bugünküne göre", "Gelir TL", "Enerji MWh", "Savak hm³", "Bir önceki noktaya göre gelir TL"], r.satirlar.map((s, i) => { const o = r.satirlar[i - 1]?.deger, kat = yuzde(s.katlar[r.a.parametre]); return s.deger ? [sayi(s.deger.deger, b), kat, olcuDeger(s.deger.gelir_tl, "TL"), sayi(s.deger.enerji_mwh, 1), olcuDeger(s.deger.savak_hm3, "hm³", 3), o ? olcuDeger(s.deger.gelir_tl - o.gelir_tl, "TL") : "-"] : ["-", kat, HATA[s.hata.tur], "-", "-", "-"]; })))];
 }
 function hassasiyetSonucu(r) {
   const temel = r.satirlar[0].deger;
   if (!temel) return [];
   const ad = (s) => { const [[k, kat]] = Object.entries(s.katlar); return `${PARAMETRE(k)[0]} ${kat > 1 ? "+" : "−"}%${sayi(100 * Math.abs(kat - 1), 1).replace(/,0$/, "")}`; }, satirlar = r.satirlar.slice(1);
   return [kart(null, katkilar({ baslik: "Gelirdeki değişim", birim: "bin TL", basamak: 1, satirlar: satirlar.filter((s) => s.deger).map((s) => [ad(s), (s.deger.gelir_tl - temel.gelir_tl) / 1e3]) })),
-    kart(null, tablo(["Değişiklik", "Gelir TL", "Gelir farkı TL", "Gelir farkı %", "Enerji farkı MWh"], [["Bugünkü değerler", sayi(temel.gelir_tl), "-", "-", "-"], ...satirlar.map((s) => s.deger ? [ad(s), sayi(s.deger.gelir_tl), sayi(s.deger.gelir_tl - temel.gelir_tl), Math.abs(temel.gelir_tl) > 1 ? sayi(100 * (s.deger.gelir_tl / temel.gelir_tl - 1), 2) : "-", sayi(s.deger.enerji_mwh - temel.enerji_mwh, 1)] : [ad(s), HATA[s.hata.tur], "-", "-", "-"])]))];
+    kart(null, tablo(["Değişiklik", "Gelir TL", "Gelir farkı TL", "Gelir farkı %", "Enerji farkı MWh"], [["Bugünkü değerler", olcuDeger(temel.gelir_tl, "TL"), "-", "-", "-"], ...satirlar.map((s) => s.deger ? [ad(s), olcuDeger(s.deger.gelir_tl, "TL"), olcuDeger(s.deger.gelir_tl - temel.gelir_tl, "TL"), Math.abs(temel.gelir_tl) > 1 ? sayi(100 * (s.deger.gelir_tl / temel.gelir_tl - 1), 2) : "-", sayi(s.deger.enerji_mwh - temel.enerji_mwh, 1)] : [ad(s), HATA[s.hata.tur], "-", "-", "-"])]))];
 }
 function belirsizlikSonucu(r) {
   if (!r.gelir) return [bilgi("Dağılım için en az iki denemenin çözülmesi gerekir.")];
   const satir = (ad, d, b, birim) => [`${ad} (${birim})`, sayi(d.ortalama, b), `± ${sayi(1.96 * d.ortalama_hatasi, b)}`, sayi(d.p90, b), sayi(d.p50, b), sayi(d.p10, b)];
   const g = r.gelir;
   return [kart(null, tablo(["", "Ortalama", "Ortalamanın örnekleme hatası (%95)", "P90", "P50", "P10"], [satir("Gelir", g, 0, "TL"), satir("Enerji", r.enerji, 1, "MWh")]), not(`P90, denemelerin %90'ında aşılan değerdir. ${g.adet} deneme, tohum ${r.a.tohum}, su belirsizliği %${sayi(r.a.akis)}, fiyat belirsizliği %${sayi(r.a.fiyat)}, log korelasyon ${sayi(r.a.korelasyon, 2)}.${g.adet < 100 ? " 100 denemeden azında P90 ve P10 kaba kalır." : ""}`)),
-    kart(null, cubuk({ baslik: "Gelirin dağılımı", birim: "deneme", etiketler: g.sayi.map((_, i) => sayi((g.sinir[i] + g.sinir[i + 1]) / 2e3)), seriler: [{ ad: "Deneme", renk: RENK.mavi, veri: g.sayi }], not: "Yatay eksen gelirdir, bin TL." }))];
+    kart(null, cubuk({ baslik: "Gelirin dağılımı", birim: "deneme", etiketler: g.sayi.map((_, i) => olcuDeger((g.sinir[i] + g.sinir[i + 1]) / 2e3, "bin TL")), seriler: [{ ad: "Deneme", renk: RENK.mavi, veri: g.sayi }], not: `Yatay eksen gelirdir, ${birimi("bin TL")}.` }))];
 }
 async function csv(r) {
   const s = (x) => typeof x === "number" ? String(+x.toPrecision(12)).replace(".", ",") : `"${String(x ?? "").replaceAll('"', '""')}"`, adlar = [...new Set(r.satirlar.flatMap((x) => Object.keys(x.katlar)))], kok = `${r.a.tur}-${r.sira}-${r.kunye.model.slice(0, 8)}`, modelDosyasi = `${kok}-model.json`;

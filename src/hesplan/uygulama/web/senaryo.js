@@ -1,13 +1,16 @@
 // Senaryolar: liste, kopyalama, farklar, toplu çözüm ve karşılaştırma ekranı.
 // Etkin senaryonun girdisi projenin üst düzeyindedir. Kurallar: docs/kararlar/0030-senaryolar.md
 import { baslik, bilgi, kart, not } from "./ekranlar.js";
-import { h, sayi } from "./grafik.js";
+import { ciftEksen, RENKLER } from "./cizelge.js";
+import { cubuk, h, sayi } from "./grafik.js";
+import { planKiyasi } from "./kosular.js";
 import { bag, kollu } from "./topoloji.js";
+import { birimi, basligi, seriCevir, olcuDeger } from "./olcu.js";
 
 let u;
 const MN = 1e6;
 export const bagla = (uygulama) => { u = uygulama; };
-const ORTAK = ["surum", "ad", "yol", "calismalar", "senaryolar", "senaryo"];  // etkin senaryonun girdisi olmayan alanlar
+const ORTAK = ["surum", "ad", "yol", "calismalar", "senaryolar", "senaryo", "kosular"];  // etkin senaryonun girdisi olmayan alanlar
 const kopya = (x) => JSON.parse(JSON.stringify(x));
 export const etkin = () => u.proje().senaryolar.find((s) => s.id === u.proje().senaryo);
 export const bul = (id) => u.proje().senaryolar.find((s) => s.id === id);
@@ -107,10 +110,10 @@ export function senaryolarEkrani() {
   });
   return [baslik("kiyas", "Senaryolar", h("button", { onclick: u.dene(() => kopyala(a)) }, "Açık senaryoyu kopyala")),
     not("Her senaryonun girdileri ayrıdır. Bir kopyada yaptığınız değişiklik öbür senaryoları etkilemez. Bütün ekranlar açık senaryoyu gösterir."),
-    kart(null, h("div", { class: "tablo" }, h("table", { class: "senaryolar" }, h("thead", {}, h("tr", {}, ["Çöz", "Senaryo", "Saatlik model sonucu", "Gelir TL", ""].map((x) => h("th", {}, x)))), h("tbody", {}, satirlar))),
+    kart(null, h("div", { class: "tablo" }, h("table", { class: "senaryolar" }, h("thead", {}, h("tr", {}, ["Çöz", "Senaryo", "Saatlik model sonucu", "Gelir TL", ""].map((x) => h("th", {}, basligi(x))))), h("tbody", {}, satirlar))),
       h("div", { class: "ust", style: "margin-top:12px" }, coz, h("button", { disabled: p.calismalar.length < 2, onclick: () => u.git("kiyas") }, "Karşılaştır"),
         is && h("progress", { max: is.toplam, value: is.biten, "aria-label": "Çözülen senaryo" }), is && h("span", {}, `${is.biten} / ${is.toplam} bitti`))),
-    p.senaryolar.length > 1 && farkKarti(a)];
+    p.senaryolar.length > 1 && planKiyasi(p.senaryolar.map((s) => s.ad)), p.senaryolar.length > 1 && farkKarti(a)];
 }
 const deger = (x) => x === null || x === undefined ? "yok" : typeof x === "number" ? sayi(x, Math.abs(x) >= 1000 || Number.isInteger(x) ? 0 : 3) : typeof x === "boolean" ? (x ? "evet" : "hayır") : String(x);
 export const farkMetni = (f) => f.once === null && f.sonra === null ? ["", "farklı"] : [deger(f.once), deger(f.sonra)];
@@ -172,11 +175,32 @@ function yatirimSatirlari(liste) {  // çözüm anında kaydedilen değerler; so
   const al = (f) => liste.map((c) => { const e = c.sonuc.ekonomi; return !e ? "kayıtta yok" : e.hata ? "hesaplanamadı" : f(e); });
   return [["Yatırım toplamı", MNTL, al((e) => e.girdi.yatirim_tl.reduce((a, x) => a + x, 0) / MN), 1], ["NPV", MNTL, al((e) => e.npv_tl / MN), 1], ["IRR", "%", al((e) => e.irr === null ? "yok" : 100 * e.irr), 1], ["LCOE", "TL/MWh", al((e) => e.lcoe_tl_mwh ?? "yok"), 0], ["Geri ödeme", "yıl", al((e) => e.geri_odeme_yil ?? "ödemiyor"), 1]];
 }
-const hucre = (x, basamak) => x === null || x === undefined ? "yeniden çözün" : typeof x === "number" ? sayi(x, basamak) : x;
+// Seriler üst üste, göstergeler yan yana çubukla. Sonucu değiştirmez, kayıttaki serileri çizer.
+const SERI = { guc: ["Güç", "MW", (s) => s.guc], hacim: ["Göl hacmi", "hm³", (s) => s.hacim], turbin: ["Türbinden geçen su", "m³/s", (s) => s.turbin], savak: ["Savaktan geçen su", "m³/s", (s) => s.savak], birikim: ["Birikimli gelir", "milyon TL", (s) => { let t = 0; return s.gelir.map((x) => (t += x) / MN); }] };
+const cizim = { seri: "guc", santral: 0, fark: false, gosterge: 0, aralik: null };
+function kiyasGrafikleri(liste, satirlar) {
+  const n = Math.min(...liste.map((c) => c.sonuc.santraller.length)), ayni = liste.every((c) => c.sonuc.adim_saat === liste[0].sonuc.adim_saat && JSON.stringify(c.sonuc.zaman) === JSON.stringify(liste[0].sonuc.zaman)), yer = h("div", {}), cubukYeri = h("div", {});
+  cizim.santral = Math.min(cizim.santral, n - 1);
+  const sayisal = satirlar.filter(([, , d]) => d.every((x) => typeof x === "number")); cizim.gosterge = Math.min(cizim.gosterge, sayisal.length - 1);
+  const sec = (ad, degerler, secili, is) => { const el = h("select", { "aria-label": ad, onchange: () => { is(el.value); ciz(); } }, degerler.map(([k, x]) => h("option", { value: k, selected: String(k) === String(secili) }, x))); return el; };
+  function ciz() {
+    const [ad, birim, al] = SERI[cizim.seri], ham = liste.map((c) => al(c.sonuc.santraller[cizim.santral])), zaman = liste[0].sonuc.zaman;
+    if (cizim.aralik?.[1] > zaman.length) cizim.aralik = null;
+    const seriler = (cizim.fark ? ham.slice(1).map((v) => v.map((x, i) => x - ham[0][i])) : ham).map((veri, k) => ({ ad: `${sonucAdi(liste[k + (cizim.fark ? 1 : 0)])}${cizim.fark ? " farkı" : ""}`, birim, veri, eksen: "sol", renk: RENKLER[(k + (cizim.fark ? 1 : 0)) % RENKLER.length] }));
+    yer.replaceChildren(...(ayni ? [ciftEksen({ ad: cizim.fark ? `${ad}, ${sonucAdi(liste[0])} sonucundan farkı` : ad, zaman, liste: seriler.map(seriCevir), aralik: cizim.aralik, araligiSec: (x) => { cizim.aralik = x; ciz(); } }), not("Yakınlaşmak için sürükleyin, dönmek için çift tıklayın.")] : [not("Zamanları aynı olmayan sonuçlar üst üste çizilmez.")]));
+    const g = sayisal[cizim.gosterge];
+    cubukYeri.replaceChildren(...(g ? [cubuk({ baslik: g[0], birim: g[1], basamak: g[3], etiketler: liste.map((c, i) => `${i + 1}`), seriler: [{ ad: g[0], renk: RENKLER[0], veri: g[2] }] }), h("ol", { class: "not" }, liste.map((c) => h("li", {}, sonucAdi(c))))] : []));
+  }
+  const kutu = h("input", { type: "checkbox", checked: cizim.fark, onchange: () => { cizim.fark = kutu.checked; ciz(); } });
+  ciz();
+  return h("div", { id: "kiyas-grafik" }, kart(null, h("div", { class: "ust" }, h("h2", {}, "Üst üste"), sec("Çizilen seri", Object.entries(SERI).map(([k, [ad, birim]]) => [k, `${ad} (${birimi(birim)})`]), cizim.seri, (x) => { cizim.seri = x; }), n > 1 && sec("Çizilen santral", liste[0].sonuc.santraller.slice(0, n).map((s, i) => [i, s.ad ?? `${i + 1}. santral`]), cizim.santral, (x) => { cizim.santral = +x; }), h("label", { class: "kutu" }, kutu, h("span", {}, "Yalnız farkı çiz"))), yer),
+    sayisal.length > 0 && kart(null, h("div", { class: "ust" }, h("h2", {}, "Gösterge"), sec("Çubukla çizilen gösterge", sayisal.map(([ad, birim], i) => [i, `${ad}${birim ? ` (${birimi(birim)})` : ""}`]), cizim.gosterge, (x) => { cizim.gosterge = +x; })), cubukYeri));
+}
+const hucre = (x, basamak, birim) => x === null || x === undefined ? "yeniden çözün" : typeof x === "number" ? olcuDeger(x, birim, basamak) : x;
 const oran = (x, ilk) => typeof x === "number" && typeof ilk === "number" && Math.abs(ilk) > 1e-9 && x !== ilk ? 100 * (x - ilk) / Math.abs(ilk) : null;
 export function kiyasEkrani() {
   const p = u.proje(), liste = kiyasListesi(), satirlar = gostergeler(liste), uyari = uyarilar(liste);
-  const satir = ([ad, birim, d, basamak, fark]) => h("tr", {}, h("td", {}, ad + (birim ? ` (${birim})` : "")), d.map((x, i) => { const f = fark && i ? oran(x, d[0]) : null; return h("td", {}, hucre(x, basamak), f !== null && h("small", {}, ` ${f > 0 ? "+" : "−"}%${sayi(Math.abs(f), 1)}`)); }));
+  const satir = ([ad, birim, d, basamak, fark]) => h("tr", {}, h("td", {}, ad + (birim ? ` (${d.some((x) => /\d \/ /.test(x)) ? birim : birimi(birim)})` : "")), d.map((x, i) => { const f = fark && i ? oran(x, d[0]) : null; return h("td", {}, hucre(x, basamak, birim), f !== null && h("small", {}, ` ${f > 0 ? "+" : "−"}%${sayi(Math.abs(f), 1)}`)); }));
   const yatirim = yatirimSatirlari(liste);
   const farkli = girdiTablosu(liste), basliklar = (ilk) => h("thead", {}, h("tr", {}, h("th", {}, ilk), liste.map((c) => h("th", {}, sonucAdi(c)))));
   const secim = h("details", { class: "kart" }, h("summary", {}, `Karşılaştırılan sonuçlar: ${liste.length} / ${p.calismalar.length}`), p.calismalar.map((c) => {
@@ -193,6 +217,7 @@ export function kiyasEkrani() {
   return [h("div", { class: "ust" }, h("h1", {}, "Karşılaştırma"), h("div", { class: "sag ust" }, h("button", { onclick: indir }, "Excel dosyası (CSV)"))),
     ...uyari.map(bilgi), secim,
     h("div", { class: "kart tablo" }, h("table", { id: "kiyas-tablosu" }, basliklar("Sonuç"), h("tbody", {}, [...satirlar, ...yatirim].map(satir))), not("Yüzdeler ilk sütuna göredir.")),
+    liste.length > 1 && kiyasGrafikleri(liste, [...satirlar, ...yatirim]),
     h("div", { class: "kart tablo" }, h("h2", {}, "Farklı girdiler"), farkli.length ? h("table", {}, basliklar("Girdi"), h("tbody", {}, farkli.map(([ad, d]) => h("tr", {}, h("td", {}, ad), d.map((x) => h("td", {}, x)))))) : h("p", {}, "Tablodaki özet girdiler aynı. Fark, saatlik verinin dağılımında veya santral adlarında olabilir.")),
     yatirim.length > 0 && not("Yatırım göstergeleri, senaryo çözüldüğü andaki Ayrıntılı ekonomi girdileriyle hesaplanıp kaydedilmiştir. Yatırım tutarı kendiliğinden değişmez: daha büyük türbin veya boru denediğiniz senaryoda tutarı da değiştirin.")];
 }

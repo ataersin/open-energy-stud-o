@@ -1,6 +1,7 @@
 // Birbirinden farklı üniteler: tek tek giriş ve sonuç ekranındaki ünite tablosu. Kurallar: docs/kararlar/0033-farkli-uniteler.md
 import { debiYaz, not } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
+import { birimli, birimi, basligi, olcuDeger } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -46,7 +47,7 @@ function birlestir(t) {
   delete m.uniteler;
 }
 // Eş ünite alanlarının yerine, bu değerlerin nereden geldiğini söyler
-export const kaynagi = (t, dugme = true) => h("div", {}, not(`${t.makine.uniteler.length} ünite tek tek yazıldı. Türbin debisi (${debiYaz(t.turbin_maks_m3s)} m³/s) ve ortalama verim (%${sayi(100 * t.verim, 1)}) ünitelerden gelir.`),
+export const kaynagi = (t, dugme = true) => h("div", {}, not(`${t.makine.uniteler.length} ünite tek tek yazıldı. Türbin debisi (${debiYaz(t.turbin_maks_m3s)} ${birimi("m³/s")}) ve ortalama verim (%${sayi(100 * t.verim, 1)}) ünitelerden gelir.`),
   dugme && h("button", { class: "sade", onclick: () => u.git("turbin") }, "Üniteleri düzenle"));
 
 function secim(ad, kimlik, deger, secenekler, yaz) {
@@ -80,7 +81,7 @@ function uniteKarti(t, x, i, ciz) {
   const alan = (k, ad, birim, varsayilan, ek = {}) => u.sayiAlani({ alt: 0, bos: varsayilan !== undefined, ...ek, ad, birim, onEk: on, deger: x[k] ?? varsayilan, yaz: (v) => { if (v === null) delete x[k]; else x[k] = v; topla(t); ciz(); } });
   const basta = h("input", { type: "checkbox", id: `${on}-basta`, checked: !!x.baslangicta_calisiyor, onchange: () => { u.degistir(() => { if (basta.checked) x.baslangicta_calisiyor = true; else delete x.baslangicta_calisiyor; }); ciz(); } });
   const tip = x.turbin_tipi ?? "francis", tipAdi = u.TURBINLER.find(([k]) => k === tip)[1], kart = h("details", { class: "unite", open: acik.has(i) },
-    h("summary", {}, h("b", {}, x.kimlik), h("span", {}, `${x.performans ? "Performans tablosu" : tipAdi}, ${debiYaz(x.debi_maks_m3s)} m³/s`), h("span", { class: "unite-mw" }, ""), h("span", { class: `etiket ${(x.durum ?? "hazir") === "hazir" ? "olcum" : "varsayim"}` }, DURUM[x.durum ?? "hazir"])),
+    h("summary", {}, h("b", {}, x.kimlik), h("span", {}, `${x.performans ? "Performans tablosu" : tipAdi}, ${debiYaz(x.debi_maks_m3s)} ${birimi("m³/s")}`), h("span", { class: "unite-mw" }, ""), h("span", { class: `etiket ${(x.durum ?? "hazir") === "hazir" ? "olcum" : "varsayim"}` }, DURUM[x.durum ?? "hazir"])),
     h("div", { class: "izgara" },
       h("div", {}, h("div", { class: "alan genis" }, h("label", { for: `${on}-kimlik` }, "Ünite adı"), kimlik),
         secim("Durum", `${on}-durum`, x.durum ?? "hazir", Object.entries(DURUM), (v) => { if (v === "hazir") delete x.durum; else { x.durum = v; delete x.baslangicta_calisiyor; } }),
@@ -115,14 +116,14 @@ export function girisKarti(t, sonuc, ciz) {
     sonuc);
 }
 // Motorun bulduğu ünite güçleri; kart yeniden çizilmez, yazılan kutu yerinde kalır
-export const gucleriYaz = (l) => document.querySelectorAll("#farkli-uniteler .unite-mw").forEach((e, i) => { e.textContent = l[i] ? `${sayi(l[i].etiket_mw, 2)} MW` : ""; });
+export const gucleriYaz = (l) => document.querySelectorAll("#farkli-uniteler .unite-mw").forEach((e, i) => { e.textContent = l[i] ? `${birimli(l[i].etiket_mw, "MW", 2)}` : ""; });
 // Sonuç ekranı: seçili saatte her ünitenin durumu
 export function saatTablosu(s, i) {
   if (!s.unite_debi) return null;
   const q = s.unite_debi[i], p = s.unite_guc[i], calisan = q.map((x) => x > 0), top = (d) => d.reduce((a, b) => a + b, 0);
-  return h("div", { class: "tablo" }, h("table", { class: "uniteler" }, h("thead", {}, h("tr", {}, ["Ünite", "Durum", "Debi m³/s", "Şebekeye MW", "Jeneratör sınırı MW"].map((x) => h("th", {}, x)))),
-    h("tbody", {}, s.unite_adlari.map((ad, j) => h("tr", {}, h("td", {}, ad), h("td", {}, calisan[j] ? "Çalışıyor" : "Duruyor"), h("td", {}, sayi(q[j], 2)), h("td", {}, sayi(p[j], 2)), h("td", {}, sayi(s.unite_etiket_mw[j], 2)))),
-      h("tr", {}, h("td", {}, h("b", {}, "Toplam")), h("td", {}, `${calisan.filter(Boolean).length} ünite`), h("td", {}, sayi(top(q), 2)), h("td", {}, sayi(top(p), 2)), h("td", {}, sayi(top(s.unite_etiket_mw), 2))))),
+  return h("div", { class: "tablo" }, h("table", { class: "uniteler" }, h("thead", {}, h("tr", {}, ["Ünite", "Durum", "Debi m³/s", "Şebekeye MW", "Jeneratör sınırı MW"].map((x) => h("th", {}, basligi(x))))),
+    h("tbody", {}, s.unite_adlari.map((ad, j) => h("tr", {}, h("td", {}, ad), h("td", {}, calisan[j] ? "Çalışıyor" : "Duruyor"), h("td", {}, olcuDeger(q[j], "m³/s", 2)), h("td", {}, olcuDeger(p[j], "MW", 2)), h("td", {}, olcuDeger(s.unite_etiket_mw[j], "MW", 2)))),
+      h("tr", {}, h("td", {}, h("b", {}, "Toplam")), h("td", {}, `${calisan.filter(Boolean).length} ünite`), h("td", {}, olcuDeger(top(q), "m³/s", 2)), h("td", {}, olcuDeger(top(p), "MW", 2)), h("td", {}, olcuDeger(top(s.unite_etiket_mw), "MW", 2))))),
     h("p", { class: "not" }, "Jeneratör sınırlarının toplamı, santralin anma gücünden büyük olabilir: bütün üniteler birlikte çalışınca ortak boruda kayıp artar."));
 }
 // Seçili saatteki açma ve durdurma giderleri, TL

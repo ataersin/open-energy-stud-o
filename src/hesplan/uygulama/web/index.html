@@ -4,27 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HES Planlayıcı</title>
+<link rel="icon" href="simge.svg" type="image/svg+xml">
+<link rel="stylesheet" href="tema.css">
 <link rel="stylesheet" href="uygulama.css">
 <link rel="stylesheet" href="kabuk.css">
 </head>
 <body>
 <header>
-  <button class="marka" data-is="baslangic" title="Başlangıç ekranı">HES Planlayıcı</button>
-  <div class="dugmeler">
-    <button data-is="ac">Aç</button>
-    <button data-is="kaydet">Kaydet</button>
-    <button data-is="geri" disabled>Geri al</button>
-    <button data-is="rapor">Rapor</button>
+  <div id="menu-satiri">
+    <button id="basa-don" aria-label="HES Planlayıcı" title="Başlangıç ekranı"><img src="simge.svg" alt="" width="18" height="18"></button>
+    <div id="menuler" role="menubar" aria-label="Menü"></div>
+    <button id="komut-ac">Komut veya ekran ara <kbd>Ctrl+K</kbd></button>
+  </div>
+  <div id="cubuk" role="toolbar" aria-label="Araç çubuğu">
+    <div id="araclar"></div>
+    <label>Proje <input id="proje-adi" aria-label="Proje adı" maxlength="80" spellcheck="false"></label>
+    <label>Çalışma türü <select id="yol-sec"></select></label>
+    <label id="santral-kutu">Santral <select id="santral-sec"></select></label>
+    <label>Senaryo <select id="senaryo-sec"></select></label>
+    <button id="panel-dugme" aria-controls="panel" aria-expanded="false">Denetim</button>
   </div>
 </header>
-<div id="cubuk" role="toolbar" aria-label="Proje ve hesap">
-  <label>Proje <input id="proje-adi" aria-label="Proje adı" maxlength="80" spellcheck="false"></label>
-  <label>Çalışma türü <select id="yol-sec"></select></label>
-  <label id="santral-kutu">Santral <select id="santral-sec"></select></label>
-  <label>Senaryo <select id="senaryo-sec"></select></label>
-  <button id="panel-dugme" aria-controls="panel" aria-expanded="false">Denetim</button>
+<div id="bilgi-satiri" hidden>
+  <div id="is-akisi" role="navigation" aria-label="Çalışma kısayolları"></div>
+  <div id="gostergeler" role="group" aria-label="Ana göstergeler"></div>
 </div>
-<div id="is-akisi" role="navigation" aria-label="Çalışma kısayolları" hidden></div>
 <div id="govde">
   <nav aria-label="Proje ağacı">
     <div id="hesap" role="group" aria-label="Hesap">
@@ -34,11 +38,21 @@
       <button id="durdur" hidden>Durdur</button>
     </div>
   </nav>
-  <main tabindex="-1"></main>
+  <div id="orta">
+    <div id="sekmeler" hidden></div>
+    <div id="paneller"><main tabindex="-1"><p class="aciliyor">HES Planlayıcı açılıyor…</p></main></div>
+  </div>
   <div id="panel-kulp" role="separator" aria-orientation="vertical" aria-label="Sağ panelin genişliği" tabindex="0"></div>
   <aside id="panel" aria-label="Sağ panel"></aside>
 </div>
-<footer><span class="mod">Araştırma ve eğitim. Canlı kumanda yok.</span><span id="durum" role="status"></span><span id="cozucu"></span></footer>
+<section id="gunluk" aria-label="İşlem kaydı" hidden></section>
+<footer>
+  <button id="gunluk-dugme" aria-controls="gunluk" aria-expanded="false">İşlem kaydı</button>
+  <span id="durum" role="status"></span>
+  <span id="ilerleme" hidden><progress aria-label="Süren hesap"></progress><span></span></span>
+  <span id="cozucu"></span>
+  <span class="mod">Araştırma ve eğitim. Canlı kumanda yok.</span>
+</footer>
 <dialog></dialog>
 <script type="module" src="uygulama.js"></script>
 </body>

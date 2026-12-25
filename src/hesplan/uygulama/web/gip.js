@@ -3,6 +3,7 @@ import { h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, kart, not, olcu, tesis } from "./ekranlar.js";
 import { calisanlar, durumAyari, durumGirdisi, seriKutusu } from "./gunici.js";
 import { sayiUyarisi } from "./sayioku.js";
+import { birimli, birimIkili } from "./olcu.js";
 
 let u, calisan = false;
 const sonuclar = new Map(), KAPANIS = 2;
@@ -29,7 +30,7 @@ export function gipEkrani() {
 }
 function sonucGoster(r) {
   const n = r.sonra.length, zaman = r.sonra.map((_, i) => ss(r.saat + i)), al = r.islemler.filter((x) => x.yon === "al"), sat = r.islemler.filter((x) => x.yon === "sat"), top = (l) => l.reduce((t, x) => t + x.mwh, 0), nan = (d) => d.map((x) => x ?? NaN);
-  return [h("p", { class: r.islemler.length ? "bilgi iyi" : "bilgi" }, r.islemler.length ? `${sat.length ? `${sayi(top(sat), 1)} MWh sat` : ""}${sat.length && al.length ? ", " : ""}${al.length ? `${sayi(top(al), 1)} MWh al` : ""}. Planı değiştirmemeye göre kazanç ${sayi(r.kazanc_tl)} TL.` : "Bu fiyatlarla işlem yapmaya değmez. Sattığınız üretimi teslim edin."),
-    r.islemler.length > 0 && kart("Yapılacak işlemler", h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Teslimat saati", "İşlem", "Miktar MWh", "Lot", "Fiyat TL/MWh", "Kasaya giren TL"].map((x) => h("th", {}, x)))), h("tbody", {}, r.islemler.map((x) => h("tr", {}, [ss(x.saat), x.yon === "sat" ? "Sat" : "Al", sayi(x.mwh, 1), sayi(10 * x.mwh), sayi(x.fiyat), sayi(x.tl)].map((y) => h("td", {}, y))))))), h("div", { class: "olculer" }, olcu("Bu işlemlerin nakdi", sayi(r.nakit_tl), "TL"), olcu("Toplam kazanç", sayi(r.kazanc_tl), "TL")), not("Kazanç, saklanan veya fazladan kullanılan suyun değerini de içerir; nakitten farklı olabilir.")),
+  return [h("p", { class: r.islemler.length ? "bilgi iyi" : "bilgi" }, r.islemler.length ? `${sat.length ? `${sayi(top(sat), 1)} MWh sat` : ""}${sat.length && al.length ? ", " : ""}${al.length ? `${sayi(top(al), 1)} MWh al` : ""}. Planı değiştirmemeye göre kazanç ${birimli(r.kazanc_tl, "TL")}.` : "Bu fiyatlarla işlem yapmaya değmez. Sattığınız üretimi teslim edin."),
+    r.islemler.length > 0 && kart("Yapılacak işlemler", h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Teslimat saati", "İşlem", "Miktar MWh", "Lot", "Fiyat TL/MWh", "Kasaya giren TL"].map((x) => h("th", {}, x)))), h("tbody", {}, r.islemler.map((x) => h("tr", {}, [ss(x.saat), x.yon === "sat" ? "Sat" : "Al", sayi(x.mwh, 1), sayi(10 * x.mwh), sayi(x.fiyat), sayi(x.tl)].map((y) => h("td", {}, y))))))), h("div", { class: "olculer" }, olcu("Bu işlemlerin nakdi", ...birimIkili(r.nakit_tl, "TL")), olcu("Toplam kazanç", ...birimIkili(r.kazanc_tl, "TL"))), not("Kazanç, saklanan veya fazladan kullanılan suyun değerini de içerir; nakitten farklı olabilir.")),
     kart(null, zamanGrafikleri(zaman, [{ ad: "Fiyat", birim: "TL/MWh", basamak: 0, boy: 150, seriler: [{ ad: "PTF", renk: RENK.koyu, veri: r.fiyat }, { ad: "GİP", renk: RENK.turuncu, veri: nan(r.gip) }] }, { ad: "Üretim", birim: "MW", boy: 160, seriler: [{ ad: "Satılan", renk: RENK.koyu, veri: Array.from({ length: n }, (_, i) => r.satilan[i] ?? NaN) }, { ad: "Yeni plan", renk: RENK.mavi, veri: r.sonra }] }, { ad: "Göl hacmi", birim: "hm³", basamak: 2, boy: 120, sinirlar: [], seriler: [{ ad: "Planı koru", renk: RENK.koyu, veri: r.hacim_once }, { ad: "Yeni plan", renk: RENK.mavi, veri: r.hacim_sonra }] }]).el)];
 }

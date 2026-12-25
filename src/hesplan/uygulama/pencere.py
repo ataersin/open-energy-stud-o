@@ -7,6 +7,7 @@ import time
 import webbrowser
 from pathlib import Path
 
+from hesplan.uygulama import belge, guncelleme, veri_dosyasi
 from hesplan.uygulama.depo import ana_klasor, otomatik_ac
 from hesplan.uygulama.sunucu import ISLEMLER, Sunucu
 
@@ -54,6 +55,7 @@ def _pencerede(sunucu: Sunucu, deneme: Path | None = None) -> bool:
         pencere = webview.create_window(
             BASLIK, sunucu.adres, width=1320, height=860, min_size=(900, 600), maximized=True
         )
+        guncelleme.kapat = pencere.destroy
         # Windows'ta eski Internet Explorer motoruna düşmesin
         is_ = (_kendini_dene, (pencere, deneme)) if deneme else ()
         webview.start(*is_, gui="edgechromium" if sys.platform == "win32" else None)
@@ -90,9 +92,25 @@ def _kendini_dene(pencere, dosya: Path) -> None:
             pencere.run_js(SAATLIK_SEC)
             pencere.run_js(BAS)
             durum = "tamam" if bekle(calismalar) else "saatlik plan kaydedilmedi"
+    if durum == "tamam":
+        durum = _belge_dene()
     dosya.write_text(durum, encoding="utf-8")
     time.sleep(8)  # bu sırada ekran görüntüsü alınır
     pencere.destroy()
+
+
+def _belge_dene() -> str:
+    """Pakete giren PDF ve Excel kitaplıkları gerçekten yazıp okuyabiliyor mu?"""
+    parcalar = [{"tur": "tablo", "baslik": ["Güç (MW)"], "satirlar": [["12,5"]]}]
+    ornek = {"baslik": "Deneme", "bolumler": [{"ad": "Ölçüm", "parcalar": parcalar}]}
+    try:
+        if not belge.pdf(ornek).startswith(b"%PDF"):
+            return "PDF raporu yazılamadı"
+        okunan = veri_dosyasi.oku("deneme.xlsx", belge.xlsx(ornek))
+    except Exception as hata:  # noqa: BLE001 - paket denemesi nedeni yazar
+        return f"rapor yazılamadı: {hata!r}"
+    hucreler = [h for s in okunan for satir in s["satirlar"] for h in satir]
+    return "tamam" if 12.5 in hucreler else "Excel dosyası geri okunamadı"
 
 
 def _tarayicida(sunucu: Sunucu) -> None:

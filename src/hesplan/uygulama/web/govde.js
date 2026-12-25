@@ -11,7 +11,7 @@ function ok(x0, y0, x1, y1, renk, kalin = 3) {
   const a = Math.atan2(y1 - y0, x1 - x0), u1 = 9, p = (d) => `${x1 - u1 * Math.cos(a + d)},${y1 - u1 * Math.sin(a + d)}`;
   return [svg("line", { x1: x0, y1: y0, x2: x1 - 5 * Math.cos(a), y2: y1 - 5 * Math.sin(a), stroke: renk, "stroke-width": kalin }), svg("polygon", { points: `${x1},${y1} ${p(0.45)} ${p(-0.45)}`, fill: renk })];
 }
-const yazi = (x, y, metin, hiza = "start") => svg("text", { x, y, "text-anchor": hiza, style: "font-size:13px;fill:#10262e" }, metin);
+const yazi = (x, y, metin, hiza = "start") => svg("text", { x, y, "text-anchor": hiza, style: "font-size:13px;fill:var(--yazi)" }, metin);
 
 function betonKesiti(r, d) {  // kuvvetler yaklaşık ölçekle çizilir
   const EN = 760, BOY = 380, H = r.toplam_m, k = Math.min(280 / H, 330 / r.taban_m), x0 = 300, yt = 320, y = (v) => yt - v * k, x = (v) => x0 + v * k, F = Math.max(d.agirlik_kn, d.yatay_kn, d.kaldirma_kn, 1), L = (f) => 20 + 100 * f / F, bile = x((1 - d.bileske_orani) * r.taban_m), ic = d.bileske_alt * r.taban_m;
