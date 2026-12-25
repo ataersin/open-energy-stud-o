@@ -5,6 +5,7 @@ import { EKRANLAR } from "./baslangic.js";
 import { baslik, bilgi, guc, gucAl, kart, not, olcu, ort, tesis } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 import { dizi, oneriler } from "./temel.js";
+import { birimli } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -15,14 +16,14 @@ function santralDenetle(i, ekle) {
   const s = u.proje().santraller[i], st = s.santral, m = st.makine, r = s.rezervuar, t = tesis(i), o = ort(t.akis_m3s), q = st.turbin_maks_m3s;
   const e = 1e-9 * Math.max(1, r.maks_hm3), hata = (ekran, metin) => ekle("hata", i, ekran, metin), uyari = (ekran, metin) => ekle("uyari", i, ekran, metin);
   // Hesabı durduran çelişkiler
-  if (r.min_hm3 > r.maks_hm3 + e) hata("baraj", `En az göl hacmi (${sayi(r.min_hm3, 2)} hm³) en çok hacimden (${sayi(r.maks_hm3, 2)} hm³) büyük.`);
-  else if (r.baslangic_hm3 < r.min_hm3 - e || r.baslangic_hm3 > r.maks_hm3 + e) hata("baraj", `Başlangıç hacmi (${sayi(r.baslangic_hm3, 2)} hm³) en az ve en çok hacmin (${sayi(r.min_hm3, 2)} - ${sayi(r.maks_hm3, 2)} hm³) dışında.`);
+  if (r.min_hm3 > r.maks_hm3 + e) hata("baraj", `En az göl hacmi (${birimli(r.min_hm3, "hm³", 2)}) en çok hacimden (${birimli(r.maks_hm3, "hm³", 2)}) büyük.`);
+  else if (r.baslangic_hm3 < r.min_hm3 - e || r.baslangic_hm3 > r.maks_hm3 + e) hata("baraj", `Başlangıç hacmi (${birimli(r.baslangic_hm3, "hm³", 2)}) en az ve en çok hacmin (${birimli(r.min_hm3, "hm³", 2)} - ${birimli(r.maks_hm3, "hm³", 2)}) dışında.`);
   if (r.son_min_hm3 > r.maks_hm3 + e) hata("baraj", "Plan bitince gölde kalacak su, gölün alabildiğinden çok.");
   if (!(o > 0)) hata("hidroloji", "Gelen su sıfır: santral üretim yapamaz.");
   for (const [k, x] of (m?.uniteler ?? []).entries()) if (x.min_m3s > x.maks_m3s) hata("turbin", `${k + 1}. ünitenin en az debisi en çok debisinden büyük.`);
   // Birbirini tutmayan değerler
   const mw = guc(s);
-  if (t.etiket_mw && mw > 0 && Math.abs(t.etiket_mw / mw - 1) > 0.1) uyari("turbin", `Etiket gücü ${sayi(t.etiket_mw, 1)} MW, model ${sayi(mw, 1)} MW buluyor. Debi, düşü veya verimden biri yanlış olabilir.`);
+  if (t.etiket_mw && mw > 0 && Math.abs(t.etiket_mw / mw - 1) > 0.1) uyari("turbin", `Etiket gücü ${birimli(t.etiket_mw, "MW", 1)}, model ${birimli(mw, "MW", 1)} buluyor. Debi, düşü veya verimden biri yanlış olabilir.`);
   const tip = m && !m.uniteler && u.acilis().turbinler.find((x) => x[3] === m.turbin_tipi);
   if (tip && (st.net_dusu_m < tip[1] || st.net_dusu_m > tip[2])) uyari("turbin", `${tip[0]} türbin alışılmış olarak ${sayi(tip[1])} - ${sayi(tip[2])} m düşüde kullanılır; burada ${sayi(st.net_dusu_m, 1)} m.`);
   const egri = m?.verim_egrisi; if (egri?.some(([, x]) => x > 0.96)) uyari("turbin", "Verim eğrisinde %96'nın üstünde değer var. Türbin verimi bu kadar yüksek olmaz.");

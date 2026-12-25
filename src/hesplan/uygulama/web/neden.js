@@ -1,7 +1,8 @@
 // "Neden bu karar?": seçili saatin kararını plandaki sayılardan açıklar. Yeni hesap yapmaz.
 import { h, sayi } from "./grafik.js";
+import { birimli } from "./olcu.js";
 
-const TL = (x) => `${sayi(x)} TL/MWh`;
+const TL = (x) => `${birimli(x, "TL/MWh")}`;
 // Bu saatte bir miktar su daha tutulsa hangi saate kadar taşınabilir? Göl dolunca biter.
 function tasinabilir(hacim, maks, i) { let j = i; while (j < hacim.length && hacim[j] < maks * (1 - 1e-5)) j++; return j; }
 

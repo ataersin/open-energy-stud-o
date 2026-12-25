@@ -3,6 +3,7 @@ import { egri, h, paylar, RENK, sayi } from "./grafik.js";
 import { baslik, bilgi, boruOner, guc, hesapGirdisi, kart, kesitVerisi, not, olcu, secim, tesis } from "./ekranlar.js";
 import { kesit } from "./kesit.js";
 import { dalgaCizimi } from "./denge.js";
+import { birimli } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -66,12 +67,12 @@ export function suyoluEkrani() {
       ozet.replaceChildren(h("div", { class: "olculer" }, olcu("Su hızı", sayi(r.hiz_m_s, 1), "m/s"), olcu("Akış", r.rejim), olcu("Reynolds sayısı", bin(r.reynolds)), olcu("Sürtünme kaybı", sayi(r.surtunme_m, 2), "m"), olcu("Yerel kayıp", sayi(r.yerel_m, 2), "m"), olcu("Düşünün kaybı", "%" + sayi(100 * oran, 1))),
         not(ACIKLAMA[r.rejim] + (r.hiz_m_s > 6 ? " Hız 6 m/s üstünde: aşınma ve su darbesi artar, çapı büyütün." : r.hiz_m_s < 2 ? " Hız 2 m/s altında: boru gereğinden pahalı olabilir." : "")));
       yer.replaceChildren(h("div", { class: "ikili" }, ...akisKartlari(r, m, t),
-          kart(null, paylar({ baslik: "Suyun gücü nereye gidiyor?", birim: "MW, tam debide", basamak: brutGuc < 20 ? 2 : 1, satirlar: [["Şebekeye verilen", (boruSonrasi - makine) * (1 - iletim)], ["Türbin ve jeneratör kaybı", makine], ["Boru sürtünmesi", brutGuc * r.surtunme_m / t.net_dusu_m], ["Ağız, dirsek, vana", brutGuc * r.yerel_m / t.net_dusu_m], ["İletim kaybı", (boruSonrasi - makine) * iletim]] })),
+          kart(null, paylar({ baslik: "Suyun gücü nereye gidiyor?", birim: "MW", birimNotu: ", tam debide", basamak: brutGuc < 20 ? 2 : 1, satirlar: [["Şebekeye verilen", (boruSonrasi - makine) * (1 - iletim)], ["Türbin ve jeneratör kaybı", makine], ["Boru sürtünmesi", brutGuc * r.surtunme_m / t.net_dusu_m], ["Ağız, dirsek, vana", brutGuc * r.yerel_m / t.net_dusu_m], ["İletim kaybı", (boruSonrasi - makine) * iletim]] })),
           kart(null, egri({ baslik: "Boru çapına göre kayıp", birim: "m", xBirim: "m", xBasamak: 2, basamak: 2, seriler: [{ ad: "Kayıp", renk: RENK.turuncu, noktalar: e.map((x) => [x.cap_m, x.kayip_m]) }], dikey: [["şimdiki çap", m.boru_capi_m]], not: `Büyük çap az kaybettirir ama ağırdır: şimdiki boru yaklaşık ${sayi(e.reduce((a, c) => Math.abs(c.cap_m - m.boru_capi_m) < Math.abs(a.cap_m - m.boru_capi_m) ? c : a).agirlik_t)} ton çelik. En kârlı çapı En kârlı boyut ekranı bulur.` }))),
         ...darbeKarti(r, t.net_dusu_m));
     } catch (x) { yer.replaceChildren(h("p", { class: "bilgi hata" }, x.message)); }
   })();
   return [baslik("suyolu", "Su yolu ve boru", h("button", { onclick: () => u.git("tasarim") }, "En kârlı çapı bul")), h("div", { class: "sol-form" },
     m ? boruKarti() : kart("Cebri boru", bilgi("Boru ve türbin henüz seçilmedi."), h("div", { class: "ust" }, h("button", { class: "ana", onclick: () => boruOner() }, "Uygun boru ve türbini öner"), h("button", { onclick: () => u.git("turbin") }, "Kendim seçeceğim"))),
-    h("div", {}, kart(null, kesit(kesitVerisi()).el, not(`Hesaplanan en büyük güç ${sayi(guc(s), 1)} MW, düşü ${sayi(t.net_dusu_m, 1)} m, türbin debisi ${sayi(t.turbin_maks_m3s, 1)} m³/s.`), ozet))), yer];
+    h("div", {}, kart(null, kesit(kesitVerisi()).el, not(`Hesaplanan en büyük güç ${birimli(guc(s), "MW", 1)}, düşü ${sayi(t.net_dusu_m, 1)} m, türbin debisi ${birimli(t.turbin_maks_m3s, "m³/s", 1)}.`), ozet))), yer];
 }

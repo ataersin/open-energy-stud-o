@@ -1,5 +1,6 @@
 // Barajın yandan kesiti. Düşey ölçek gerçektir; yatay uzaklıklar şematiktir.
 import { h, s, sayi } from "./grafik.js";
+import { birimli } from "./olcu.js";
 
 let kimlik = 0;
 // d: {tip, yukseklik_m, ek_dusu_m, en_az_m, seviye_m, dusu_m, boru_boyu_m, boru_capi_m, mw, kv, km, debi (0-1), savak (bool), unite, yazi}
@@ -67,7 +68,7 @@ export function kesit(ilk) {
         s("text", { x: 936, y: Math.max(su + 22, (su + kuyruk) / 2 - 30), "text-anchor": "end", class: "buyuk" }, `Düşü ${sayi(d.dusu_m, d.dusu_m < 20 ? 1 : 0)} m`),
         etiket((sol + sag) / 2, Math.min(372, dere + 28), `${beton ? "Beton" : "Dolgu"} gövde, ${sayi(H, H < 10 ? 1 : 0)} m`, "middle"),
         d.boru_boyu_m && etiket((sag + sx) / 2, Math.min(372, zemin + 32), `Boru ${sayi(d.boru_boyu_m)} m${d.boru_capi_m ? `, çap ${sayi(d.boru_capi_m, 1)} m` : ""}`, "middle"),
-        s("text", { x: sx + 32, y: by - 66, "text-anchor": "middle", class: "buyuk" }, d.yazi?.[0] ?? (d.mw < 1 ? `${sayi(1000 * d.mw)} kW` : `${sayi(d.mw, d.mw < 10 ? 1 : 0)} MW`)),
+        s("text", { x: sx + 32, y: by - 66, "text-anchor": "middle", class: "buyuk" }, d.yazi?.[0] ?? (d.mw < 1 ? `${sayi(1000 * d.mw)} kW` : `${birimli(d.mw, "MW", d.mw < 10 ? 1 : 0)}`)),
         etiket(952, zemin + 32 > 372 ? 372 : zemin + 32, d.kv ? `${sayi(d.kv, d.kv % 1 ? 1 : 0)} kV hat, ${sayi(d.km ?? 0)} km` : "", "end"),
         d.yazi?.[1] && etiket(bas - 26, su - 8, d.yazi[1], "end")));
   };

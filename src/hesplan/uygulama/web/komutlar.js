@@ -41,6 +41,7 @@ function komutlariKur() {
     gunluk: { ad: "İşlem kaydı", tus: "Ctrl+J", is: gunluk.degistir, acik: projede, secili: gunluk.acikMi },
     panel: { ad: "Denetim ve özellik paneli", tus: "Ctrl+B", is: () => $("#panel-dugme").click(), acik: kurulu, secili: () => $("#panel-dugme").getAttribute("aria-expanded") === "true" },
     ...Object.fromEntries(Object.entries(TEMALAR).map(([k, ad]) => [`tema-${k}`, { ad, is: () => temaSec(k), secili: () => tema === k }])),
+    birimler: { ad: "Birimler", is: birimSec },
     yardim: { ad: "Bu ekranın kılavuzu", tus: "F1", is: () => kilavuz.ekranYardimi(u.gorunum()) },
     kisayollar: { ad: "Klavye kısayolları", is: kisayollar },
     surumNotlari: { ad: "Sürüm notları", is: yenilikler.notlar },
@@ -57,7 +58,7 @@ const e = (...l) => l.map((x) => "e-" + x);
 const MENULER = [
   ["Dosya", ["yeni", "ac", "ornek", "-", "kaydet", "e-gecmis", "-", "veriAl", "rapor", "paylas"]],
   ["Düzen", ["geri", "yinele", "-", "ara", "-", "e-ayarlar"]],
-  ["Görünüm", ["yan", "panel", "gunluk", "-", "tema-acik", "tema-koyu", "tema-sistem"]],
+  ["Görünüm", ["yan", "panel", "gunluk", "-", "tema-acik", "tema-koyu", "tema-sistem", "-", "birimler"]],
   ["Model", [...e("genel", "temel", "harita", "ag"), "-", ...e("hidroloji", "yagmur", "suozellik"), "-", ...e("baraj", "suyolu", "turbin", "sebeke", "kotlar"), "-", ...e("piyasa", "izin"), "-", "santralEkle", "santralSil"]],
   ["Çalıştır", ["e-denetci", "-", "calistir", "durdur", "-", "gun1", "gun3", "gun7", "gun30", "-", "karar", "saatlik", "toplu"]],
   ["Sonuçlar", [...e("takvim", "grafikler", "gunici", "sudegeri", "sonuc"), "-", ...e("fizibilite", "tasarim", "finans", "ekonomi"), "-", ...e("senaryolar", "kiyas", "tarama", "kosular"), "-", ...e("takip", "karne")]],
@@ -170,6 +171,19 @@ export async function tercihYaz(ad, deger) { tercihler = await u.istek("tercih_y
 export async function tercihleriAl() {
   const t = await u.istek("tercihler");
   tercihler = t; tema = t.tema; temaUygula(); gunluk.ac(t.gunluk);
+}
+
+// ---- Birimler ----
+const BIRIMLER = {
+  debi: ["Debi", { m3s: "m³/s", ls: "L/s" }], hacim: ["Göl hacmi", { hm3: "hm³ (milyon m³)", binm3: "bin m³" }], guc: ["Güç", { mw: "MW", kw: "kW" }], para: ["Para", { tl: "TL", usd: "ABD doları (USD)" }],
+};
+async function birimSec() {
+  const sec = Object.entries(BIRIMLER).map(([k, [ad, l]]) => [k, ad, h("select", { id: `birim-${k}` }, Object.entries(l).map(([v, x]) => h("option", { value: v, selected: tercihler[k] === v }, x)))]);
+  const y = await u.soru("Birimler", [h("p", { class: "not" }, "Yalnız ekrandaki sayılar ve raporlar değişir; hesap ve proje dosyası hep m³/s, hm³, MW ve TL ile çalışır. Dolar, projedeki sabit kurla çevrilir. Piyasa teklif tabloları ve veri dosyaları TL ve MW kalır."),
+    ...sec.map(([k, ad, el]) => h("div", { class: "alan genis" }, h("label", { for: `birim-${k}` }, ad), el))], [["Vazgeç", null], ["Uygula", () => Object.fromEntries(sec.map(([k, , el]) => [k, el.value])), true]]);
+  if (!y) return;
+  for (const [k, v] of Object.entries(y)) if (tercihler[k] !== v) await tercihYaz(k, v);
+  await u.ciz();
 }
 
 // ---- Yardım ----

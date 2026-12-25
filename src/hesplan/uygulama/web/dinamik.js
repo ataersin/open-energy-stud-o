@@ -1,6 +1,7 @@
 // Santral dinamiği ve türbinin içi: canlandırma, hız üçgenleri, grafikler. Kurallar: docs/kararlar/0018-santral-dinamigi.md
 import { BOYA, egri, h, RENK, s, sayi } from "./grafik.js";
 import { baslik, bilgi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
+import { birimli, birimIkili } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -119,7 +120,7 @@ function santralTuvali(r) {
     if (havali(r.tip)) kovaliCark(k, 690, 214, 40, aci, r.tip === "pelton" ? 2 : 1, acik, r.tip, sapma, su); else kanatliCark(k, 676, 220, 36, aci, r.tip, acik, su);
     k.strokeStyle = r.elektrik[i] > 0.01 ? "#1f8a4c" : "#b3261e"; k.lineWidth = 3; k.beginPath(); k.moveTo(785, 160); k.lineTo(830, 160); if (r.elektrik[i] > 0.01) k.lineTo(EN, 160); else { k.lineTo(848, 142); k.moveTo(856, 160); k.lineTo(EN, 160); } k.stroke();
     yazi(k, r.elektrik[i] > 0.01 ? r.olay === "yuk_degisimi" ? "Bölgeyi besliyor" : "Şebekeye bağlı" : "Şebekeden ayrı", EN - 6, 186, { hiza: "right", renk: r.elektrik[i] > 0.01 ? "#17683a" : "#b3261e", kalin: true });
-    const gost = [["Hız", `%${sayi(100 * hiz)}`, `${sayi(hiz * r.devir_dk)} devir/dk`], ["Türbin önü basıncı", `${sayi(r.basinc_m[i])} m`, `gölün %${sayi(100 * r.basinc_m[i] / r.brut_m)}'i`], ["Vana açıklığı", `%${sayi(100 * acik)}`, `su %${sayi(100 * debi)}`], ["Elektrik", `${sayi(r.elektrik[i] * r.mw, 1)} MW`, ""]];
+    const gost = [["Hız", `%${sayi(100 * hiz)}`, `${sayi(hiz * r.devir_dk)} devir/dk`], ["Türbin önü basıncı", `${sayi(r.basinc_m[i])} m`, `gölün %${sayi(100 * r.basinc_m[i] / r.brut_m)}'i`], ["Vana açıklığı", `%${sayi(100 * acik)}`, `su %${sayi(100 * debi)}`], ["Elektrik", `${birimli(r.elektrik[i] * r.mw, "MW", 1)}`, ""]];
     gost.forEach(([a, b, d], j) => { const x = 590 + (j % 2) * 156, y = 22 + (j >> 1) * 52; yazi(k, a, x, y, { boy: 11.5, renk: "#4d6570" }); yazi(k, b, x, y + 21, { boy: 19, kalin: true, renk: j === 0 && hiz > 1.3 ? "#b3261e" : BOYA.koyu }); yazi(k, d, x + 66, y + 21, { boy: 11, renk: "#4d6570" }); });
   });
   return h("section", { class: "kart" }, c, h("div", { class: "oynatici" }, dugme, surgu, saat));
@@ -215,7 +216,7 @@ export function turbinIciEkrani() {
       const guncelle = () => {
         const x = bul(), [sinif, metin] = BOLGE[x.bolge]; yaz.textContent = `%${sayi(100 * x.yuk)}`;
         degisen.replaceChildren(h("p", { class: `bilgi ${sinif}` }, havali(r.tip) ? "Çark havada döner: girdap halatı ve emme borusu yoktur. Kısmi yükte de düzgün çalışır." : r.tip === "kaplan" ? "Kaplan'ın çark kanatları da döner ve suya uyum sağlar. Bu yüzden kısmi yükte girdap azdır." : metin),
-          h("div", { class: "olculer" }, olcu("Bir ünitenin gücü", sayi(x.mw, x.mw < 10 ? 2 : 1), "MW"), olcu("Verim", "%" + sayi(100 * x.verim, 1)), havali(r.tip) ? olcu(r.tip === "pelton" ? "Huzme kalınlığı" : "Su hızı", r.tip === "pelton" ? sayi(100 * x.huzme_m, 1) : sayi(x.c1, 1), r.tip === "pelton" ? "cm" : "m/s") : olcu("Çıkışta suyun dönmesi", sayi(x.cu2, 1), "m/s")));
+          h("div", { class: "olculer" }, olcu("Bir ünitenin gücü", ...birimIkili(x.mw, "MW", x.mw < 10 ? 2 : 1)), olcu("Verim", "%" + sayi(100 * x.verim, 1)), havali(r.tip) ? olcu(r.tip === "pelton" ? "Huzme kalınlığı" : "Su hızı", r.tip === "pelton" ? sayi(100 * x.huzme_m, 1) : sayi(x.c1, 1), r.tip === "pelton" ? "cm" : "m/s") : olcu("Çıkışta suyun dönmesi", sayi(x.cu2, 1), "m/s")));
         ucgenYeri.replaceChildren(ucgen(r, x));
       };
       const surgu = h("input", { type: "range", min: 10, max: 100, step: 5, value: 100 * yuk, "aria-label": "Yük, yüzde", oninput: () => { yuk = surgu.value / 100; guncelle(); } });

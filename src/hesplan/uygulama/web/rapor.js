@@ -4,6 +4,7 @@ import { EKRANLAR } from "./baslangic.js";
 import { guc, sonFizibilite } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 import { pngVerisi, svgMetni, tabloOku } from "./grafikarac.js";
+import { birimIkili } from "./olcu.js";
 
 let u, ekranCiz, htmlRapor, hazirlayan = "";
 export function bagla(uygulama, cizici, eskiRapor) { u = uygulama; ekranCiz = cizici; htmlRapor = eskiRapor; }
@@ -114,9 +115,9 @@ async function yaz({ ekranlar, bicimler, alt, kisi }) {
     }
   } finally { kap.remove(); }
   const s = p.santraller[u.secili()], m = u.acilis().motor, plan = u.sonPlan(), f = sonFizibilite(u.secili()), senaryo = p.senaryolar.find((x) => x.id === p.senaryo), l = u.veriKaynaklari?.() ?? [];
-  const ozet = [["Kurulu güç", sayi(guc(s), 1), "MW"], ["Net düşü", sayi(s.santral.net_dusu_m, 1), "m"], ["Türbin debisi", sayi(s.santral.turbin_maks_m3s, 1), "m³/s"]];
-  if (plan) ozet.push([`Plan üretimi, ${plan.gunler.length} gün`, sayi(plan.sonuc.ozet.enerji_mwh), "MWh"], [`Plan geliri, ${plan.gunler.length} gün`, sayi(plan.sonuc.ozet.gelir_tl / 1e6, 2), "milyon TL"]);
-  if (f) ozet.push(["Yıllık üretim", sayi(f.enerji_mwh / 1000, 1), "GWh"], ["Yatırım", sayi(f.yatirim_tl / 1e6), "milyon TL"], ["Net bugünkü değer", sayi(f.ekonomi.npv_tl / 1e6), "milyon TL"]);
+  const ozet = [["Kurulu güç", ...birimIkili(guc(s), "MW", 1)], ["Net düşü", sayi(s.santral.net_dusu_m, 1), "m"], ["Türbin debisi", ...birimIkili(s.santral.turbin_maks_m3s, "m³/s", 1)]];
+  if (plan) ozet.push([`Plan üretimi, ${plan.gunler.length} gün`, sayi(plan.sonuc.ozet.enerji_mwh), "MWh"], [`Plan geliri, ${plan.gunler.length} gün`, ...birimIkili(plan.sonuc.ozet.gelir_tl / 1e6, "milyon TL", 2)]);
+  if (f) ozet.push(["Yıllık üretim", sayi(f.enerji_mwh / 1000, 1), "GWh"], ["Yatırım", ...birimIkili(f.yatirim_tl / 1e6, "milyon TL")], ["Net bugünkü değer", ...birimIkili(f.ekonomi.npv_tl / 1e6, "milyon TL")]);
   const kunye = [["Senaryo", senaryo.ad], ["Santral", s.ad], ["Hesap motoru", `${m.surum}, parmak izi ${m.parmak_izi}`], ["Çözücü", m.cozucu], ...l.map(([, ad, aciklama]) => [ad, aciklama])];
   const belge = { baslik: p.ad, alt_baslik: alt, hazirlayan: kisi, tarih: new Date().toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" }), kunye, ozet, bolumler };
   u.durumYaz("Rapor dosyaya yazılıyor");

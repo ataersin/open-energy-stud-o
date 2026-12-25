@@ -3,6 +3,7 @@
 import { h, s, sayi } from "./grafik.js";
 import { baslik, debiYaz, guc, kart, not, ort, suyuYay, tesis } from "./ekranlar.js";
 import { bag, bagla as suyuBagla, baglar, bagYaz, engel, yerlestir } from "./topoloji.js";
+import { birimli, birimi, basligi } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -64,7 +65,7 @@ async function yoluDegistir(ust, alt) {  // alt: null ise su modelin dışına a
 function cizim(p) {
   const yer = yerleri(p), secili = u.secili(), dugumler = p.santraller.map((x, i) => {
     const d = dugum(x.ad, i, { class: `ag-dugum${i === secili && seciliYol === null ? " secili" : ""}`, transform: `translate(${yer[i]})`, tabindex: 0, role: "button", "aria-label": x.ad, "aria-pressed": String(i === secili && seciliYol === null), onkeydown: (o) => { if (o.key === "Enter" || o.key === " ") { o.preventDefault(); sec(i); } } }), r = x.rezervuar;
-    d.guncelle({ doluluk: r.baslangic_hm3 / (r.maks_hm3 || 1), debi: 0.6, savak: 1, yazilar: [`${sayi(guc(x), 1)} MW`, `${sayi(x.santral.net_dusu_m, 1)} m düşü`] });
+    d.guncelle({ doluluk: r.baslangic_hm3 / (r.maks_hm3 || 1), debi: 0.6, savak: 1, yazilar: [`${birimli(guc(x), "MW", 1)}`, `${sayi(x.santral.net_dusu_m, 1)} m düşü`] });
     d.g.append(s("circle", { class: "ag-cikis", "data-cikis": i, cx: EN, cy: 78, r: 8 }, s("title", {}, "Suyu başka bir santrale bağlamak için sürükleyin")));
     return d;
   }), yollar = baglar(p).map((b) => yolCiz(b, yer)), lastik = s("path", { class: "ag-lastik" });
@@ -127,15 +128,15 @@ function ozellikler(p) {
   const sec = h("select", { id: "ag-hedef", onchange: () => yoluDegistir(i, sec.value === "" ? null : +sec.value) }, h("option", { value: "", selected: !b }, "Akarsuya, modelin dışına"), p.santraller.map((y, j) => j !== i && !engel(p, i, j) && h("option", { value: j, selected: b?.alt === j }, y.ad)));
   const parca = (ad, deger, ekran) => h("li", {}, h("button", { class: "sade", onclick: () => u.git(ekran) }, ad), h("span", {}, deger));
   return kart(x.ad, h("div", { class: "alan genis" }, h("label", { for: "ag-hedef" }, "Suyunu nereye bırakıyor?"), sec), ...(b ? yolAlanlari(p, b) : []),
-    h("ul", { class: "ag-parcalar" }, parca("Gövde ve göl", `${sayi(x.rezervuar.maks_hm3, 2)} hm³`, "baraj"), parca("Cebri boru", x.santral.makine?.boru_capi_m ? `${sayi(x.santral.makine.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu"), parca("Türbin ve jeneratör", `${debiYaz(x.santral.turbin_maks_m3s)} m³/s, ${sayi(guc(x), 1)} MW`, "turbin"), parca("Şebeke bağlantısı", `${sayi(t.hat.kv, 1)} kV, ${sayi(t.hat.km, 1)} km`, "sebeke"), parca("Kendi havzasından gelen su", `dönemde ${debiYaz(kendi)} m³/s`, "hidroloji")),
-    ust.length > 0 && not(`Ayrıca ${ust.join(" ve ")} ${ust.length > 1 ? "santrallerinin" : "santralinin"} bıraktığı su gelir. Yılın toplam ortalaması ${debiYaz(ort(t.akis_m3s))} m³/s.`),
+    h("ul", { class: "ag-parcalar" }, parca("Gövde ve göl", `${birimli(x.rezervuar.maks_hm3, "hm³", 2)}`, "baraj"), parca("Cebri boru", x.santral.makine?.boru_capi_m ? `${sayi(x.santral.makine.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu"), parca("Türbin ve jeneratör", `${debiYaz(x.santral.turbin_maks_m3s)} ${birimi("m³/s")}, ${birimli(guc(x), "MW", 1)}`, "turbin"), parca("Şebeke bağlantısı", `${sayi(t.hat.kv, 1)} kV, ${sayi(t.hat.km, 1)} km`, "sebeke"), parca("Kendi havzasından gelen su", `dönemde ${debiYaz(kendi)} ${birimi("m³/s")}`, "hidroloji")),
+    ust.length > 0 && not(`Ayrıca ${ust.join(" ve ")} ${ust.length > 1 ? "santrallerinin" : "santralinin"} bıraktığı su gelir. Yılın toplam ortalaması ${debiYaz(ort(t.akis_m3s))} ${birimi("m³/s")}.`),
     h("div", { class: "ust" }, h("button", { onclick: () => u.santralEkle(true) }, "Üstüne yan kol ekle"), h("button", { onclick: () => u.santralEkle() }, "En alta santral ekle"), p.santraller.length > 1 && h("button", { class: "sade", onclick: () => u.santralSil() }, "Santrali sil")));
 }
 // Bütün santraller tek bakışta; satıra basınca santral seçilir
 function santralTablosu(p) {
   if (p.santraller.length < 2) return null;
   const satir = (x, i) => h("tr", { class: i === u.secili() ? "secili" : null }, h("td", {}, h("button", { class: "sade", onclick: () => { seciliYol = null; u.santralSec(i); } }, x.ad)), h("td", {}, sayi(guc(x), 1)), h("td", {}, sayi(x.santral.net_dusu_m, 1)), h("td", {}, debiYaz(x.santral.turbin_maks_m3s)), h("td", {}, sayi(x.rezervuar.maks_hm3, 2)), h("td", {}, debiYaz(ort(tesis(i).akis_m3s))), h("td", { class: "yazi" }, p.santraller[bag(p, i)?.alt]?.ad ?? "modelin dışına"));
-  return kart("Bütün santraller", h("div", { class: "tablo" }, h("table", { id: "ag-tablo" }, h("thead", {}, h("tr", {}, ["Santral", "Güç MW", "Düşü m", "Türbin m³/s", "Göl hm³", "Yıllık ortalama su m³/s", "Suyunu bıraktığı yer"].map((ad, i) => h("th", { class: i === 6 ? "yazi" : null }, ad)))), h("tbody", {}, p.santraller.map(satir)))));
+  return kart("Bütün santraller", h("div", { class: "tablo" }, h("table", { id: "ag-tablo" }, h("thead", {}, h("tr", {}, ["Santral", "Güç MW", "Düşü m", "Türbin m³/s", "Göl hm³", "Yıllık ortalama su m³/s", "Suyunu bıraktığı yer"].map((ad, i) => h("th", { class: i === 6 ? "yazi" : null }, basligi(ad))))), h("tbody", {}, p.santraller.map(satir)))));
 }
 export function agEkrani() {
   const p = u.proje();

@@ -7,6 +7,7 @@ import * as katman from "./katman.js";
 import { ucBoyut } from "./uc_boyut.js";
 import { sayiUyarisi } from "./sayioku.js";
 import { seriIzi } from "./ekranlar.js";
+import { birimli, birimi, basligi, olcuDeger } from "./olcu.js";
 
 const AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const EN_AZ_ZOOM = 5, EN_COK_ZOOM = 14, SU_HIZI = 1.5;  // m/s, taşkın dışı akarsu hızı kabulü
@@ -367,7 +368,7 @@ function boyutlar(d) {
   return { maks, enAz, hacim, enAzHacim, dusu, akis, ort, debi, mw: debi ? 9.81 * debi * dusu * 0.9 / 1000 : null };
 }
 const baglanti = (d) => (d.hat?.uzaklik_km ?? 0) * (harita().hat_tl_km ?? 0);
-const debiYaz = (q) => sayi(q, q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
+const debiYaz = (q) => olcuDeger(q, "m³/s", q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
 const secilenAkis = (d) => (d.akis_kaynagi === "glofas" && d.glofas ? d.glofas.debi_m3s : d.akis.debi_m3s).map((q) => q * (d.akis_katsayisi ?? 1));
 // Boru çapı, m: hız 4 m/s'yi, sürtünme kaybı (f = 0,016) düşünün %6'sını geçmez
 const boruCapi = (q, boy, dusu) => Math.ceil(10 * Math.max(0.2, Math.sqrt(q / Math.PI), (8 * 0.016 * boy * q * q / (Math.PI ** 2 * 9.81 * 0.06 * dusu)) ** 0.2)) / 10;
@@ -500,7 +501,7 @@ function panelCiz() {
 }
 const uzaklik = (e1, l1, e2, l2) => { const r = Math.PI / 180, a = Math.sin((e2 - e1) * r / 2) ** 2 + Math.cos(e1 * r) * Math.cos(e2 * r) * Math.sin((l2 - l1) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(a)); };
 const adi = (b) => b[0] ?? (b[3] === "hes" ? "Adsız HES" : "Adsız baraj");
-const tanim = (b) => (b[3] === "hes" ? "HES" : "Baraj") + (b[4] ? `, ${sayi(b[4], 1)} MW` : "") + (b[5] ? `, ${sayi(b[5])} m yüksek` : "");
+const tanim = (b) => (b[3] === "hes" ? "HES" : "Baraj") + (b[4] ? `, ${birimli(b[4], "MW", 1)}` : "") + (b[5] ? `, ${sayi(b[5])} m yüksek` : "");
 // Kayıtta yazan değerler ve uygulamanın bunlardan tahmini; kayıt başına bir kez hesaplanır
 const tamamlanan = new Map();
 export const bilinenler = (b, es) => ({ mw: b[4] ?? es?.[4] ?? null, baraj_m: b[5] ?? es?.[5] ?? null, alan_km2: b[6] ?? es?.[6] ?? null });
@@ -521,7 +522,7 @@ function mevcutPaneli(d) {
     d && yakin[0]?.[0] < 2 && h("p", { class: "bilgi" }, `${yakin[0][1][0]} yalnız ${sayi(yakin[0][0], 1)} km uzakta. Burada mevcut bir tesis olabilir.`),
     mevcutSecili && h("div", { class: "secilen" }, h("b", {}, adi(mevcutSecili)), bilgiTablosu(mevcutSecili), h("button", { class: "ana", onclick: () => u.isletmeyeAl(mevcutSecili, esi(mevcutSecili)) }, "Bu tesisi modele al")),
     h("p", { class: "not" }, d ? "Seçili baraja en yakın olanlar:" : "Harita ortasına en yakın olanlar:"),
-    h("table", {}, h("tbody", {}, yakin.map(([km, b]) => h("tr", {}, h("td", { style: "white-space:normal" }, h("button", { class: "sade", onclick: () => { mevcutSecili = b; git(b[1], b[2], Math.max(12, gorunum.zoom)); panelCiz(); } }, b[0])), h("td", {}, b[4] ? `${sayi(b[4], 1)} MW` : b[3] === "hes" ? "HES" : "baraj"), h("td", {}, `${sayi(km)} km`))))),
+    h("table", {}, h("tbody", {}, yakin.map(([km, b]) => h("tr", {}, h("td", { style: "white-space:normal" }, h("button", { class: "sade", onclick: () => { mevcutSecili = b; git(b[1], b[2], Math.max(12, gorunum.zoom)); panelCiz(); } }, b[0])), h("td", {}, b[4] ? `${birimli(b[4], "MW", 1)}` : b[3] === "hes" ? "HES" : "baraj"), h("td", {}, `${sayi(km)} km`))))),
     h("p", { class: "not" }, `OpenStreetMap, ${mevcut.tarih}. Gönüllülerin girdiği veridir; eksik veya eski kayıt olabilir.`));
 }
 function barajPaneli(d) {
@@ -536,7 +537,7 @@ function barajPaneli(d) {
     h("section", { class: "kart" }, h("div", { class: "alan genis" }, h("label", { for: "h-ad" }, "Ad"), ad),
       h("div", { class: "ust" }, h("span", {}, "Baraj yüksekliği"), h("span", { class: "sag" }, deger)), surgu,
       alan("en_az_oran", { ad: "En az işletme seviyesi", birim: "%", carpan: 0.01, alt: 1, ust: 99, ipucu: "Baraj yüksekliğine oranı. Altındaki su türbine verilmez." }),
-      h("table", {}, h("tbody", {}, satir("Dere kotu", `${sayi(d.dere_kotu_m)} m`), satir("Göl hacmi", `${sayi(b.hacim, b.hacim < 10 ? 2 : 0)} hm³`), satir("Kullanılan hacim", `${sayi(b.hacim - b.enAzHacim, b.hacim < 10 ? 2 : 0)} hm³`), satir("Göl alanı", `${sayi(d.egri.at(-1)[2], 2)} km²`), satir("Baraj tepe uzunluğu", d.kret_m ? `${sayi(d.kret_m)} m` : "vadi kapanmıyor"), satir("Yağış alanı", `${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km²`), satir("Havza ortalama kotu", `${sayi(d.ortalama_kot_m)} m`), satir("Ortalama düşü", `${sayi(b.dusu, 1)} m`))),
+      h("table", {}, h("tbody", {}, satir("Dere kotu", `${sayi(d.dere_kotu_m)} m`), satir("Göl hacmi", `${birimli(b.hacim, "hm³", b.hacim < 10 ? 2 : 0)}`), satir("Kullanılan hacim", `${birimli(b.hacim - b.enAzHacim, "hm³", b.hacim < 10 ? 2 : 0)}`), satir("Göl alanı", `${sayi(d.egri.at(-1)[2], 2)} km²`), satir("Baraj tepe uzunluğu", d.kret_m ? `${sayi(d.kret_m)} m` : "vadi kapanmıyor"), satir("Yağış alanı", `${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km²`), satir("Havza ortalama kotu", `${sayi(d.ortalama_kot_m)} m`), satir("Ortalama düşü", `${sayi(b.dusu, 1)} m`))),
       d.gol_tasti && h("p", { class: "bilgi" }, "Göl, hesaplanan alanın dışına taşıyor; hacim gerçekte daha büyüktür. Yüksekliği azaltın."),
       !d.kret_m && h("p", { class: "bilgi" }, "Bu yükseklikte vadinin iki yanı 3 km içinde kapanmıyor. Yüksekliği azaltın veya daha dar bir yer seçin."),
       d.yatak_gizli && h("p", { class: "bilgi" }, "Yükseklik verisi bu boğazda akarsu yatağını göstermiyor. Baraj tepe uzunluğu ve göl hacmi güvenilir değil; barajı 1-2 km yukarı veya aşağı kaydırın."),
@@ -555,7 +556,7 @@ function barajPaneli(d) {
   if (d.akis) parca.push(h("section", { class: "kart" }, h("h2", {}, "Türbin büyüklüğü"),
     h("p", { class: "not" }, "Türbinden aynı anda en çok geçebilecek su. Büyürse güç artar ama yatırım da artar."),
     u.sayiAlani({ ad: "Türbin debisi", birim: "m³/s", alt: 0.001, bos: true, deger: b.debi, yaz: (x) => { if (x === null) delete d.turbin_debisi_m3s; else d.turbin_debisi_m3s = x; setTimeout(panelCiz, 0); } }),
-    h("p", { class: "not" }, `Başlangıç değeri ortalama akışın iki katıdır. Bu debiyle yaklaşık ${sayi(b.mw, b.mw < 1 ? 3 : 1)} MW.`), b.mw < 0.1 && h("p", { class: "bilgi" }, "Bu dere bir HES için çok küçük. Aşağıda, daha kalın çizilen bir akarsuyu deneyin veya düşüyü artırmak için santrali daha aşağıya koyun.")),
+    h("p", { class: "not" }, `Başlangıç değeri ortalama akışın iki katıdır. Bu debiyle yaklaşık ${birimli(b.mw, "MW", b.mw < 1 ? 3 : 1)}.`), b.mw < 0.1 && h("p", { class: "bilgi" }, "Bu dere bir HES için çok küçük. Aşağıda, daha kalın çizilen bir akarsuyu deneyin veya düşüyü artırmak için santrali daha aşağıya koyun.")),
   h("section", { class: "kart" }, h("h2", {}, "Şebekeye bağlantı"),
     h("p", { class: "not" }, "Üretilen elektrik en yakın iletim hattına ulaştırılır. Hat uzadıkça hem yolda kaybolan elektrik hem yatırım artar. Bilmiyorsanız atlayın; 10 km varsayılır."),
     h("div", { class: "ust" }, h("button", { disabled: kapali, onclick: hatBul }, "En yakın iletim hattını bul"),
@@ -564,7 +565,7 @@ function barajPaneli(d) {
     d.hat?.elle && h("p", { class: "not" }, `Tam güçte kayıp yaklaşık %${sayi(100 * d.hat.kayip_orani, 2)}.`),
     d.hatlar && h("table", {}, h("thead", {}, h("tr", {}, ["Gerilim", "Uzaklık", "Kayıp"].map((x) => h("th", {}, x)))), h("tbody", {}, d.hatlar.slice(0, 5).map((x) => h("tr", { class: d.hat?.kv === x.kv ? "secili" : null }, h("td", {}, h("button", { class: "sade", onclick: () => { yaz(() => { d.hat = x; }); panelCiz(); cizdir(); } }, `${sayi(x.kv, x.kv % 1 ? 1 : 0)} kV`)), h("td", {}, `${sayi(x.uzaklik_km, 1)} km`), h("td", {}, `%${sayi(100 * x.kayip_orani, 2)}`))))),
     d.hat && u.sayiAlani({ ad: "Hat birim maliyeti", birim: "mn TL/km", carpan: 1e6, alt: 0, bos: true, deger: harita().hat_tl_km, ipucu: "Güncel birim fiyatı siz yazın. Bütün barajlar için aynıdır ve modele aktarınca yatırıma eklenir.", yaz: (x) => { if (x === null) delete harita().hat_tl_km; else harita().hat_tl_km = x; setTimeout(panelCiz, 0); } }),
-    d.hat && harita().hat_tl_km > 0 && h("p", { class: "not" }, `Bağlantı maliyeti yaklaşık ${sayi(baglanti(d) / 1e6, 1)} milyon TL.`),
+    d.hat && harita().hat_tl_km > 0 && h("p", { class: "not" }, `Bağlantı maliyeti yaklaşık ${birimli(baglanti(d) / 1e6, "milyon TL", 1)}.`),
     h("p", { class: "not" }, "PTF ülkenin her yerinde aynıdır; konum geliri iletim kaybı ve bağlantı maliyetiyle etkiler. Uzaklık kuş uçuşudur, bağlantı izni ve hat kapasitesi bilinmez.")));
   return parca;
 }
@@ -573,7 +574,7 @@ function akisBolumu(d, b) {
   const kat = d.akis_katsayisi ?? 1, alt = kat * a.ortalama_m3s * (a.alt_kat ?? 0.6), ust = kat * a.ortalama_m3s * (a.ust_kat ?? 1.4), oran = d.glofas ? d.glofas.ortalama_m3s / a.ortalama_m3s : null, enCok = Math.max(...b.akis);
   const sec = h("select", { id: "h-kaynak", onchange: () => { yaz(() => { d.akis_kaynagi = sec.value; }); panelCiz(); } }, h("option", { value: "yagis" }, a.havza ? "DSİ havza akışından" : "Yağıştan tahmin"), h("option", { value: "glofas", selected: d.akis_kaynagi === "glofas" }, "GloFAS modeli"));
   return [
-    h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Ortalama akış"), h("b", {}, debiYaz(b.ort)), " m³/s"), h("div", {}, h("span", {}, d.akis_kaynagi === "glofas" && d.glofas ? `${a.havza ? "DSİ" : "Turc"} hesabının aralığı` : "Olabileceği aralık"), h("b", {}, `${debiYaz(alt)}-${debiYaz(ust)}`), " m³/s")),
+    h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Ortalama akış"), h("b", {}, debiYaz(b.ort)), ` ${birimi("m³/s")}`), h("div", {}, h("span", {}, d.akis_kaynagi === "glofas" && d.glofas ? `${a.havza ? "DSİ" : "Turc"} hesabının aralığı` : "Olabileceği aralık"), h("b", {}, `${debiYaz(alt)}-${debiYaz(ust)}`), ` ${birimi("m³/s")}`)),
     a.havza ? h("p", { class: "not" }, `Yağış alanı ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km² x yılda ${sayi(a.akis_mm)} mm akış. DSİ'nin yayımladığı havza ortalamalarından buraya ${sayi(a.havza.havza_mm)} mm düşüyor (en yakını ${a.havza.havza}); yağış ve sıcaklığa göre ${sayi(a.havza.yerel_kat, 2)} ile çarpıldı.${a.havza.kot_kat && a.havza.hucre_yagisi ? ` Yağış alanı, yağışın alındığı 50 km'lik hücrelerden ${sayi(Math.abs(a.havza.kot_farki_m))} m ${a.havza.kot_farki_m >= 0 ? "yüksek" : "alçak"}; bunun için ${sayi(a.havza.kot_kat, 2)} ile çarpıldı.` : ""}${a.havza.ic_oran < 1 ? ` Alanın %${sayi(100 * (1 - a.havza.ic_oran))} kadarı Türkiye dışında; orası için DSİ değeri olmadığından yalnız yağıştan hesap kullanıldı.` : ""} Yalnız yağıştan hesap ${sayi(a.turc_mm)} mm verirdi. Aylara dağılım yağış ve kardan (${i.kaynak}).`) : h("p", { class: "not" }, `Yıllık yağış ${sayi(a.yagis_mm)} mm, bunun %${sayi(100 * a.akis_orani)} kadarı akışa geçiyor. Kaynak: ${i.kaynak}.`),
     a.havza && !a.havza.kot_kat && h("p", { class: "not", id: "eski-akis" }, "Bu kayıt eski yöntemle, yalnız barajın olduğu nokta için hesaplandı. Bütün yağış alanıyla hesaplamak için haritada barajı yeniden kurun."),
     i.kaynak === "elle" && a.havza?.kot_kat && (() => {
@@ -582,11 +583,11 @@ function akisBolumu(d, b) {
     })(),
     a.yagistan_cok && h("p", { class: "bilgi" }, `Hesaplanan akış (${sayi(a.akis_mm)} mm) yıllık yağıştan (${sayi(a.yagis_mm)} mm) çok. Ya yağış düşük, ya da dere dışarıdan besleniyor. Yağışı denetleyin veya akışı elle yazın.`),
     h("p", { class: "not" }, "Ölçülmüş akım varsa her zaman onu kullanın. Büyük kaynakların beslediği kireçtaşı vadilerinde (Toroslar, Munzur) gerçek akış bu aralığın çok üstünde olabilir."),
-    d.glofas && h("p", { class: oran > 3 || oran < 1 / 3 ? "bilgi" : "not" }, `Karşılaştırma: GloFAS modeli ${sayi(d.glofas.ortalama_m3s, 2)} m³/s veriyor (${d.glofas.yillar}).${d.glofas.hucre?.tasindi ? " Çevredeki dokuz hücreden, debisi bu hesaba en yakın komşu seçildi; aynı akarsu olduğu kesin değildir ve yakınlık kısmen bu seçimden gelir." : ""}` + (oran > 3 || oran < 1 / 3 ? " İkisi çok farklı; 5 km'lik hücre başka bir akarsuya denk gelmiş olabilir." : "")),
+    d.glofas && h("p", { class: oran > 3 || oran < 1 / 3 ? "bilgi" : "not" }, `Karşılaştırma: GloFAS modeli ${birimli(d.glofas.ortalama_m3s, "m³/s", 2)} veriyor (${d.glofas.yillar}).${d.glofas.hucre?.tasindi ? " Çevredeki dokuz hücreden, debisi bu hesaba en yakın komşu seçildi; aynı akarsu olduğu kesin değildir ve yakınlık kısmen bu seçimden gelir." : ""}` + (oran > 3 || oran < 1 / 3 ? " İkisi çok farklı; 5 km'lik hücre başka bir akarsuya denk gelmiş olabilir." : "")),
     d.glofas_hata && h("p", { class: "not" }, d.glofas_hata),
     d.glofas && h("div", { class: "alan genis" }, h("label", { for: "h-kaynak" }, "Kullanılacak akış"), sec),
     u.sayiAlani({ ad: "Akış düzeltmesi", birim: "%", carpan: 0.01, alt: 1, ust: 1000, deger: d.akis_katsayisi ?? 1, ipucu: "Komşu bir ölçüm istasyonuna göre akışı artırın veya azaltın.", yaz: (x) => { d.akis_katsayisi = x; setTimeout(panelCiz, 0); } }),
-    h("div", { class: "tablo veri aylar" }, h("table", {}, h("thead", {}, h("tr", {}, ["Ay", "Yağış mm", "Sıcaklık °C", "Akış m³/s"].map((x) => h("th", {}, x)))), h("tbody", {}, AYLAR.map((ay, k) => h("tr", {}, h("td", {}, ay), hucre(i.yagis_mm, k, false), hucre(i.sicaklik, k, true), h("td", { class: "cubuk", style: `background:linear-gradient(90deg,#cfe4ec ${100 * b.akis[k] / (enCok || 1)}%,transparent 0)` }, sayi(b.akis[k], enCok < 0.5 ? 3 : enCok < 10 ? 2 : 1))))))),
+    h("div", { class: "tablo veri aylar" }, h("table", {}, h("thead", {}, h("tr", {}, ["Ay", "Yağış mm", "Sıcaklık °C", "Akış m³/s"].map((x) => h("th", {}, basligi(x))))), h("tbody", {}, AYLAR.map((ay, k) => h("tr", {}, h("td", {}, ay), hucre(i.yagis_mm, k, false), hucre(i.sicaklik, k, true), h("td", { class: "cubuk", style: `background:linear-gradient(90deg,#cfe4ec ${100 * b.akis[k] / (enCok || 1)}%,transparent 0)` }, olcuDeger(b.akis[k], "m³/s", enCok < 0.5 ? 3 : enCok < 10 ? 2 : 1))))))),
   ];
 }
 

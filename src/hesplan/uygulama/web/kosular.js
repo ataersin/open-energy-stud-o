@@ -2,6 +2,7 @@
 // Özet projeyle saklanır; girdilerin tam kopyası yalnız uygulama açıkken bellekte durur.
 import { baslik, kart, not } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
+import { birimi, olcuDeger } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -47,8 +48,8 @@ export function donemFarki(a, b) {  // boş metin: aynı dönem
   if (!x.yillik !== !y.yillik || Math.abs((x.saat ?? 0) - (y.saat ?? 0)) > 1e-6) return "Dönemlerin uzunluğu farklı";
   return x.yillik || an(x) === an(y) ? "" : "Dönemler aynı uzunlukta ama tarihleri farklı";
 }
-const gunluk = (k, o) => { const d = donem(k), x = k.olcu[o]; return x == null || !d ? "" : sayi(x / (d.yillik ? 365 : d.saat / 24), OLCULER[o][2] + 1); };
-const yaz = (k, o) => k.olcu[o] == null ? "" : sayi(k.olcu[o], OLCULER[o][2]);
+const gunluk = (k, o) => { const d = donem(k), x = k.olcu[o]; return x == null || !d ? "" : olcuDeger(x / (d.yillik ? 365 : d.saat / 24), OLCULER[o][1], OLCULER[o][2] + 1); };
+const yaz = (k, o) => k.olcu[o] == null ? "" : olcuDeger(k.olcu[o], OLCULER[o][1], OLCULER[o][2]), obirim = (o) => birimi(OLCULER[o][1]);
 export function ekran() {
   const liste = (u.proje().kosular ?? []).toReversed(), sutunlar = Object.keys(OLCULER).filter((o) => liste.some((k) => k.olcu[o] != null));
   for (const id of secilen) if (!liste.some((k) => k.id === id)) secilen.delete(id);
@@ -61,16 +62,16 @@ export function ekran() {
   };
   return [baslik("gunici", "Çalıştırma geçmişi", kiyasDugme),
     not("Biten her hesap buraya yazılır ve projeyle saklanır. Uygulama açıkken yapılan hesapların girdilerine dönülebilir; kapattıktan sonra yalnız sonuç özeti kalır."), kiyas,
-    kart(null, liste.length ? h("div", { class: "tablo" }, h("table", { id: "kosular" }, h("thead", {}, h("tr", {}, h("th", {}), ["Zaman", "Hesap", "Santral", "Senaryo"].map((x) => h("th", { class: "yazi" }, x)), sutunlar.map((o) => h("th", {}, `${OLCULER[o][0]} ${OLCULER[o][1]}`)), h("th", {}, "Süre"), h("th", { class: "yazi" }, "Not"), h("th", {}))), h("tbody", {}, liste.map(satir)))) : not("Henüz hesap yapılmadı. Çalıştır düğmesine basın."))];
+    kart(null, liste.length ? h("div", { class: "tablo" }, h("table", { id: "kosular" }, h("thead", {}, h("tr", {}, h("th", {}), ["Zaman", "Hesap", "Santral", "Senaryo"].map((x) => h("th", { class: "yazi" }, x)), sutunlar.map((o) => h("th", {}, `${OLCULER[o][0]} ${obirim(o)}`)), h("th", {}, "Süre"), h("th", { class: "yazi" }, "Not"), h("th", {}))), h("tbody", {}, liste.map(satir)))) : not("Henüz hesap yapılmadı. Çalıştır düğmesine basın."))];
 }
 async function karsilastir([a, b], yer) {
   const olculer = Object.keys(OLCULER).filter((o) => a.olcu[o] != null || b.olcu[o] != null), ga = girdiler.get(a.id), gb = girdiler.get(b.id);
   const ayri = donemFarki(a, b);
-  const fark = (o) => { if (a.olcu[o] == null || b.olcu[o] == null) return ["", ""]; if (ayri && DONEMLIK.includes(o)) return ["–", "–"]; const d = b.olcu[o] - a.olcu[o]; return [`${d > 0 ? "+" : ""}${sayi(d, OLCULER[o][2])}`, OLCULER[o][1] !== "%" && Math.abs(a.olcu[o]) > 1e-9 ? `%${sayi(100 * d / Math.abs(a.olcu[o]), 1)}` : ""]; };
+  const fark = (o) => { if (a.olcu[o] == null || b.olcu[o] == null) return ["", ""]; if (ayri && DONEMLIK.includes(o)) return ["–", "–"]; const d = b.olcu[o] - a.olcu[o]; return [`${d > 0 ? "+" : ""}${olcuDeger(d, OLCULER[o][1], OLCULER[o][2])}`, OLCULER[o][1] !== "%" && Math.abs(a.olcu[o]) > 1e-9 ? `%${sayi(100 * d / Math.abs(a.olcu[o]), 1)}` : ""]; };
   const farklar = ga && gb ? await u.istek("senaryo_farki", { once: JSON.parse(ga), sonra: JSON.parse(gb) }) : null;
   const satir = (l) => h("tr", {}, l.map((x) => h("td", {}, x)));
-  yer.replaceChildren(kart("Karşılaştırma", ayri && h("p", { class: "bilgi hata" }, `${ayri}. Üretim ve gelirin farkı bu yüzden yazılmadı; günlük ortalamalar yalnız fikir verir.`), h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["", `${adi(a)}, ${zaman(a.zaman)}`, `${adi(b)}, ${zaman(b.zaman)}`, "Fark", "Oran"].map((x) => h("th", {}, x)))), h("tbody", {}, satir(["Dönem", donemYazisi(donem(a)), donemYazisi(donem(b)), "", ""]), olculer.map((o) => satir([`${OLCULER[o][0]} (${OLCULER[o][1]})`, yaz(a, o), yaz(b, o), ...fark(o)])),
-      ayri && olculer.filter((o) => DONEMLIK.slice(0, 2).includes(o)).map((o) => satir([`${OLCULER[o][0]}, günlük ortalama (${OLCULER[o][1]})`, gunluk(a, o), gunluk(b, o), "–", "–"]))))),
+  yer.replaceChildren(kart("Karşılaştırma", ayri && h("p", { class: "bilgi hata" }, `${ayri}. Üretim ve gelirin farkı bu yüzden yazılmadı; günlük ortalamalar yalnız fikir verir.`), h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["", `${adi(a)}, ${zaman(a.zaman)}`, `${adi(b)}, ${zaman(b.zaman)}`, "Fark", "Oran"].map((x) => h("th", {}, x)))), h("tbody", {}, satir(["Dönem", donemYazisi(donem(a)), donemYazisi(donem(b)), "", ""]), olculer.map((o) => satir([`${OLCULER[o][0]} (${obirim(o)})`, yaz(a, o), yaz(b, o), ...fark(o)])),
+      ayri && olculer.filter((o) => DONEMLIK.slice(0, 2).includes(o)).map((o) => satir([`${OLCULER[o][0]}, günlük ortalama (${obirim(o)})`, gunluk(a, o), gunluk(b, o), "–", "–"]))))),
     h("h3", {}, "Farklı girdiler"), !farklar ? not("Bu çalıştırmalardan birinin girdileri bellekte yok, yalnız sonuçları karşılaştırıldı.") : farklar.length ? h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Yer", "Girdi", "Önce", "Sonra", "Birim"].map((x, i) => h("th", { class: i < 2 ? "yazi" : null }, x)))), h("tbody", {}, farklar.map((f) => h("tr", {}, h("td", { class: "yazi" }, f.yer), h("td", { class: "yazi" }, f.ad), h("td", {}, f.once), h("td", {}, f.sonra), h("td", {}, f.birim)))))) : not("Girdileri aynı.")));
 }
 
@@ -81,6 +82,6 @@ export function planKiyasi(senaryolar) {
   if (!bolum.length) return kart("Plan ve kârlılık sonuçları", not("Senaryoları açıp aynı hesabı çalıştırın (örneğin Kârlılık). Sonuçları burada yan yana görünür."));
   return kart("Plan ve kârlılık sonuçları", h("div", { class: "tablo" }, h("table", { id: "plan-kiyasi" }, h("thead", {}, h("tr", {}, h("th", { class: "yazi" }, "Sonuç"), senaryolar.map((s) => h("th", {}, s)))), h("tbody", {}, bolum.flatMap(([tur, son]) => [
     h("tr", { class: "ara" }, h("td", { class: "yazi" }, h("b", {}, tur)), son.map((k) => h("td", {}, k ? zaman(k.zaman) : "yapılmadı"))),
-    ...Object.keys(OLCULER).filter((o) => son.some((k) => k?.olcu[o] != null)).map((o) => { const ilk = son[0]?.olcu[o]; return h("tr", {}, h("td", { class: "yazi" }, `${OLCULER[o][0]} (${OLCULER[o][1]})`), son.map((k, i) => { const x = k?.olcu[o], f = i && k && son[0] && !(DONEMLIK.includes(o) && donemFarki(son[0], k)) && x != null && ilk != null && OLCULER[o][1] !== "%" && Math.abs(ilk) > 1e-9 ? 100 * (x - ilk) / Math.abs(ilk) : null; return h("td", {}, k ? yaz(k, o) : "", f !== null && Math.abs(f) >= 0.05 && h("small", {}, ` ${f > 0 ? "+" : "−"}%${sayi(Math.abs(f), 1)}`)); })); })])))),
+    ...Object.keys(OLCULER).filter((o) => son.some((k) => k?.olcu[o] != null)).map((o) => { const ilk = son[0]?.olcu[o]; return h("tr", {}, h("td", { class: "yazi" }, `${OLCULER[o][0]} (${obirim(o)})`), son.map((k, i) => { const x = k?.olcu[o], f = i && k && son[0] && !(DONEMLIK.includes(o) && donemFarki(son[0], k)) && x != null && ilk != null && OLCULER[o][1] !== "%" && Math.abs(ilk) > 1e-9 ? 100 * (x - ilk) / Math.abs(ilk) : null; return h("td", {}, k ? yaz(k, o) : "", f !== null && Math.abs(f) >= 0.05 && h("small", {}, ` ${f > 0 ? "+" : "−"}%${sayi(Math.abs(f), 1)}`)); })); })])))),
     not("Her senaryonun o türdeki son çalıştırmasıdır. Sonradan değiştirilen girdiler için hesabı yineleyin; yüzdeler ilk senaryoya göredir. Dönemi ilk senaryodan farklı olan üretim ve gelir için yüzde yazılmaz."));
 }

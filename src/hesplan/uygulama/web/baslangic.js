@@ -4,18 +4,19 @@ import { ikon } from "./ikon.js";
 import { serit as yeniSurum } from "./yenilikler.js";
 import { aylikSeri } from "./harita.js";
 import { debiYaz, guc, ort, sonFizibilite, tesis } from "./ekranlar.js";
+import { birimli, birimi } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 export const YOLLAR = { islet: { ad: "Santralimi işlet" }, kur: { ad: "Yeni santral" } };
 // Menüde grubun altında duran değer: [metin, veri var mı]
-const para = (x) => Math.abs(x) >= 1e6 ? `${sayi(x / 1e6, 1)} mn TL` : `${sayi(x / 1e3)} bin TL`;
+const para = (x) => Math.abs(x) >= 1e6 ? `${birimli(x / 1e6, "mn TL", 1)}` : `${birimli(x / 1e3, "bin TL")}`;
 export const OZETLER = {
   proje: () => { const k = tesis().konum; return k ? [`${sayi(k.enlem, 2)}° K, ${sayi(k.boylam, 2)}° D`, true] : ["Yer seçilmedi", null]; },
-  su: () => { const t = tesis(); return [`Ortalama ${debiYaz(ort(t.akis_m3s))} m³/s`, !t.varsayim]; },
-  model: () => { const x = u.proje().santraller[u.secili()]; return [`${sayi(guc(x), guc(x) < 10 ? 1 : 0)} MW, ${sayi(x.santral.net_dusu_m)} m düşü`, !!x.santral.makine]; },
+  su: () => { const t = tesis(); return [`Ortalama ${debiYaz(ort(t.akis_m3s))} ${birimi("m³/s")}`, !t.varsayim]; },
+  model: () => { const x = u.proje().santraller[u.secili()]; return [`${birimli(guc(x), "MW", guc(x) < 10 ? 1 : 0)}, ${sayi(x.santral.net_dusu_m)} m düşü`, !!x.santral.makine]; },
   piyasa: () => { const p = u.proje().ptf; if (!p || p.sentetik) return ["Örnek fiyat", false]; const son = new Date(Date.parse(p.ilk_gun.slice(0, 10)) + (p.fiyat_tl_mwh.length / 24 - 1) * 864e5).toISOString(); return [`${p.kaynak === "epias" ? "EPİAŞ" : "PTF"}, ${son.slice(8, 10)}.${son.slice(5, 7)} gününe kadar`, true]; },
-  ekonomi: () => { const f = sonFizibilite(u.secili()); return f ? [`NPV ${sayi(f.ekonomi.npv_tl / 1e6)} mn TL`, true] : ["Para kazandırır mı?", null]; },
+  ekonomi: () => { const f = sonFizibilite(u.secili()); return f ? [`NPV ${birimli(f.ekonomi.npv_tl / 1e6, "mn TL")}`, true] : ["Para kazandırır mı?", null]; },
   plan: () => { const v = u.sonPlan(); return v ? [`${v.gunler.length} gün: ${para(v.sonuc.ozet.gelir_tl)}`, true] : ["Günlük, haftalık, aylık", null]; },
 };
 export const EKRANLAR = { genel: "Özet", denetci: "Model denetimi", kilavuz: "Kılavuz", temel: "Temel bilgiler", harita: "Harita", ag: "Santral ağı", hidroloji: "Gelen su", yagmur: "Yağmur ve kar", yagisakis: "Akış modeli", suozellik: "Suyun özellikleri", baraj: "Gövde ve göl", suyolu: "Boru", turbin: "Türbin ve jeneratör", turbinici: "Türbinin içi", dinamik: "Santral dinamiği", sebeke: "Şebeke bağlantısı", taskin: "Taşkın", piyasa: "Piyasa fiyatları", ptf: "PTF tahmini", takvim: "Günlük, haftalık, aylık plan", gunici: "Şu andan sonrası", teklif: "Satış teklifi", kotlar: "Göl kotları", scada: "SCADA", govde: "Gövde hesabı", karne: "Tahmin karnesi", denge: "Denge bacası", sudegeri: "Suyun değeri", gip: "Gün içi piyasası", takip: "Plan ve gerçek", bakim: "Bakım zamanı", fizibilite: "Kârlılık", tasarim: "En kârlı boyut", finans: "Kredi ve YEKDEM", izin: "İzinler", ayarlar: "Hesap ayarları", gecmis: "Geçmiş ve yedek", kosular: "Çalıştırma geçmişi", grafikler: "Sonuç grafikleri", sonuc: "Simülasyon sonucu", senaryolar: "Senaryo listesi", kiyas: "Karşılaştırma", tarama: "Tarama ve belirsizlik", veri: "Saatlik model", ekonomi: "Ayrıntılı ekonomi" };
@@ -46,7 +47,7 @@ export async function baslangicEkrani() {
           h("button", { class: "ana", onclick: isle(() => u.yeniYol("islet", "temel")) }, "Santral bilgilerimi gir"), h("button", { onclick: isle(() => u.yeniYol("islet", "harita")) }, "Santralimi haritada bul")),
         tur("tasarim", "Yeni santral mantıklı mı?", "Kurulacak santralin üretimi, maliyeti ve kârlılığı. Yer seçerek veya bilinen değerlerle başlanır.",
           h("button", { class: "ana", onclick: isle(() => u.yeniYol("kur", "temel")) }, "Konum olmadan, değerlerle başla"), h("button", { onclick: isle(() => u.yeniYol("kur", "harita")) }, "Haritadan yer seç")),
-        h("section", { class: "calisma-turu" }, ikon("baraj"), h("div", {}, h("h3", {}, "Şablondan başla"), h("p", {}, "Değerler örnektir, gerçek bir santrali göstermez."), h("div", { class: "sablonlar" }, SABLONLAR.map((x) => h("button", { onclick: isle(() => sablonAc(x)) }, h("b", {}, x[0]), h("small", {}, `${sayi(x[2].mw)} MW, ${sayi(x[2].dusu_m)} m. ${x[1]}`))))))),
+        h("section", { class: "calisma-turu" }, ikon("baraj"), h("div", {}, h("h3", {}, "Şablondan başla"), h("p", {}, "Değerler örnektir, gerçek bir santrali göstermez."), h("div", { class: "sablonlar" }, SABLONLAR.map((x) => h("button", { onclick: isle(() => sablonAc(x)) }, h("b", {}, x[0]), h("small", {}, `${birimli(x[2].mw, "MW")}, ${sayi(x[2].dusu_m)} m. ${x[1]}`))))))),
       h("div", { class: "kart" }, h("h2", {}, "Son projeler"),
         kayitlar.length ? h("table", { class: "son-projeler" }, h("tbody", {}, kayitlar.slice(0, 8).map((k) => h("tr", {}, h("td", {}, h("button", { class: "sade", "data-proje": k.ad, onclick: isle(() => u.projeAc(k.ad)) }, k.ad)), h("td", {}, tarih(k.zaman)))))) : h("p", { class: "not" }, "Henüz kayıtlı proje yok. Kaydettiğiniz projeler burada görünür."),
         h("div", { class: "ust alt-secenek" }, h("button", { onclick: isle(() => u.projeSec(false)) }, "Kayıtlı proje aç"), h("button", { onclick: isle(() => u.projeSec(true)) }, "Örnek projeyle dene")))),

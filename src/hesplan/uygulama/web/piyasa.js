@@ -2,6 +2,7 @@
 import { cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, kart, not, olcu, ort } from "./ekranlar.js";
 import { dosyaDugmesi, gunEkle, tarihYaz } from "./ptf.js";
+import { birimli, birimIkili } from "./olcu.js";
 
 let u, gun = 7, calisan = null, oturum = null, sonAlma = 0, tahmin = null;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -68,11 +69,11 @@ async function ikiGun(v) {
   if (!bugun && !yarin) return null;
   const etiket = { kesin: ["iyi", "Yarın açıklandı"], on: ["orta", "Yarın açıklandı, itiraz süresi bitmedi"], tahmin: ["mavi", "Yarın henüz açıklanmadı, tahmin"] }[durum] ?? ["orta", "Yarın bilinmiyor"];
   const uc = (d) => { const s = d.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]); return [s[0], s[23]]; }, bos = Array(24).fill(NaN);
-  const kutu = (ad, gunu, d) => d && h("div", { class: "gun-ozet" }, h("b", {}, `${ad}, ${tarihYaz(gunu)}`), h("div", { class: "olculer" }, olcu("Ortalama", sayi(ort(d)), "TL/MWh"), olcu("En pahalı saat", saatler[uc(d)[1][1]], `${sayi(uc(d)[1][0])} TL`), olcu("En ucuz saat", saatler[uc(d)[0][1]], `${sayi(uc(d)[0][0])} TL`)));
+  const kutu = (ad, gunu, d) => d && h("div", { class: "gun-ozet" }, h("b", {}, `${ad}, ${tarihYaz(gunu)}`), h("div", { class: "olculer" }, olcu("Ortalama", ...birimIkili(ort(d), "TL/MWh")), olcu("En pahalı saat", saatler[uc(d)[1][1]], `${birimli(uc(d)[1][0], "TL")}`), olcu("En ucuz saat", saatler[uc(d)[0][1]], `${birimli(uc(d)[0][0], "TL")}`)));
   return kart(null, h("div", { class: "ust" }, h("h2", {}, "Bugün ve yarın"), h("span", { class: `rozet ${etiket[0]}` }, etiket[1])), h("div", { class: "ikili sikisik" }, kutu("Bugün", v.bugun.gun, bugun), kutu("Yarın", v.yarin.gun, yarin)),
     zamanGrafikleri(saatler, [{ ad: "Saatlik PTF", birim: "TL/MWh", basamak: 0, boy: 210, bant, seriler: [{ ad: "Bugün", renk: RENK.soluk, veri: bugun ?? bos }, { ad: durum === "tahmin" ? "Yarın (tahmin)" : "Yarın", renk: RENK.mavi, veri: yarin ?? bos }] }]).el,
     h("details", {}, h("summary", {}, "Saat saat tablo"), h("div", { class: "tablo" }, h("table", { class: "saatlik" }, h("thead", {}, h("tr", {}, h("th", {}, "Saat"), saatler.map((x) => h("th", {}, x.slice(0, 2))))), h("tbody", {}, [["Bugün", bugun], ["Yarın", yarin]].map(([ad, d]) => d && h("tr", {}, h("td", {}, ad), d.map((x) => h("td", {}, sayi(x))))))))),
-    durum === "tahmin" && tahmin.r.mae !== null && not(`Geçmişteki denemelerde ortalama hata ${sayi(tahmin.r.mae)} TL/MWh.`),
+    durum === "tahmin" && tahmin.r.mae !== null && not(`Geçmişteki denemelerde ortalama hata ${birimli(tahmin.r.mae, "TL/MWh")}.`),
     h("div", { class: "ust", style: "margin-top:10px" }, h("button", { class: "ana", onclick: () => u.git("takvim") }, "Bu fiyatla simüle et"), durum === "tahmin" && h("button", { onclick: () => u.git("ptf") }, "Saat saat tahmin tablosu")));
 }
 

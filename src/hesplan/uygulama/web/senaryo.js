@@ -5,6 +5,7 @@ import { ciftEksen, RENKLER } from "./cizelge.js";
 import { cubuk, h, sayi } from "./grafik.js";
 import { planKiyasi } from "./kosular.js";
 import { bag, kollu } from "./topoloji.js";
+import { birimi, basligi, seriCevir, olcuDeger } from "./olcu.js";
 
 let u;
 const MN = 1e6;
@@ -109,7 +110,7 @@ export function senaryolarEkrani() {
   });
   return [baslik("kiyas", "Senaryolar", h("button", { onclick: u.dene(() => kopyala(a)) }, "Açık senaryoyu kopyala")),
     not("Her senaryonun girdileri ayrıdır. Bir kopyada yaptığınız değişiklik öbür senaryoları etkilemez. Bütün ekranlar açık senaryoyu gösterir."),
-    kart(null, h("div", { class: "tablo" }, h("table", { class: "senaryolar" }, h("thead", {}, h("tr", {}, ["Çöz", "Senaryo", "Saatlik model sonucu", "Gelir TL", ""].map((x) => h("th", {}, x)))), h("tbody", {}, satirlar))),
+    kart(null, h("div", { class: "tablo" }, h("table", { class: "senaryolar" }, h("thead", {}, h("tr", {}, ["Çöz", "Senaryo", "Saatlik model sonucu", "Gelir TL", ""].map((x) => h("th", {}, basligi(x))))), h("tbody", {}, satirlar))),
       h("div", { class: "ust", style: "margin-top:12px" }, coz, h("button", { disabled: p.calismalar.length < 2, onclick: () => u.git("kiyas") }, "Karşılaştır"),
         is && h("progress", { max: is.toplam, value: is.biten, "aria-label": "Çözülen senaryo" }), is && h("span", {}, `${is.biten} / ${is.toplam} bitti`))),
     p.senaryolar.length > 1 && planKiyasi(p.senaryolar.map((s) => s.ad)), p.senaryolar.length > 1 && farkKarti(a)];
@@ -186,20 +187,20 @@ function kiyasGrafikleri(liste, satirlar) {
     const [ad, birim, al] = SERI[cizim.seri], ham = liste.map((c) => al(c.sonuc.santraller[cizim.santral])), zaman = liste[0].sonuc.zaman;
     if (cizim.aralik?.[1] > zaman.length) cizim.aralik = null;
     const seriler = (cizim.fark ? ham.slice(1).map((v) => v.map((x, i) => x - ham[0][i])) : ham).map((veri, k) => ({ ad: `${sonucAdi(liste[k + (cizim.fark ? 1 : 0)])}${cizim.fark ? " farkı" : ""}`, birim, veri, eksen: "sol", renk: RENKLER[(k + (cizim.fark ? 1 : 0)) % RENKLER.length] }));
-    yer.replaceChildren(...(ayni ? [ciftEksen({ ad: cizim.fark ? `${ad}, ${sonucAdi(liste[0])} sonucundan farkı` : ad, zaman, liste: seriler, aralik: cizim.aralik, araligiSec: (x) => { cizim.aralik = x; ciz(); } }), not("Yakınlaşmak için sürükleyin, dönmek için çift tıklayın.")] : [not("Zamanları aynı olmayan sonuçlar üst üste çizilmez.")]));
+    yer.replaceChildren(...(ayni ? [ciftEksen({ ad: cizim.fark ? `${ad}, ${sonucAdi(liste[0])} sonucundan farkı` : ad, zaman, liste: seriler.map(seriCevir), aralik: cizim.aralik, araligiSec: (x) => { cizim.aralik = x; ciz(); } }), not("Yakınlaşmak için sürükleyin, dönmek için çift tıklayın.")] : [not("Zamanları aynı olmayan sonuçlar üst üste çizilmez.")]));
     const g = sayisal[cizim.gosterge];
     cubukYeri.replaceChildren(...(g ? [cubuk({ baslik: g[0], birim: g[1], basamak: g[3], etiketler: liste.map((c, i) => `${i + 1}`), seriler: [{ ad: g[0], renk: RENKLER[0], veri: g[2] }] }), h("ol", { class: "not" }, liste.map((c) => h("li", {}, sonucAdi(c))))] : []));
   }
   const kutu = h("input", { type: "checkbox", checked: cizim.fark, onchange: () => { cizim.fark = kutu.checked; ciz(); } });
   ciz();
-  return h("div", { id: "kiyas-grafik" }, kart(null, h("div", { class: "ust" }, h("h2", {}, "Üst üste"), sec("Çizilen seri", Object.entries(SERI).map(([k, [ad, birim]]) => [k, `${ad} (${birim})`]), cizim.seri, (x) => { cizim.seri = x; }), n > 1 && sec("Çizilen santral", liste[0].sonuc.santraller.slice(0, n).map((s, i) => [i, s.ad ?? `${i + 1}. santral`]), cizim.santral, (x) => { cizim.santral = +x; }), h("label", { class: "kutu" }, kutu, h("span", {}, "Yalnız farkı çiz"))), yer),
-    sayisal.length > 0 && kart(null, h("div", { class: "ust" }, h("h2", {}, "Gösterge"), sec("Çubukla çizilen gösterge", sayisal.map(([ad, birim], i) => [i, `${ad}${birim ? ` (${birim})` : ""}`]), cizim.gosterge, (x) => { cizim.gosterge = +x; })), cubukYeri));
+  return h("div", { id: "kiyas-grafik" }, kart(null, h("div", { class: "ust" }, h("h2", {}, "Üst üste"), sec("Çizilen seri", Object.entries(SERI).map(([k, [ad, birim]]) => [k, `${ad} (${birimi(birim)})`]), cizim.seri, (x) => { cizim.seri = x; }), n > 1 && sec("Çizilen santral", liste[0].sonuc.santraller.slice(0, n).map((s, i) => [i, s.ad ?? `${i + 1}. santral`]), cizim.santral, (x) => { cizim.santral = +x; }), h("label", { class: "kutu" }, kutu, h("span", {}, "Yalnız farkı çiz"))), yer),
+    sayisal.length > 0 && kart(null, h("div", { class: "ust" }, h("h2", {}, "Gösterge"), sec("Çubukla çizilen gösterge", sayisal.map(([ad, birim], i) => [i, `${ad}${birim ? ` (${birimi(birim)})` : ""}`]), cizim.gosterge, (x) => { cizim.gosterge = +x; })), cubukYeri));
 }
-const hucre = (x, basamak) => x === null || x === undefined ? "yeniden çözün" : typeof x === "number" ? sayi(x, basamak) : x;
+const hucre = (x, basamak, birim) => x === null || x === undefined ? "yeniden çözün" : typeof x === "number" ? olcuDeger(x, birim, basamak) : x;
 const oran = (x, ilk) => typeof x === "number" && typeof ilk === "number" && Math.abs(ilk) > 1e-9 && x !== ilk ? 100 * (x - ilk) / Math.abs(ilk) : null;
 export function kiyasEkrani() {
   const p = u.proje(), liste = kiyasListesi(), satirlar = gostergeler(liste), uyari = uyarilar(liste);
-  const satir = ([ad, birim, d, basamak, fark]) => h("tr", {}, h("td", {}, ad + (birim ? ` (${birim})` : "")), d.map((x, i) => { const f = fark && i ? oran(x, d[0]) : null; return h("td", {}, hucre(x, basamak), f !== null && h("small", {}, ` ${f > 0 ? "+" : "−"}%${sayi(Math.abs(f), 1)}`)); }));
+  const satir = ([ad, birim, d, basamak, fark]) => h("tr", {}, h("td", {}, ad + (birim ? ` (${d.some((x) => /\d \/ /.test(x)) ? birim : birimi(birim)})` : "")), d.map((x, i) => { const f = fark && i ? oran(x, d[0]) : null; return h("td", {}, hucre(x, basamak, birim), f !== null && h("small", {}, ` ${f > 0 ? "+" : "−"}%${sayi(Math.abs(f), 1)}`)); }));
   const yatirim = yatirimSatirlari(liste);
   const farkli = girdiTablosu(liste), basliklar = (ilk) => h("thead", {}, h("tr", {}, h("th", {}, ilk), liste.map((c) => h("th", {}, sonucAdi(c)))));
   const secim = h("details", { class: "kart" }, h("summary", {}, `Karşılaştırılan sonuçlar: ${liste.length} / ${p.calismalar.length}`), p.calismalar.map((c) => {

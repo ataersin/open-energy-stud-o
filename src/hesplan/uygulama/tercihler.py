@@ -10,6 +10,11 @@ SECENEKLER = {
     "tema": ("sistem", "acik", "koyu"),
     "gunluk": (True, False),
     "guncelleme": (True, False),  # açılışta yeni sürüme bakılsın mı
+    # Gösterim birimleri; hesap ve proje dosyası bunlardan etkilenmez
+    "debi": ("m3s", "ls"),
+    "hacim": ("hm3", "binm3"),
+    "guc": ("mw", "kw"),
+    "para": ("tl", "usd"),
 }
 
 

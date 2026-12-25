@@ -3,6 +3,7 @@ import { h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, golEgrisi, guc, kart, not, olcu, secim, tesis } from "./ekranlar.js";
 import { olcumAni, olcumSorunu, saatYaz, zamanNotu } from "./olcumkural.js";
 import { sayiUyarisi } from "./sayioku.js";
+import { birimIkili } from "./olcu.js";
 
 const SINYAL = { kot: ["Göl kotu", "m", RENK.mavi], akis: ["Gelen akış", "m³/s", RENK.mavi], guc: ["Santral gücü", "MW", RENK.turuncu], unite: ["Çalışan ünite", "adet", RENK.koyu] };
 const BICIM = [["float32", "Ondalıklı, 32 bit"], ["int16", "Tam, 16 bit"], ["uint16", "Tam, 16 bit, eksisiz"], ["int32", "Tam, 32 bit"], ["uint32", "Tam, 32 bit, eksisiz"]];
@@ -77,7 +78,7 @@ export function scadaEkrani() {
     kimligiDenetle();
     const d = son?.deger ?? {}, sorun = son && aktarimSorunu(son);
     yer.replaceChildren(...[hataYazi && h("p", { class: "bilgi hata" }, hataYazi),
-      son && h("div", { class: "olculer" }, Object.entries(SINYAL).filter(([k]) => d[k] !== undefined).map(([k, [ad, birim]]) => olcu(ad, sayi(d[k], k === "unite" ? 0 : k === "kot" ? 2 : 1), birim)), d.kot !== undefined && kotUygun(d.kot) && olcu("Göl hacmi", sayi(hacim(d.kot), 2), "hm³")),
+      son && h("div", { class: "olculer" }, Object.entries(SINYAL).filter(([k]) => d[k] !== undefined).map(([k, [ad, birim]]) => olcu(ad, sayi(d[k], k === "unite" ? 0 : k === "kot" ? 2 : 1), birim)), d.kot !== undefined && kotUygun(d.kot) && olcu("Göl hacmi", ...birimIkili(hacim(d.kot), "hm³", 2))),
       son && not(`Ölçüm zamanı ${saatYaz(son.zaman)} (Türkiye saati). ${zamanNotu(son)}${Object.entries(son.hata).map(([k, e]) => ` ${SINYAL[k][0]} okunamadı: ${e}.`).join("")}`),
       d.kot !== undefined && !kotUygun(d.kot) && h("p", { class: "bilgi hata" }, `Göl kotu ${sayi(d.kot, 2)} m bu projenin gölüne uymuyor: ${sayi(dere(), 1)} ile ${sayi(dere() + golEgrisi().at(-1)[1], 1)} m arasında olmalı. Dere kotunu Göl kotları ekranında, çarpanı yukarıda denetleyin. Plana yazılmaz.`),
       !son && !hataYazi && not("Henüz okunmadı. Şimdi oku düğmesine basın."),

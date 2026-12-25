@@ -4,6 +4,7 @@ import { h, sayi } from "./grafik.js";
 import { BICIM, santralKur, yol } from "./baslangic.js";
 import { akisiYaz, baslik, bilgi, boruOner, boyutla, bulunan, dayanak, debiYaz, DEGER, guc, gucAl, hatKaybiOner, IZINLER, kart, not, olcu, olcekle, ort, ortaSeviye, REJIM, tesis, turetildi, yazildi } from "./ekranlar.js";
 import { kaynagi } from "./uniteler.js";
+import { birimli, birimIkili, birimi, olcuDeger } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -49,7 +50,7 @@ export function oneriler(ekran, i = u.secili()) {
     if (!t.konum && !t.rejim) ekle("Akışın aylara dağılımı genel bir biçim. Aşağıdan bölgeyi seçin veya haritadan yer seçin.");
     if (!t.olculmus && !t.varsayim) ekle("Akış bir tahmindir. Akım gözlem istasyonu verisi varsa aylık değerleri ondan yazın; sonucu en çok bu değer değiştirir.");
   } else if (ekran === "baraj") {
-    if (r.maks_hm3 > o * 31.5) ekle(`Göl, bir yılda gelen sudan (${sayi(o * 31.536, 1)} hm³) büyük. Bu göl hiç dolmayabilir; hacmi veya yüksekliği denetleyin.`);
+    if (r.maks_hm3 > o * 31.5) ekle(`Göl, bir yılda gelen sudan (${birimli(o * 31.536, "hm³", 1)}) büyük. Bu göl hiç dolmayabilir; hacmi veya yüksekliği denetleyin.`);
     if (r.maks_hm3 - r.min_hm3 < 1e-6) ekle("Kullanılabilir göl hacmi yok: santral geleni hemen çevirir, pahalı saati bekleyemez.");
     if (t.baraj.egri == null && !t.konum) ekle("Göl hacmi V biçimli vadi kabulüyle bulunur. Yer haritadan seçilirse gerçek arazi kullanılır.");
   } else if (ekran === "suyolu") {
@@ -64,7 +65,7 @@ export function oneriler(ekran, i = u.secili()) {
   } else if (ekran === "sebeke") {
     const mw = guc(s), kv = mw > 40 ? 154 : 34.5;
     if (st.iletim_kaybi_orani == null) ekle("İletim kaybı yazılmadı, sıfır sayılıyor.", { eksik: true, oto: true, ad: "Kaybı hesapla", is: () => hatKaybiOner(i) });
-    if (t.hat.kv < 100 !== kv < 100) ekle(`${sayi(mw, 0)} MW için genellikle ${sayi(kv, kv % 1 ? 1 : 0)} kV kullanılır.`, { ad: "Gerilimi değiştir", is: async () => { u.degistir(() => { t.hat.kv = kv; }); await hatKaybiOner(i); } });
+    if (t.hat.kv < 100 !== kv < 100) ekle(`${birimli(mw, "MW", 0)} için genellikle ${sayi(kv, kv % 1 ? 1 : 0)} kV kullanılır.`, { ad: "Gerilimi değiştir", is: async () => { u.degistir(() => { t.hat.kv = kv; }); await hatKaybiOner(i); } });
     if (t.hat.km === 10) ekle("Hat uzunluğu 10 km varsayıldı. Harita en yakın iletim hattını bulur.", { ad: "Haritayı aç", is: () => u.git("harita") });
   } else if (ekran === "piyasa" && (!u.proje().ptf || u.proje().ptf.sentetik)) ekle("Fiyatlar örnektir. Gerçek PTF için EPİAŞ hesabınızla bağlanın veya fiyat listesini yapıştırın.", { eksik: true });
   return L;
@@ -103,7 +104,7 @@ export function oneriSeridi(ekran) {
   const l = oneriler(ekran), dolan = tahminler(ekran), t = tesis(), onayli = t.onay?.[ekran];
   if (ekran === "piyasa" && !l.length) return null;
   return h("section", { class: "kart oneri", "aria-label": "Öneriler" },
-    (dolan.length > 0 || l.length > 0) && h("ul", {}, dolan.map(([ad, x, birim, y]) => h("li", { class: "dolan" }, h("span", {}, h("b", {}, `${ad} ${sayi(x, x < 10 ? 2 : 1)} ${birim}: `), `uygulamanın ${y.kaynak === "tahmin" ? "tahmini" : "hesabı"}. ${y.neden}`))),
+    (dolan.length > 0 || l.length > 0) && h("ul", {}, dolan.map(([ad, x, birim, y]) => h("li", { class: "dolan" }, h("span", {}, h("b", {}, `${ad} ${birimli(x, birim, x < 10 ? 2 : 1)}: `), `uygulamanın ${y.kaynak === "tahmin" ? "tahmini" : "hesabı"}. ${y.neden}`))),
       l.map((o) => h("li", { class: o.eksik ? "eksik" : null }, h("span", {}, o.metin), o.is && h("button", { onclick: u.dene(async () => { await o.is(); u.ciz(); }) }, o.ad)))),
     ekran !== "piyasa" && h("div", { class: "ust" }, h("span", { class: "not" }, onayli ? "Bu ekranı kontrol ettiniz." : l.some((o) => o.eksik) ? "Eksik değer var." : "Değerler doğruysa işaretleyin; menüde tamam görünür."), h("button", { class: "sag" + (onayli ? " sade" : ""), "aria-pressed": String(!!onayli), onclick: () => { u.degistir(() => { (t.onay ??= {})[ekran] = !onayli; }); u.ciz(); } }, onayli ? "İşareti kaldır" : "Kontrol ettim")));
 }
@@ -121,11 +122,11 @@ export function adimCubugu(ekran, adlar) {
 export function ozetSatirlari() {
   const s = santral(), st = s.santral, m = st.makine, t = tesis(), r = s.rezervuar, p = u.proje(), o = ort(t.akis_m3s), [n, hepsi] = izinSayisi(t);
   const metin = {
-    temel: `${sayi(guc(s), guc(s) < 10 ? 2 : 1)} MW, düşü ${sayi(st.net_dusu_m, 1)} m`,
-    hidroloji: `Ortalama ${debiYaz(o)} m³/s, yılda ${sayi(o * 31.536, o < 1 ? 1 : 0)} hm³`,
-    baraj: `${sayi(t.baraj.yukseklik_m, 0)} m ${t.baraj.tip === "beton" ? "beton" : "dolgu"} gövde, dolu göl ${sayi(r.maks_hm3, r.maks_hm3 < 10 ? 2 : 0)} hm³`,
+    temel: `${birimli(guc(s), "MW", guc(s) < 10 ? 2 : 1)}, düşü ${sayi(st.net_dusu_m, 1)} m`,
+    hidroloji: `Ortalama ${debiYaz(o)} ${birimi("m³/s")}, yılda ${birimli(o * 31.536, "hm³", o < 1 ? 1 : 0)}`,
+    baraj: `${sayi(t.baraj.yukseklik_m, 0)} m ${t.baraj.tip === "beton" ? "beton" : "dolgu"} gövde, dolu göl ${birimli(r.maks_hm3, "hm³", r.maks_hm3 < 10 ? 2 : 0)}`,
     suyolu: m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap, ${sayi(m.boru_boyu_m, 0)} m boy` : m?.boru_kaybi_m != null ? `Kayıp ${sayi(m.boru_kaybi_m, 1)} m` : "Yazılmadı",
-    turbin: m ? `${m.uniteler ? `${m.uniteler.length} farklı ünite` : `${m.unite_sayisi ?? 1} ünite, ${TIP[m.turbin_tipi] ?? m.turbin_tipi}`}, türbin debisi ${sayi(st.turbin_maks_m3s, 1)} m³/s` : `Tip seçilmedi, türbin debisi ${sayi(st.turbin_maks_m3s, 1)} m³/s`,
+    turbin: m ? `${m.uniteler ? `${m.uniteler.length} farklı ünite` : `${m.unite_sayisi ?? 1} ünite, ${TIP[m.turbin_tipi] ?? m.turbin_tipi}`}, türbin debisi ${birimli(st.turbin_maks_m3s, "m³/s", 1)}` : `Tip seçilmedi, türbin debisi ${birimli(st.turbin_maks_m3s, "m³/s", 1)}`,
     sebeke: `${sayi(t.hat.kv, t.hat.kv % 1 ? 1 : 0)} kV, ${sayi(t.hat.km, 1)} km${st.iletim_kaybi_orani == null ? "" : `, kayıp %${sayi(100 * st.iletim_kaybi_orani, 1)}`}`,
     piyasa: p.ptf && !p.ptf.sentetik ? `${sayi(p.ptf.fiyat_tl_mwh.length / 24)} günlük fiyat geçmişi` : "Örnek fiyat",
     izin: `${n} / ${hepsi} onaylandı`,
@@ -146,7 +147,7 @@ export async function temelEkrani() {
 }
 function satir([k, ad, birim, aciklama], deger, tahmin, yaz, harita) {
   const el = u.sayiAlani({ ad, birim, alt: 0.0001, bos: true, ipucu: aciklama, onEk: "tb", deger, yaz }), kutu = el.querySelector("input");
-  if (deger == null && tahmin) kutu.placeholder = sayi(tahmin.deger, tahmin.deger < 1 ? 3 : tahmin.deger < 100 ? 2 : 0);
+  if (deger == null && tahmin) kutu.placeholder = olcuDeger(tahmin.deger, birim, tahmin.deger < 1 ? 3 : tahmin.deger < 100 ? 2 : 0);
   const kaynak = deger != null ? harita ? ["harita", "Haritadan"] : ["siz", "Sizin"] : tahmin ? [tahmin.kaynak, { hesap: "Hesaplandı", tahmin: "Tahmin" }[tahmin.kaynak]] : ["yok", "Boş"];
   return h("div", { class: "temel-satir", "data-alan": k }, el, h("span", { class: `etiket ${kaynak[0]}` }, kaynak[1]), h("small", {}, deger == null && tahmin ? tahmin.neden : aciklama));
 }
@@ -172,7 +173,7 @@ async function taslakEkrani() {
     h("div", { class: "izgara temel" }, kart("Santral", h("div", { class: "alan genis" }, h("label", { for: "tb-ad" }, "Ad"), ad), ...ALANLAR.map((a) => satir(a, t[a[0]] ?? null, v?.alanlar[a[0]], yaz(a[0]), t.haritadan?.includes(a[0])))),
       h("div", {}, kart("Nerede? (isteğe bağlı)", bolgeSecimi(t.rejim, (x) => { u.degistir(() => { if (x) t.rejim = x; else delete t.rejim; }); u.ciz(); }), konumAlani(t, "enlem", "Enlem", 34, 44), konumAlani(t, "boylam", "Boylam", 24, 46), not(t.enlem && t.boylam ? "Model kurulurken bu noktanın yağış ve sıcaklığı alınır; akış aylara buna göre dağıtılır." : "Akışın aylara dağılımı bölgenin tipik yılından alınır. Enlem ve boylam yazılırsa o yerin yağışı kullanılır.")),
         kart("Modeli kur", sorun ? bilgi(sorun) : !v ? not("Önce güç, türbin debisi veya ortalama akışı yazın.") : [
-          h("div", { class: "olculer" }, olcu("Güç", sayi(v.alanlar.mw.deger, 1), "MW"), olcu("Türbin", `${v.unite_sayisi} x ${TIP[v.turbin_tipi]}`), olcu("Bir açılışın gideri", sayi(v.start_gideri_tl), "TL")), ...v.uyarilar.map(bilgi)],
+          h("div", { class: "olculer" }, olcu("Güç", ...birimIkili(v.alanlar.mw.deger, "MW", 1)), olcu("Türbin", `${v.unite_sayisi} x ${TIP[v.turbin_tipi]}`), olcu("Bir açılışın gideri", ...birimIkili(v.start_gideri_tl, "TL"))), ...v.uyarilar.map(bilgi)],
           h("button", { class: "ana buyuk", disabled: !v, onclick: kur2 }, "Modeli kur"), v && not("Boş bıraktıklarınız soldaki gri değerlerle doldurulur ve tahmin diye işaretlenir."))))];
 }
 async function modeliKur(t, v, bekle) {

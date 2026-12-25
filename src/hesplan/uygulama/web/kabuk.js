@@ -9,6 +9,7 @@ import { aracCiz, ekranEngeli } from "./komutlar.js";
 import { ikon } from "./ikon.js";
 import { acikMi, dizi, durum, DURUM_ADI } from "./temel.js";
 import { kaynagi } from "./uniteler.js";
+import { birimli } from "./olcu.js";
 
 let u;
 const $ = (secici) => document.querySelector(secici);
@@ -95,10 +96,10 @@ export function agacCiz() {
 // ---- Ana göstergeler ----
 // Yalnız güncel hesapların değeri yazılır; hesaplanmamış değer çizgi olarak görünür ve kendi ekranını açar
 function gostergeCiz() {
-  const p = u.proje(), i = u.secili(), s = p.santraller[i], plan = p.taslak ? null : u.sonPlan(), f = p.taslak ? null : sonFizibilite(i), r = s.rezervuar, mn = (x) => `${sayi(x / 1e6, Math.abs(x) < 1e8 ? 1 : 0)} mn TL`;
+  const p = u.proje(), i = u.secili(), s = p.santraller[i], plan = p.taslak ? null : u.sonPlan(), f = p.taslak ? null : sonFizibilite(i), r = s.rezervuar, mn = (x) => `${birimli(x / 1e6, "mn TL", Math.abs(x) < 1e8 ? 1 : 0)}`;
   const sure = plan && (plan.gunler.length === 1 ? "24 saat" : `${plan.gunler.length} gün`), yok = "–";
   const kutular = p.taslak ? [] : [
-    ["Kurulu güç", `${sayi(guc(s), guc(s) < 10 ? 2 : 1)} MW`, "turbin"],
+    ["Kurulu güç", `${birimli(guc(s), "MW", guc(s) < 10 ? 2 : 1)}`, "turbin"],
     ["Göl", `%${sayi(100 * (plan ? plan.gunler.at(-1).son_hacim_hm3 : r.baslangic_hm3) / r.maks_hm3)} ${plan ? "dönem sonu" : "başta"}`, "kotlar"],
     [sure ? `Üretim, ${sure}` : "Plan üretimi", plan ? `${sayi(plan.sonuc.ozet.enerji_mwh)} MWh` : yok, "takvim"],
     [sure ? `Gelir, ${sure}` : "Plan geliri", plan ? mn(plan.sonuc.ozet.gelir_tl) : yok, "takvim"],
@@ -173,7 +174,7 @@ function ozellikSekmesi() {
     ...(m?.uniteler ? [kaynagi(st)] : [alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }, () => yazildi(i, "debi_m3s")), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })]),
     alan(r, "min_hm3", { ad: "En az göl hacmi", birim: "hm³", ust: r.maks_hm3 }), alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, ust: 100 }, () => akisiYaz(i)),
     ...(!m || m.uniteler ? [] : [alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), alan(m, "start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", bos: true })]),
-    h("h2", {}, "Hesaplanan"), oku("Hesaplanan en büyük güç", `${sayi(guc(s), 1)} MW`, "turbin"), oku("Hesaplanan en büyük net güç", `${sayi(netGuc(s), 1)} MW`, "sebeke"), t.etiket_mw && oku("Etiket gücü", `${sayi(t.etiket_mw, 1)} MW`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${sayi(r.maks_hm3, 2)} hm³`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];
+    h("h2", {}, "Hesaplanan"), oku("Hesaplanan en büyük güç", `${birimli(guc(s), "MW", 1)}`, "turbin"), oku("Hesaplanan en büyük net güç", `${birimli(netGuc(s), "MW", 1)}`, "sebeke"), t.etiket_mw && oku("Etiket gücü", `${birimli(t.etiket_mw, "MW", 1)}`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${birimli(r.maks_hm3, "hm³", 2)}`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];
 }
 function kunyeListesi(s) {
   const k = s.veri.kunye, satirlar = [["Çözüm yöntemi", s.veri.denetim?.yontem], ["Çözüldüğü zaman", s.zaman && new Date(s.zaman).toLocaleString("tr-TR")], ["Hesap motoru", k?.motor && `Sürüm ${k.motor.surum}, ${k.motor.cozucu}, kod izi ${k.motor.parmak_izi}`], ["Kaydın parmak izi", k?.ozet]].filter(([, x]) => x);

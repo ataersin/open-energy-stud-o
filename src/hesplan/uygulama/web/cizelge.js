@@ -2,6 +2,7 @@
 import { baslik, kart, not, seviye } from "./ekranlar.js";
 import { h, s, sayi } from "./grafik.js";
 import { grafikDugmesi } from "./grafikarac.js";
+import { basamagi, seriCevir } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -18,7 +19,7 @@ function seriler(v, i) {
     ["giris", "Gelen su", "m³/s", "ort", sn.giris], ["turbin", "Türbinden geçen", "m³/s", "ort", sn.turbin], ["savak", "Savaktan geçen", "m³/s", "ort", sn.savak], ["hacim", "Göl hacmi", "hm³", "son", sn.hacim], ["doluluk", "Göl doluluğu", "%", "son", sn.hacim.map((x) => 100 * x / sn.maks_hacim)],
   ];
   if (v.sonuc.santraller.length === 1) l.push(["seviye", "Göl seviyesi (dere yatağından)", "m", "son", sn.hacim.map((x) => seviye(i, x))]);
-  return l.map(([id, ad, birim, tur, veri]) => ({ id, ad, birim, tur, veri }));
+  return l.map(([id, ad, birim, tur, veri]) => seriCevir({ id, ad, birim, tur, veri, b: basamagi(birim, birim === "TL/MWh" ? 0 : 2) }));
 }
 function topla(veri, n, tur) {
   if (n === 1) return veri;
@@ -78,7 +79,7 @@ export function ekran() {
     const liste = hepsi.filter((d) => durum.secim[d.id]).map((d, k) => ({ ...d, eksen: durum.secim[d.id], renk: RENKLER[k % RENKLER.length] })), [a, b] = durum.aralik ?? [0, zaman.length];
     if (!liste.length) { cizim.replaceChildren(not("Tablodan en az bir seri seçin.")); okuma.replaceChildren(); return tabloCiz([]); }
     const anlik = h("tbody", {});
-    const oku = (k) => anlik.replaceChildren(...liste.map((d) => { const p = d.veri.slice(a, b), t = p.reduce((x, y) => x + y, 0), bs = d.birim === "TL/MWh" ? 0 : 2; return h("tr", {}, h("td", { class: "yazi" }, h("i", { class: "seri-renk", style: `background:${d.renk}` }), `${d.ad} (${d.birim})`), h("td", {}, k === null ? "" : sayi(d.veri[k], bs)), h("td", {}, sayi(Math.min(...p), bs)), h("td", {}, sayi(t / p.length, bs)), h("td", {}, sayi(Math.max(...p), bs)), h("td", {}, d.tur === "top" ? sayi(t, bs) : "")); }));
+    const oku = (k) => anlik.replaceChildren(...liste.map((d) => { const p = d.veri.slice(a, b), t = p.reduce((x, y) => x + y, 0), bs = d.b; return h("tr", {}, h("td", { class: "yazi" }, h("i", { class: "seri-renk", style: `background:${d.renk}` }), `${d.ad} (${d.birim})`), h("td", {}, k === null ? "" : sayi(d.veri[k], bs)), h("td", {}, sayi(Math.min(...p), bs)), h("td", {}, sayi(t / p.length, bs)), h("td", {}, sayi(Math.max(...p), bs)), h("td", {}, d.tur === "top" ? sayi(t, bs) : "")); }));
     const imlecBas = h("th", {}, "İmleç");
     okuma.replaceChildren(h("div", { class: "tablo" }, h("table", { id: "cizelge-okuma" }, h("thead", {}, h("tr", {}, h("th", { class: "yazi" }, "Seri"), imlecBas, ["En az", "Ortalama", "En çok", "Toplam"].map((x) => h("th", {}, x)))), anlik)));
     oku(null);

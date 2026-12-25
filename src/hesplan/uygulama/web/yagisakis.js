@@ -2,6 +2,7 @@
 import { aylar, cubuk, egri, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { akisiYaz, baslik, bilgi, kart, not, olcu, tesis } from "./ekranlar.js";
 import { yagisAlani } from "./taskin.js";
+import { birimIkili, basligi, olcuDeger } from "./olcu.js";
 
 let u, calisan = false;
 const veriler = new Map(), sonuclar = new Map();  // yalnız bellekte; ölçümler proje dosyasına yazılmaz
@@ -12,7 +13,7 @@ const KARAR = { iyi: ["iyi", "Bu havzada kullanılabilir"], zayif: ["orta", "Yal
 const YONTEM = { model: "Ayarlanmış model", mevcut: "Uygulamanın ayarsız tahmini", normal: "Mevsim normali" };
 const DONEM = { ayar: "Ayar", dogrulama: "Model seçimi", sinama: "Sınama" };
 const okuB64 = async (f) => { const b = new Uint8Array(await f.arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
-const tablo = (bas, satirlar, id) => h("div", { class: "tablo" }, h("table", { id }, h("thead", {}, h("tr", {}, bas.map((x) => h("th", {}, x)))), h("tbody", {}, satirlar.map((r) => h("tr", {}, r.map((x) => h("td", {}, x)))))));
+const tablo = (bas, satirlar, id) => h("div", { class: "tablo" }, h("table", { id }, h("thead", {}, h("tr", {}, bas.map((x) => h("th", {}, basligi(x))))), h("tbody", {}, satirlar.map((r) => h("tr", {}, r.map((x) => h("td", {}, x)))))));
 const kosul = () => { const t = tesis(); return { alan_km2: yagisAlani().alan_km2, enlem: t.konum?.enlem ?? 39, tohum: 1 }; };
 const anahtar = () => { const v = veriler.get(yer()); return v && JSON.stringify([yer(), v.no, kosul()]); };
 let sayac = 0;
@@ -44,16 +45,16 @@ function sonuc(r) {
   const s = r.olculer.model.sinama, [renk, soz] = KARAR[r.karar], sirali = (d) => d.toSorted((a, b) => b - a), sure = (d) => { const x = sirali(d); return Array.from({ length: 100 }, (_, i) => [i + 0.5, x[Math.min(x.length - 1, Math.floor((i + 0.5) / 100 * x.length))]]); };
   const cift = r.gozlem.map((o, i) => [o, r.tahmin[i]]).filter(([o]) => o !== null);
   return [kart(null, h("div", { class: "ust" }, h("h2", {}, "Ayrılmış dönemde sınama"), h("span", { class: `rozet ${renk}`, id: "ya-karar" }, soz)),
-      h("div", { class: "olculer" }, olcu("KGE", sayi(s.kge, 2)), olcu("NSE", sayi(s.nse, 2)), olcu("Ortalama hata (RMSE)", sayi(s.rmse_m3s, 2), "m³/s"), olcu("Toplam su", yuzde(s.sapma)), olcu("En bol %10", yuzde(s.sapma_yuksek)), olcu("En kurak %30", yuzde(s.sapma_dusuk))),
+      h("div", { class: "olculer" }, olcu("KGE", sayi(s.kge, 2)), olcu("NSE", sayi(s.nse, 2)), olcu("Ortalama hata (RMSE)", ...birimIkili(s.rmse_m3s, "m³/s", 2)), olcu("Toplam su", yuzde(s.sapma)), olcu("En bol %10", yuzde(s.sapma_yuksek)), olcu("En kurak %30", yuzde(s.sapma_dusuk))),
       not("KGE ve NSE'de 1 kusursuzdur. Yüzdeler modelin ölçümden farkıdır; artı, model fazla su veriyor demektir. Bu dönem ne ayarda ne model seçiminde kullanıldı.")),
     r.uyarilar.map((x) => bilgi(x)),
     kart(null, zamanGrafikleri(r.gunler.map(tarih), [{ ad: "Debi", birim: "m³/s", basamak: 1, boy: 240, bant: { ad: "ölçümün onda sekiz olasılıkla kaldığı aralık", alt: r.az, ust: r.cok }, seriler: [{ ad: "Ölçüm", renk: RENK.koyu, veri: r.gozlem.map((x) => x ?? NaN) }, { ad: "Model", renk: RENK.mavi, veri: r.tahmin }] }]).el,
       not(`Aralık, model seçimi dönemindeki hatalardan çıkarıldı; hedef %80. Sınama döneminde ölçümlerin %${sayi(100 * r.bant_kapsama)}'i aralıkta kaldı. Hava tahmininin belirsizliği bu aralıkta yoktur, çünkü yağış ölçümden alındı.`)),
     h("div", { class: "ikili" }, kart(null, egri({ baslik: "Debi süreklilik eğrisi", birim: "m³/s", xBirim: "% zaman, bu debi aşılır", xBasamak: 0, basamak: 1, seriler: [{ ad: "Ölçüm", renk: RENK.koyu, noktalar: sure(cift.map((x) => x[0])) }, { ad: "Model", renk: RENK.mavi, noktalar: sure(cift.map((x) => x[1])) }] })),
       kart(null, cubuk({ baslik: "Aylık ortalama akış", birim: "m³/s", basamak: 1, etiketler: aylar, seriler: [{ ad: "Akış", renk: RENK.mavi, veri: r.aylik_m3s.map((x) => x ?? 0) }], not: r.karar === "kullanma" ? "Yalnız ölçüm olan günler; model bu havzada kullanılmamalı." : r.aylik_model_gunu ? `Ölçüm olan günde ölçüm; ölçümü olmayan ${sayi(r.aylik_model_gunu)} günde model.` : "Hepsi ölçüm." }), r.aylik_m3s.includes(null) ? bilgi("Bazı ayların hiç ölçümü yok ve model güvenilir değil; aylık akış santrale yazılamaz.") : h("button", { class: "ana", onclick: () => { const t = tesis(), i = u.secili(); u.degistir(() => { t.akis_m3s = r.aylik_m3s.map((x) => +x.toPrecision(4)); delete t.sureklilik_m3s; akisiYaz(i); }); u.bildir("Aylık akış santrale yazıldı."); u.ciz(); } }, "Bu aylık akışı santralde kullan"))),
-    kart("Daha basit yöntemlerle kıyas", tablo(["Yöntem", ...Object.values(DONEM).map((x) => `KGE, ${x.toLocaleLowerCase("tr")}`), "NSE, sınama", "RMSE, sınama m³/s"], Object.entries(r.olculer).map(([k, x]) => [YONTEM[k], ...Object.keys(DONEM).map((d) => sayi(x[d].kge, 2)), sayi(x.sinama.nse, 2), sayi(x.sinama.rmse_m3s, 2)]), "ya-kiyas"),
+    kart("Daha basit yöntemlerle kıyas", tablo(["Yöntem", ...Object.values(DONEM).map((x) => `KGE, ${x.toLocaleLowerCase("tr")}`), "NSE, sınama", "RMSE, sınama m³/s"], Object.entries(r.olculer).map(([k, x]) => [YONTEM[k], ...Object.keys(DONEM).map((d) => sayi(x[d].kge, 2)), sayi(x.sinama.nse, 2), olcuDeger(x.sinama.rmse_m3s, "m³/s", 2)]), "ya-kiyas"),
       not("Hepsi yalnız ayar dönemindeki ölçümlerden beslenir. Model, sınama döneminde bunlardan iyi değilse kullanılmamalıdır.")),
-    kart("Kurak ve sıcak hava denemesi", tablo(["Durum", "Ortalama akış m³/s", "Zamanın %95'inde aşılan m³/s", "Ortalamadaki değişim"], r.senaryolar.map((x) => [x.ad, sayi(x.ortalama_m3s, 2), sayi(x.q95_m3s, 2), yuzde(x.ortalama_m3s / r.senaryolar[0].ortalama_m3s - 1)]), "ya-kurak"), not("Aynı yağış günleri azaltılmış yağışla yeniden hesaplanır. İklim tahmini değildir; bitki örtüsü ve toprak aynı kalır sayılır.")),
+    kart("Kurak ve sıcak hava denemesi", tablo(["Durum", "Ortalama akış m³/s", "Zamanın %95'inde aşılan m³/s", "Ortalamadaki değişim"], r.senaryolar.map((x) => [x.ad, olcuDeger(x.ortalama_m3s, "m³/s", 2), olcuDeger(x.q95_m3s, "m³/s", 2), yuzde(x.ortalama_m3s / r.senaryolar[0].ortalama_m3s - 1)]), "ya-kurak"), not("Aynı yağış günleri azaltılmış yağışla yeniden hesaplanır. İklim tahmini değildir; bitki örtüsü ve toprak aynı kalır sayılır.")),
     h("details", { class: "kart", id: "ya-ayrinti" }, h("summary", {}, "Model, parametreler ve dönemler"), h("p", {}, `GR4J${r.kar ? " ve derece-gün kar deposu" : ", kar deposu olmadan"}. Su dengesi: yılda ${sayi(r.yillik.yagis_mm)} mm yağış, ${sayi(r.yillik.buharlasma_mm)} mm buharlaşma, ${sayi(r.yillik.alisveris_mm)} mm yeraltı alışverişi, ${sayi(r.yillik.akis_mm)} mm akış; kalan fark depolardadır.`),
       tablo(["Parametre", "Birim", "Değer", "Aranan aralık"], r.parametreler.map((x) => [x.ad, x.birim, x.deger === null ? "yok" : sayi(x.deger, 2), `${sayi(x.alt, 1)} - ${sayi(x.ust, 1)}`])),
       tablo(["Dönem", "Başı", "Sonu", "Ölçülen gün"], Object.entries(DONEM).map(([k, ad]) => [ad, ...r.donemler[k].map(tarih), sayi(r.olculer.model[k].gun)])), not("İlk yıl depoların dolması için ayrılır, hiçbir ölçüye girmez."))];

@@ -48,6 +48,8 @@ import * as topoloji from "./topoloji.js";
 import * as uniteler from "./uniteler.js";
 import * as temel from "./temel.js";
 import * as taskin from "./taskin.js";
+import * as olcum from "./olcu.js";
+import { birimli, birimIkili, birimi, carpani, basligi, olcuDeger } from "./olcu.js";
 
 const $ = (secici) => document.querySelector(secici);
 const ANAHTAR = new URLSearchParams(location.search).get("a");
@@ -175,9 +177,10 @@ function senaryoyaGec(id) {
 }
 
 // ---- Giriş kutuları ----
-function sayiAlani({ ad, birim = "", deger, yaz, carpan = 1, bos = false, alt = -Infinity, ust = Infinity, tam = false, ipucu, onEk = "a", kaydetme = false }) {  // kaydetme: değer projeye değil yalnız ekrana ait
+function sayiAlani({ ad, birim: ana = "", deger, yaz, carpan: anaCarpan = 1, bos = false, alt: anaAlt = -Infinity, ust: anaUst = Infinity, tam = false, ipucu, onEk = "a", kaydetme = false }) {  // kaydetme: değer projeye değil yalnız ekrana ait
+  const kat = carpani(ana), birim = birimi(ana), carpan = anaCarpan / kat, yuvarla = (x) => kat === 1 || !Number.isFinite(x) ? x : +x.toPrecision(6), alt = yuvarla(anaAlt * kat), ust = yuvarla(anaUst * kat);  // kutu seçilen birimle, değer hep ana birimle
   const uyari = h("span", { class: "uyari", role: "alert" }), kimlik = onEk + "-" + ad.replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ]+/g, "-");
-  const kutu = h("input", { id: kimlik, inputmode: "decimal", autocomplete: "off", value: deger == null ? "" : sayiYaz(deger / carpan) });
+  const kutu = h("input", { id: kimlik, inputmode: "decimal", autocomplete: "off", value: deger == null ? "" : sayiYaz(yuvarla(deger / carpan)) });
   kutu.addEventListener("change", () => {
     const metin = kutu.value.trim(), x = metin === "" && bos ? null : sayiOku(metin);
     let sorun = "";
@@ -193,9 +196,9 @@ function sayiAlani({ ad, birim = "", deger, yaz, carpan = 1, bos = false, alt = 
     const v = x === null ? null : +(x * carpan).toPrecision(12);
     if (kaydetme) yaz(v); else degistir(() => yaz(v));
   });
-  const aralik = h("span", { class: "aralik" }), aralikYaz = () => { const x = sayiOku(kutu.value.trim()); aralik.textContent = kutu.classList.contains("hatali") || Number.isNaN(x) ? "" : alanbilgi.aralikDisi(ad, birim, x); };
+  const aralik = h("span", { class: "aralik" }), aralikYaz = () => { const x = sayiOku(kutu.value.trim()); aralik.textContent = kutu.classList.contains("hatali") || Number.isNaN(x) ? "" : alanbilgi.aralikDisi(ad, ana, x / kat); };
   kutu.addEventListener("change", aralikYaz); aralikYaz();
-  return h("div", { class: "alan" }, h("label", { for: kimlik }, ad), alanbilgi.soruDugmesi(ad, birim, ipucu), kutu, h("span", { class: "birim" }, birim), uyari, aralik);
+  return h("div", { class: "alan" }, h("label", { for: kimlik }, ad), alanbilgi.soruDugmesi(ad, ana, ipucu), kutu, h("span", { class: "birim" }, birim), uyari, aralik);
 }
 function soru(baslik, icerik, dugmeler) {
   const d = $("dialog");
@@ -307,7 +310,7 @@ function makineKarti(t, bildirGuc) {
       const [a, u] = b.dusu_araligi_m ?? [0, Infinity], uygun = t.net_dusu_m >= a && t.net_dusu_m <= u;
       if (!b.verim.length) return sonuc.replaceChildren(h("p", { class: "bilgi" }, "Modeldeki düşüde hiçbir ünite çalışmıyor: hepsi bakımda, arızalı veya düşü sınırlarının dışında. Plan üretim yapmaz, suyu savaklar. Göl seviyesi düşüyü sınırların içine getirirse üniteler yine çalışır."));
       sonuc.replaceChildren(h("p", { class: "not", style: "margin-top:10px" }, farkli ? `Santralin yüküne göre ulaşılan en yüksek toplam verim (%). %${sayi(100 * b.en_az_debi_orani)} yükün altında hiçbir ünite çalışmaz.` : `Ünite yüküne göre toplam verim (%). Bir ünite %${sayi(100 * b.en_az_debi_orani)} yükün altında çalışmaz.`), verimCizimi(b),
-        h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, kuyruksuyunun yükselmesi ${sayi(b.kuyruk_yukselmesi_m, 2)} m, tam debide şebekeye verilen güç ${sayi(b.guc_mw, 1)} MW.${farkli ? ` Ünite etiketlerinin toplamı ${sayi(b.etiket_mw, 1)} MW.` : ""}`),
+        h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, kuyruksuyunun yükselmesi ${sayi(b.kuyruk_yukselmesi_m, 2)} m, tam debide şebekeye verilen güç ${birimli(b.guc_mw, "MW", 1)}.${farkli ? ` Ünite etiketlerinin toplamı ${birimli(b.etiket_mw, "MW", 1)}.` : ""}`),
         ...(uygun ? [] : [h("p", { class: "bilgi" }, `Bu türbin tipi genellikle ${sayi(a)}-${sayi(u)} m düşüde kullanılır. Modeldeki düşü ${sayi(t.net_dusu_m, 1)} m.`)]));
     } catch (e) { if (no === sira) sonuc.replaceChildren(h("p", { class: "bilgi hata" }, e.message)); }
   };
@@ -331,7 +334,7 @@ function makineKarti(t, bildirGuc) {
   const giderNotu = h("p", { class: "not" });
   if (m && !farkli) ekranlar.gucAl(proje.santraller[secili]).then((mw) => istek("start_gideri", { unite_mw: mw / (m.unite_sayisi ?? 1), kur_tl_usd: ekranlar.fiz().kur_tl_usd })).then(({ tl }) => {
     const x = +tl.toPrecision(2), ayni = m.start_gideri_tl === x;
-    giderNotu.replaceChildren(ayni ? "Uygulamanın tahmini (yarısı ile bir buçuk katı arasında olabilir). Bakım kaydınız varsa onu yazın." : `Uygulamanın tahmini ${sayi(x)} TL. `, ...(ayni ? [] : [h("button", { class: "sade", onclick: () => { degistir(() => { m.start_gideri_tl = x; }); ciz(); } }, "Tahmini kullan")]));
+    giderNotu.replaceChildren(ayni ? "Uygulamanın tahmini (yarısı ile bir buçuk katı arasında olabilir). Bakım kaydınız varsa onu yazın." : `Uygulamanın tahmini ${birimli(x, "TL")}. `, ...(ayni ? [] : [h("button", { class: "sade", onclick: () => { degistir(() => { m.start_gideri_tl = x; }); ciz(); } }, "Tahmini kullan")]));
   }).catch(() => {});
   const rampa = m && alan("rampa_m3s_saat", { ad: "Debi saatte en çok ne kadar değişsin", birim: "m³/s", alt: 0.001, bos: true, ipucu: "Aşağıdaki derede su aniden yükselip çekilmesin diye. Boşsa sınır yoktur. Açılan ünite en az debisine hemen geçebilir." });
   if (farkli) { setTimeout(yenile, 0); return h("div", {}, uniteler.girisKarti(t, sonuc, yenile), h("section", { class: "kart" }, rampa)); }
@@ -629,10 +632,10 @@ function sonucEkrani() {
   const r = c.sonuc, o = r.ozet, cok = r.santraller.length > 1, k = proje.calismalar.find((x) => x.id === kiyas);
   const cumleler = [];
   if (r.duz.ihlal) cumleler.push(`Suyu bekletmeden türbinlemek bu modelde sınırlara uymuyor (${r.duz.ihlal}).`);
-  else cumleler.push(`Suyu bekletmeden türbinlemeye göre ${sayi(o.gelir_tl - r.duz.gelir_tl)} TL fazla${r.duz.gelir_tl > 0 ? ` (%${sayi(100 * (o.gelir_tl / r.duz.gelir_tl - 1), 1)})` : ""}.`);
-  if (cok) cumleler.push(r.ayri_gelir_tl === null ? "Santraller ayrı ayrı planlansaydı alttaki kendi sınırlarına uyamazdı." : `Santralleri ayrı ayrı planlamaya göre ${sayi(Math.max(0, o.gelir_tl - r.ayri_gelir_tl))} TL fazla.`);
+  else cumleler.push(`Suyu bekletmeden türbinlemeye göre ${birimli(o.gelir_tl - r.duz.gelir_tl, "TL")} fazla${r.duz.gelir_tl > 0 ? ` (%${sayi(100 * (o.gelir_tl / r.duz.gelir_tl - 1), 1)})` : ""}.`);
+  if (cok) cumleler.push(r.ayri_gelir_tl === null ? "Santraller ayrı ayrı planlansaydı alttaki kendi sınırlarına uyamazdı." : `Santralleri ayrı ayrı planlamaya göre ${birimli(Math.max(0, o.gelir_tl - r.ayri_gelir_tl), "TL")} fazla.`);
   if (r.ust_sinir_tl) cumleler.push(`Bu kurallarla en iyi plandan en çok %${sayi(100 * (r.ust_sinir_tl - o.gelir_tl) / Math.max(1, Math.abs(r.ust_sinir_tl)), 2)} uzakta.`);
-  if (r.sabit_dusu_plani_tl != null && o.gelir_tl - r.sabit_dusu_plani_tl > 0.0005 * Math.abs(o.gelir_tl)) cumleler.push(`Göl seviyesini hesaba katmak ${sayi(o.gelir_tl - r.sabit_dusu_plani_tl)} TL kazandırdı.`);
+  if (r.sabit_dusu_plani_tl != null && o.gelir_tl - r.sabit_dusu_plani_tl > 0.0005 * Math.abs(o.gelir_tl)) cumleler.push(`Göl seviyesini hesaba katmak ${birimli(o.gelir_tl - r.sabit_dusu_plani_tl, "TL")} kazandırdı.`);
   const uniteli = r.santraller.some((s) => s.unite);
   const ad = h("input", { value: c.ad, "aria-label": "Çalışma adı", maxlength: 60, style: "font-size:21px;font-weight:600;border:1px solid transparent;background:none;padding:2px 4px;margin-left:-5px;border-radius:4px;width:340px" });
   ad.addEventListener("change", () => { c.ad = ad.value.trim() || c.ad; degisti(); agac(); });
@@ -642,13 +645,13 @@ function sonucEkrani() {
 
   const kesitDurumu = () => {  // tek santralde ayrıntılı kesit, kaskatta akarsu şeması
     const x = r.santraller[0], q = x.turbin[saat] / c.model.santraller[0].santral.turbin_maks_m3s;
-    return ekranlar.kesitVerisi(0, { seviye_m: ekranlar.seviye(0, x.hacim[saat]), debi: q, savak: x.savak[saat] > 1e-6, yazi: [`${sayi(x.guc[saat], 1)} MW`, `${sayi(x.hacim[saat], 2)} hm³`] });
+    return ekranlar.kesitVerisi(0, { seviye_m: ekranlar.seviye(0, x.hacim[saat]), debi: q, savak: x.savak[saat] > 1e-6, yazi: [`${birimli(x.guc[saat], "MW", 1)}`, `${birimli(x.hacim[saat], "hm³", 2)}`] });
   };
   const anlik = !cok && proje.santraller.length === 1 ? (() => { const k2 = kesit(kesitDurumu()); return { el: k2.el, guncelle: () => k2.guncelle(kesitDurumu()) }; })() : topoloji.kollu(c.model) ? ag.agSemasi(c.model, (i) => durum(i)) : sema(r.santraller.map((s) => s.ad), (i) => durum(i));
   function durum(i) {
     const s = r.santraller[i], qmaks = c.model.santraller[i].santral.turbin_maks_m3s;
     return { doluluk: (s.hacim[saat]) / (s.maks_hacim || 1), debi: s.turbin[saat] / qmaks, savak: s.savak[saat],
-      yazilar: [`${sayi(s.guc[saat], 1)} MW`, `${sayi(s.hacim[saat], 2)} hm³`] };
+      yazilar: [`${birimli(s.guc[saat], "MW", 1)}`, `${birimli(s.hacim[saat], "hm³", 2)}`] };
   }
   const zaman = h("b", {}), kontrol = h("div", {}), nedenKutu = h("div", { class: "neden" });
   const surgu = h("input", { type: "range", min: 0, max: r.zaman.length - 1, "aria-label": "Zaman", oninput: () => { sec(+surgu.value); grafik.imlec(saat); } });
@@ -670,7 +673,7 @@ function sonucEkrani() {
   ], { secili: saat, secim: (i) => { surgu.value = i; sec(i); } });
   function sec(i) {
     saat = i; anlik.guncelle(durum); formul.saatSec(r, i);
-    zaman.textContent = `${r.zaman[i]}, fiyat ${sayi(r.fiyat[i])} TL/MWh`;
+    zaman.textContent = `${r.zaman[i]}, fiyat ${birimli(r.fiyat[i], "TL/MWh")}`;
     kontrol.replaceChildren(...r.santraller.map((s, j) => elleKontrol(c, s, j, i)));
     nedenKutu.replaceChildren(...r.santraller.flatMap((s, j) => { const m = c.model.santraller[j].santral; return [cok && h("b", {}, s.ad), ...neden({ saat: i, fiyat: r.fiyat, santral: s, qmaks: m.turbin_maks_m3s, enAzCalisma: m.makine ? (m.makine.en_az_calisma_saat ?? 3) / c.model.adim_saat : 0, ad: (k) => r.zaman[k] })].filter(Boolean); }));
   }
@@ -679,9 +682,9 @@ function sonucEkrani() {
     h("div", { class: "ust" }, ad, h("div", { class: "sag ust" }, kayitlar.length > 1 && kayitSec, proje.calismalar.length > 1 && secenek,
       eskilik(c) === "model" && h("button", { onclick: () => { degistir(() => Object.assign(proje, JSON.parse(JSON.stringify(c.model)))); secili = 0; gorunum = "genel"; ciz(); } }, "Bu çalışmanın modeline dön"),
       h("button", { class: "sade", onclick: async () => { if (await soru("Çalışma silinsin mi?", `${c.ad} sonucu projeden çıkar. Bu işlem geri alınamaz, ama aynı model yeniden hesaplanabilir.`, [["Vazgeç", false], ["Çalışmayı sil", true, true]])) { proje.calismalar = proje.calismalar.filter((x) => x !== c); calisma = senaryo.sonuclari().at(-1)?.id ?? null; kiyas = null; gorunum = calisma ? "sonuc" : "genel"; ciz(); degisti(); } } }, "Sil"))),
-    h("div", { class: "olculer" }, olcu("Gelir", sayi(o.gelir_tl), "TL"), olcu("Enerji", sayi(o.enerji_mwh, 1), "MWh"), olcu("Savaklanan su", sayi(o.savak_hm3, 3), "hm³"),
-      cok ? olcu("Sonda yoldaki su", sayi(o.yolda_son_hm3, 3), "hm³") : olcu("Son hacim", sayi(r.santraller[0].ozet.son_hacim_hm3, 3), "hm³"),
-      uniteli && olcu("Ünite açma", sayi(o.start_sayisi), "kez"), o.start_gideri_tl > 0 && olcu("Start gideri", sayi(o.start_gideri_tl), "TL")),
+    h("div", { class: "olculer" }, olcu("Gelir", ...birimIkili(o.gelir_tl, "TL")), olcu("Enerji", sayi(o.enerji_mwh, 1), "MWh"), olcu("Savaklanan su", ...birimIkili(o.savak_hm3, "hm³", 3)),
+      cok ? olcu("Sonda yoldaki su", ...birimIkili(o.yolda_son_hm3, "hm³", 3)) : olcu("Son hacim", ...birimIkili(r.santraller[0].ozet.son_hacim_hm3, "hm³", 3)),
+      uniteli && olcu("Ünite açma", sayi(o.start_sayisi), "kez"), o.start_gideri_tl > 0 && olcu("Start gideri", ...birimIkili(o.start_gideri_tl, "TL"))),
     h("p", {}, cumleler.join(" ")),
     h("div", { class: "kart" }, h("div", { class: "ust" }, zaman), anlik.el, surgu),
     h("div", { class: "kart" }, grafik.el, nedenKutu),
@@ -697,13 +700,13 @@ function elleKontrol(c, s, j, i) {
   const start = s.unite_debi ? uniteler.gider(m.santral.makine, s, i) : s.unite ? Math.max(0, s.unite[i] - (i ? s.unite[i - 1] : m.santral.makine.bastaki_unite ?? 0)) * (m.santral.makine.start_gideri_tl ?? 0) : 0;
   const giren = s.giris[i] + s.ustten[i], can = m.santral.can_suyu_yolu === "turbin" ? 0 : m.can_suyu_m3s[i];
   return h("div", { style: "margin-bottom:10px" }, h("b", {}, s.ad),
-    h("div", {}, `Güç: 9,81 × ${sayi(q, 2)} × ${s.dusu ? sayi(dusu, 2) : sayiYaz(dusu)} × ${s.unite ? sayi(verim, 4) : sayiYaz(+verim.toPrecision(6))} / 1000 = ${sayi(s.guc[i], 2)} MW${s.unite ? `, ${s.unite[i]} ünite` : ""}`),
-    h("div", {}, `Gelir: ${sayi(s.guc[i], 2)} MW × ${sayiYaz(dt)} saat × ${sayi(c.sonuc.fiyat[i], 2)} TL/MWh${start ? ` − ${sayi(start)} TL ${s.unite_debi ? "açma ve durdurma" : "start"} gideri` : ""} = ${sayi(s.gelir[i])} TL`),
-    h("div", {}, `Hacim: ${sayi(onceki, 4)} + 0,0036 × ${sayiYaz(dt)} × (${sayi(giren, 2)} − ${sayi(q, 2)} − ${sayi(s.savak[i], 2)}${can ? ` − ${sayi(can, 2)}` : ""}) = ${sayi(s.hacim[i], 4)} hm³`), uniteler.saatTablosu(s, i));
+    h("div", {}, `Güç: 9,81 × ${sayi(q, 2)} × ${s.dusu ? sayi(dusu, 2) : sayiYaz(dusu)} × ${s.unite ? sayi(verim, 4) : sayiYaz(+verim.toPrecision(6))} / 1000 = ${birimli(s.guc[i], "MW", 2)}${s.unite ? `, ${s.unite[i]} ünite` : ""}`),
+    h("div", {}, `Gelir: ${birimli(s.guc[i], "MW", 2)} × ${sayiYaz(dt)} saat × ${birimli(c.sonuc.fiyat[i], "TL/MWh", 2)}${start ? ` − ${birimli(start, "TL")} ${s.unite_debi ? "açma ve durdurma" : "start"} gideri` : ""} = ${birimli(s.gelir[i], "TL")}`),
+    h("div", {}, `Hacim: ${sayi(onceki, 4)} + 0,0036 × ${sayiYaz(dt)} × (${sayi(giren, 2)} − ${sayi(q, 2)} − ${sayi(s.savak[i], 2)}${can ? ` − ${sayi(can, 2)}` : ""}) = ${birimli(s.hacim[i], "hm³", 4)}`), uniteler.saatTablosu(s, i));
 }
 const santralTablosu = (r) => h("section", { class: "kart" }, h("h2", {}, "Santrallere göre"), h("div", { class: "tablo" }, h("table", {},
-  h("thead", {}, h("tr", {}, ["Santral", "Gelir TL", "Enerji MWh", "Savak hm³", "Son hacim hm³"].map((b) => h("th", {}, b)))),
-  h("tbody", {}, r.santraller.map((s) => h("tr", {}, h("td", {}, s.ad), h("td", {}, sayi(s.ozet.gelir_tl)), h("td", {}, sayi(s.ozet.enerji_mwh, 1)), h("td", {}, sayi(s.ozet.savak_hm3, 3)), h("td", {}, sayi(s.ozet.son_hacim_hm3, 3))))))));
+  h("thead", {}, h("tr", {}, ["Santral", "Gelir TL", "Enerji MWh", "Savak hm³", "Son hacim hm³"].map((b) => h("th", {}, basligi(b))))),
+  h("tbody", {}, r.santraller.map((s) => h("tr", {}, h("td", {}, s.ad), h("td", {}, olcuDeger(s.ozet.gelir_tl, "TL")), h("td", {}, sayi(s.ozet.enerji_mwh, 1)), h("td", {}, olcuDeger(s.ozet.savak_hm3, "hm³", 3)), h("td", {}, olcuDeger(s.ozet.son_hacim_hm3, "hm³", 3))))))));
 
 // ---- Ekonomi ekranı ----
 function ekonomiEkrani() {
@@ -748,13 +751,13 @@ function ekonomiSonucu(r, c) {
   const seri = a.net_tl.map((x) => (toplam += x) / MN);
   return [
     h("section", { class: "kart" }, h("h2", {}, a.npv_tl > 0 ? "Proje bu girdilerle değer yaratıyor" : "Proje bu girdilerle değer yaratmıyor"),
-      h("div", { class: "olculer" }, olcu("NPV", sayi(a.npv_tl / MN, 1), "milyon TL"), olcu("IRR", a.irr === null ? "yok" : "%" + sayi(100 * a.irr, 1), ""), olcu("LCOE", a.lcoe_tl_mwh === null ? "yok" : sayi(a.lcoe_tl_mwh), "TL/MWh"), olcu("Geri ödeme", yil(a.geri_odeme_yil), a.geri_odeme_yil === null ? "" : "yıl")),
-      h("p", { class: "not" }, `Gelir ${c.ad} sonucundan: yılda ${sayi(r.yillik_enerji_mwh / 1000, 1)} GWh, ortalama ${sayi(r.ortalama_fiyat_tl_mwh)} TL/MWh. ` + (duz === null ? "" : `Suyu bekletmeden işletmede NPV ${sayi(duz / MN, 1)} milyon TL.`)),
+      h("div", { class: "olculer" }, olcu("NPV", ...birimIkili(a.npv_tl / MN, "milyon TL", 1)), olcu("IRR", a.irr === null ? "yok" : "%" + sayi(100 * a.irr, 1), ""), olcu("LCOE", a.lcoe_tl_mwh === null ? "yok" : birimli(a.lcoe_tl_mwh, "TL/MWh")), olcu("Geri ödeme", yil(a.geri_odeme_yil), a.geri_odeme_yil === null ? "" : "yıl")),
+      h("p", { class: "not" }, `Gelir ${c.ad} sonucundan: yılda ${sayi(r.yillik_enerji_mwh / 1000, 1)} GWh, ortalama ${birimli(r.ortalama_fiyat_tl_mwh, "TL/MWh")}. ` + (duz === null ? "" : `Suyu bekletmeden işletmede NPV ${birimli(duz / MN, "milyon TL", 1)}.`)),
       [...r.notlar, a.irr_notu].filter(Boolean).map((n) => h("p", { class: "not" }, n))),
-    h("section", { class: "kart" }, h("h2", {}, "Birikimli nakit akışı, milyon TL"), birikim(seri)),
-    h("section", { class: "kart" }, h("h2", {}, "Hangi girdi sonucu en çok oynatıyor?"), h("p", { class: "not aciklama" }, "Her girdi tek başına değişince NPV, milyon TL. ", h("i", { style: "background:#c2510c" }), "%20 azalınca  ", h("i", { style: "background:#1a78a0" }), "%20 artınca"), tornado(r.duyarlilik, a.npv_tl)),
-    h("details", { class: "kart" }, h("summary", {}, "Yıl yıl nakit akışı, milyon TL"), h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Yıl", "Yatırım", "Gelir", "Gider", "Yenileme", "Vergi", "Hurda", "Net"].map((b) => h("th", {}, b)))),
-      h("tbody", {}, a.yillar.map((y, i) => h("tr", {}, h("td", {}, `${y.yil}`), [y.yatirim_tl, y.gelir_tl, y.isletme_tl, y.yenileme_tl, y.vergi_tl, y.hurda_tl, a.net_tl[i]].map((x) => h("td", {}, sayi(x / MN, 1))))))))),
+    h("section", { class: "kart" }, h("h2", {}, `Birikimli nakit akışı, ${birimi("milyon TL")}`), birikim(seri)),
+    h("section", { class: "kart" }, h("h2", {}, "Hangi girdi sonucu en çok oynatıyor?"), h("p", { class: "not aciklama" }, `Her girdi tek başına değişince NPV, ${birimi("milyon TL")}. `, h("i", { style: "background:#c2510c" }), "%20 azalınca  ", h("i", { style: "background:#1a78a0" }), "%20 artınca"), tornado(r.duyarlilik, a.npv_tl)),
+    h("details", { class: "kart" }, h("summary", {}, `Yıl yıl nakit akışı, ${birimi("milyon TL")}`), h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Yıl", "Yatırım", "Gelir", "Gider", "Yenileme", "Vergi", "Hurda", "Net"].map((b) => h("th", {}, b)))),
+      h("tbody", {}, a.yillar.map((y, i) => h("tr", {}, h("td", {}, `${y.yil}`), [y.yatirim_tl, y.gelir_tl, y.isletme_tl, y.yenileme_tl, y.vergi_tl, y.hurda_tl, a.net_tl[i]].map((x) => h("td", {}, olcuDeger(x / MN, "milyon TL", 1))))))))),
   ];
 }
 
@@ -886,6 +889,7 @@ Object.assign(ortak, {
   geriVar: () => gecmis.length > 0, ileriVar: () => ileri.length > 0, surenVar: () => surenler.size > 0 || hesapliyor,
 });
 Object.assign(ortak, { seriYaz: dosyaSerisiYaz, donemOnayi, degisimNo: () => degisimNo, yerNo, veriAl: verial.ac, calismaTuru: baslangic.yol, girdiyeDon, durumYaz: durumMetni, otomatikKaydet: () => istek("otomatik", { proje }), tercih: komutlar.tercih, tercihYaz: komutlar.tercihYaz });
+olcum.bagla(komutlar.tercih, () => proje.fizibilite?.kur_tl_usd ?? 51.4);
 komutlar.bagla(ortak); gunluk.bagla(ortak); kosular.bagla(ortak); yenilikler.bagla(ortak); grafikarac.bagla(ortak); cizelge.bagla(ortak); verial.bagla(ortak); denetci.bagla(ortak); kilavuz.bagla(ortak); alanbilgi.bagla(ortak);
 rapor.bagla(ortak, (ekran) => CIZIMLER[ekran](), dene(raporCikar));
 grafikarac.tablolariIzle($("#orta"));

@@ -2950,3 +2950,40 @@ def test_rapor_hazirlanirken_girdi_degisirse_dosya_yazilmaz(sayfa, tmp_path, mon
       u.degistir(() => { u.proje().santraller[0].santral.turbin_maks_m3s *= 2; }); }""")
     expect(sayfa.locator("#durum")).to_contain_text("Rapor yazılmadı", timeout=30_000)
     assert not list(tmp_path.rglob("Rapor.*"))
+
+
+def test_birim_secimi_yalniz_gosterimi_degistirir(sayfa):
+    ornegi_ac(sayfa)
+    model = """async () => { const p = (await import('./uygulama.js')).ortak.proje();
+      return JSON.stringify([p.santraller, p.fiyat_tl_mwh, p.tesisler?.[0]?.baraj, p.tesisler?.[0]?.akis_m3s]); }"""
+    ekrana_git(sayfa, "ekonomi", "fizibilite")
+    npv = lambda: sayfa.locator("main .olculer div").filter(has_text="NPV").first.locator("b")
+    expect(npv()).to_be_visible(timeout=40_000)
+    sayi = lambda m: float(m.replace(".", "").replace(",", "."))
+    ekrana_git(sayfa, "model", "turbin")
+    kutu = sayfa.locator("main").get_by_label("En büyük türbin debisi")
+    m3s, girdi = sayi(kutu.input_value()), sayfa.evaluate(model)
+    guc = sayfa.locator("main .olculer div").filter(has_text="Hesaplanan en büyük güç").locator("b")
+    mw = sayi(guc.inner_text())
+    ekrana_git(sayfa, "ekonomi", "fizibilite")
+    mn_tl = sayi(npv().inner_text())
+    kur = sayi(sayfa.locator("main").get_by_label("Dolar kuru").input_value())
+
+    sayfa.get_by_role("menuitem", name="Görünüm").click()
+    sayfa.get_by_role("menuitem", name="Birimler").click()
+    for ad, deger in (("Debi", "ls"), ("Güç", "kw"), ("Para", "usd")):
+        sayfa.locator("dialog").get_by_label(ad, exact=True).select_option(deger)
+    sayfa.get_by_role("button", name="Uygula").click()
+    kutu_npv = sayfa.locator("main .olculer div").filter(has_text="NPV").first
+    expect(kutu_npv).to_contain_text("milyon USD")
+    assert sayi(npv().inner_text()) == pytest.approx(mn_tl / kur, abs=0.51 / kur + 0.006)
+    assert sayi(sayfa.locator("main").get_by_label("Dolar kuru").input_value()) == kur
+    ekrana_git(sayfa, "model", "turbin")
+    assert sayi(guc.inner_text()) == pytest.approx(1000 * mw, abs=51)
+    assert sayi(kutu.input_value()) == pytest.approx(1000 * m3s, rel=1e-5)
+    assert sayfa.evaluate(model) == girdi  # birim değişince model değişmez
+    # L/s yazılan debi modele m³/s olarak geçer
+    kutu.fill("25000")
+    kutu.press("Tab")
+    debi = "async () => (await import('./uygulama.js')).ortak.proje().santraller[0].santral.turbin_maks_m3s"
+    kadar(sayfa, f"async () => await ({debi})() === 25")
