@@ -705,10 +705,12 @@ function elleKontrol(c, s, j, i) {
   const dusu = s.dusu?.[i] ?? m.santral.net_dusu_m, verim = s.verim?.[i] ?? m.santral.verim * (1 - (m.santral.iletim_kaybi_orani ?? 0));
   const start = s.unite_debi ? uniteler.gider(m.santral.makine, s, i) : s.unite ? Math.max(0, s.unite[i] - (i ? s.unite[i - 1] : m.santral.makine.bastaki_unite ?? 0)) * (m.santral.makine.start_gideri_tl ?? 0) : 0;
   const giren = s.giris[i] + s.ustten[i], can = m.santral.can_suyu_yolu === "turbin" ? 0 : m.can_suyu_m3s[i];
+  // Formül ana birimlerle yazılır ki elle yapılınca tutsun; seçili birim sonda ayrı eşitliktir
+  const son = (x, birim, b) => `${sayi(x, b)} ${birim}${birimi(birim) === birim ? "" : ` (${birimli(x, birim, b)})`}`;
   return h("div", { style: "margin-bottom:10px" }, h("b", {}, s.ad),
-    h("div", {}, `Güç: 9,81 × ${sayi(q, 2)} × ${s.dusu ? sayi(dusu, 2) : sayiYaz(dusu)} × ${s.unite ? sayi(verim, 4) : sayiYaz(+verim.toPrecision(6))} / 1000 = ${birimli(s.guc[i], "MW", 2)}${s.unite ? `, ${s.unite[i]} ünite` : ""}`),
-    h("div", {}, `Gelir: ${birimli(s.guc[i], "MW", 2)} × ${sayiYaz(dt)} saat × ${birimli(c.sonuc.fiyat[i], "TL/MWh", 2)}${start ? ` − ${birimli(start, "TL")} ${s.unite_debi ? "açma ve durdurma" : "start"} gideri` : ""} = ${birimli(s.gelir[i], "TL")}`),
-    h("div", {}, `Hacim: ${sayi(onceki, 4)} + 0,0036 × ${sayiYaz(dt)} × (${sayi(giren, 2)} − ${sayi(q, 2)} − ${sayi(s.savak[i], 2)}${can ? ` − ${sayi(can, 2)}` : ""}) = ${birimli(s.hacim[i], "hm³", 4)}`), uniteler.saatTablosu(s, i));
+    h("div", {}, `Güç: 9,81 × ${sayi(q, 2)} × ${s.dusu ? sayi(dusu, 2) : sayiYaz(dusu)} × ${s.unite ? sayi(verim, 4) : sayiYaz(+verim.toPrecision(6))} / 1000 = ${son(s.guc[i], "MW", 2)}${s.unite ? `, ${s.unite[i]} ünite` : ""}`),
+    h("div", {}, `Gelir: ${sayi(s.guc[i], 2)} MW × ${sayiYaz(dt)} saat × ${sayi(c.sonuc.fiyat[i], 2)} TL/MWh${start ? ` − ${sayi(start)} TL ${s.unite_debi ? "açma ve durdurma" : "start"} gideri` : ""} = ${son(s.gelir[i], "TL", 0)}`),
+    h("div", {}, `Hacim: ${sayi(onceki, 4)} + 0,0036 × ${sayiYaz(dt)} × (${sayi(giren, 2)} − ${sayi(q, 2)} − ${sayi(s.savak[i], 2)}${can ? ` − ${sayi(can, 2)}` : ""}) = ${son(s.hacim[i], "hm³", 4)}`), uniteler.saatTablosu(s, i));
 }
 const santralTablosu = (r) => h("section", { class: "kart" }, h("h2", {}, "Santrallere göre"), h("div", { class: "tablo" }, h("table", {},
   h("thead", {}, h("tr", {}, ["Santral", "Gelir TL", "Enerji MWh", "Savak hm³", "Son hacim hm³"].map((b) => h("th", {}, basligi(b))))),

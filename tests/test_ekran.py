@@ -3134,3 +3134,37 @@ def test_santrale_gidip_donmek_raporu_durdurur(sayfa):
       u.santralSec(i); return [a, u.baglamNo()]; }"""
     once, sonra = sayfa.evaluate(no)
     assert once != sonra
+
+
+def test_elle_kontrol_formulu_her_birimde_tutar(sayfa):
+    """Ekranda yazan çarpma elle yapılır; sonuç hem ana birimde hem seçili birimde tutmalıdır."""
+    saatlik_coz(sayfa)
+    kutu = sayfa.locator("section").filter(has_text="Seçili saati elle kontrol edin")
+    once = kutu.locator("div", has_text=re.compile("^Güç:")).first.inner_text()
+    sayfa.evaluate(
+        """async () => { const u = (await import('./uygulama.js')).ortak;
+        for (const [k, v] of [['guc', 'kw'], ['para', 'usd'], ['hacim', 'binm3'], ['debi', 'ls']]) await u.tercihYaz(k, v);
+        await u.ciz(); }"""
+    )
+    kur = sayfa.evaluate("async () => (await import('./olcu.js')).carpani('TL')")
+
+    def satir(ad):
+        metin = kutu.locator("div", has_text=re.compile(f"^{ad}:")).first.inner_text()
+        return metin, [
+            float(x.replace(".", "").replace(",", "."))
+            for x in re.findall(r"\d[\d.]*(?:,\d+)?", metin.replace("0,0036", "").split(":", 1)[1])
+        ]
+
+    metin, (g, q, dusu, verim, bin_, mw, kw, *_) = satir("Güç")
+    assert metin.startswith(once.split("=")[0]) and "MW (" in metin and "kW)" in metin
+    assert (g, bin_) == (9.81, 1000)
+    assert g * q * dusu * verim / bin_ == pytest.approx(mw, abs=0.05)
+    assert kw == pytest.approx(1000 * mw, abs=5.1)
+    metin, (mw, saat, fiyat, *_, tl, usd) = satir("Gelir")
+    assert "TL/MWh" in metin and "USD)" in metin
+    assert mw * saat * fiyat == pytest.approx(tl, abs=0.006 * fiyat + 1)
+    assert usd == pytest.approx(tl * kur, abs=0.51)
+    metin, (ilk, saat, giren, turbin, savak, *_, hm3, bin_m3) = satir("Hacim")
+    can = _[0] if _ else 0
+    assert ilk + 0.0036 * saat * (giren - turbin - savak - can) == pytest.approx(hm3, abs=2e-4)
+    assert bin_m3 == pytest.approx(1000 * hm3, abs=0.06)
