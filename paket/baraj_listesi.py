@@ -73,6 +73,12 @@ def sadelestir(kayitlar: list[list]) -> list[list]:
     return sonuc
 
 
+def kutuda(x0, y0, x1, y1):
+    """Şeklin kutusu ülke kutusuyla kesişiyor mu? Sınırı geçen akarsular ve göller de alınır."""
+    bati, guney, dogu, kuzey = KUTU
+    return (x0 < dogu) & (x1 > bati) & (y0 < kuzey) & (y1 > guney)
+
+
 def kodla(noktalar) -> list[int]:
     """[boylam, enlem] çiftleri: ilk nokta, sonra farklar; birim 0,00001 derece."""
     sonuc, x0, y0 = [], 0, 0
@@ -136,6 +142,7 @@ def main() -> int:
     shapely.prepare(sinir)
     bati, guney, dogu, kuzey = KUTU
     x0, y0 = pc.field("bbox", "xmin"), pc.field("bbox", "ymin")
+    x1, y1 = pc.field("bbox", "xmax"), pc.field("bbox", "ymax")
     satirlar = tablo(
         "theme=base/type=infrastructure",
         ["names", "class", "source_tags", "height", "geometry"],
@@ -169,11 +176,7 @@ def main() -> int:
     satirlar = tablo(
         "theme=base/type=water",
         ["names", "subtype", "geometry"],
-        (x0 > bati)
-        & (x0 < dogu)
-        & (y0 > guney)
-        & (y0 < kuzey)
-        & pc.field("subtype").isin(["river", "stream", "lake", "reservoir"]),
+        kutuda(x0, y0, x1, y1) & pc.field("subtype").isin(["river", "stream", "lake", "reservoir"]),
     )
     akarsular, gol_kaydi, goller = [], [], []
     for r in satirlar:

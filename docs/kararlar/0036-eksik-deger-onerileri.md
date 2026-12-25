@@ -11,8 +11,8 @@ Kullanıcı bildiği değerleri yazar, kalanını uygulama bulur. Her değerin y
 | Net düşü | güç ve debiden; yoksa baraj yüksekliğinin %80'i; o da yoksa 100 m | hesap / tahmin |
 | Güç | 9,81 × debi × düşü × 0,90 / 1000 | hesap |
 | Ortalama akış | türbin debisi / 2; çalışan santralde / 2,5 | tahmin |
-| Baraj yüksekliği | düşü / 0,8; düşü 120 m'yi geçiyor ve göl bilinmiyorsa 20 m bağlama | tahmin |
-| Göl hacmi | göl alanı × yükseklik / 2,5; alan yoksa 10 günlük akış | tahmin |
+| Baraj yüksekliği | düşü / 0,8; göl bilinmiyor ve düşü 120 m'yi (50 MW'ın altındaki santralde 30 m'yi) geçiyorsa 20 m bağlama | tahmin |
+| Göl hacmi | göl alanı × yükseklik / 2,5; alan yoksa 10 günlük (bağlamada 1 günlük) akış | tahmin |
 | Bir açılışın gideri | 150 + 10 × ünite gücü (MW) dolar, kurla TL | tahmin |
 
 En az güç, türbin debisi veya ortalama akıştan biri yazılmalıdır. Güç, düşü ve debi birlikte yazılır ve %15'ten çok

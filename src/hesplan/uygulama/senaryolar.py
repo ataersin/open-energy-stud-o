@@ -205,6 +205,7 @@ ALANLAR = {
 }
 # Modelin dışındaki kayıtlar tek tek değil, bölüm olarak bildirilir
 BOLUMLER = {
+    "taslak": "Santral modeli (henüz kurulmadı)",
     "ptf": "Fiyat geçmişi",
     "tesisler": "Tesis ayrıntıları (gövde, hat, akış, işletme)",
     "fizibilite": "Maliyet ve karar ayarları",

@@ -47,6 +47,7 @@ DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
+    "/temel.js": "text/javascript",
     "/senaryo.js": "text/javascript",
     "/formul.js": "text/javascript",
     "/tarama.js": "text/javascript",
