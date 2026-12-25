@@ -109,13 +109,18 @@ async function elleDegisti(is) {
   const once = JSON.stringify([a.hava, t.konum]), v = await yagisModeli(a, t, a.hava ?? null);
   if (JSON.stringify([a.hava, t.konum]) === once) { u.degistir(() => { a.yagis = v; }); u.ciz(); }
 }
+// Yenilenemeyen tahminden yalnız elle yazılan günler kalır; eskiyen otomatik günler hesaba girmez
+export function elleKalan(hava) {
+  const sira = hava?.tarih.map((_, i) => i).filter((i) => hava.elle?.[i]) ?? [];
+  return !sira.length ? null : { ...Object.fromEntries(Object.entries(hava).map(([k, v]) => [k, Array.isArray(v) ? sira.map((i) => v[i]) : v])), kaynak: "elle" };
+}
 export const havaAl = () => u.dene(async () => {
   const a = ayar(), t = tesis(), degis = (is) => { u.degistir(is); u.ciz(); };
   if (!t.konum) { acik = true; u.ciz(); throw new Error("Hava tahmini için santralin yeri gerekli. Hava ve akarsu bölümüne enlem ve boylamı yazın."); }
   u.bildir("Hava ve akarsu tahminleri alınıyor");
   const yer = JSON.stringify(t.konum);
   const [hava, nehir] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", t.konum)]));
-  const gelecek = hava.status === "fulfilled" ? hava.value : a.hava?.elle ? a.hava : null;  // hava alınamazsa elle yazılan tablo geçerlidir
+  const gelecek = hava.status === "fulfilled" ? hava.value : elleKalan(a.hava);
   let model = null, modelHatasi = "", yagis = null, yagisHatasi = "";
   try { yagis = await yagisModeli(a, t, gelecek); } catch (e) { if (e.gecis) throw e; yagisHatasi = e.message; }
   const ayarlanan = JSON.stringify(t.akis_modeli);
@@ -126,12 +131,12 @@ export const havaAl = () => u.dene(async () => {
   }
   if (JSON.stringify(t.konum) !== yer) throw new Error("Santralin yeri bu sırada değişti. Eski yerin tahmini alınmadı, yeniden deneyin.");
   if (hava.status === "rejected" && nehir.status === "rejected" && !model && !yagis) {  // yenilenemeyen eski tahmin hesaba girmez
-    degis(() => { for (const k of ["nehir", "yagis", "model", ...(a.hava?.elle ? [] : ["hava"])]) delete a[k]; });
+    degis(() => { for (const k of ["nehir", "yagis", "model", "hava"]) delete a[k]; if (gelecek) a.hava = gelecek; });
     throw hava.reason;
   }
   degis(() => {
     if (hava.status === "fulfilled") { const v = hava.value; a.hava = { tarih: v.tarih, yagis_mm: v.yagis_mm, yagis_az_mm: v.yagis_az_mm, yagis_cok_mm: v.yagis_cok_mm, sicaklik: v.sicaklik, kot_m: v.kot_m, kaynak: `Open-Meteo, ${v.model_sayisi} hava modeli, ${u.acilis().bugun}` }; }
-    else if (!a.hava?.elle) delete a.hava;
+    else if (gelecek) a.hava = gelecek; else delete a.hava;
     if (nehir.status === "fulfilled") a.nehir = { ...nehir.value, kaynak: `GloFAS, ${u.acilis().bugun}` }; else delete a.nehir;
     if (yagis) a.yagis = yagis; else delete a.yagis;
     if (model) t.akis_modeli.konum ??= { ...t.konum };

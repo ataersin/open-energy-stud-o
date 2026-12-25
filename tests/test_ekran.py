@@ -1204,6 +1204,18 @@ def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
     if not main.get_by_label("Enlem").is_visible():
         sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
     expect(main.locator(".tablo.hava")).to_be_visible()
+    # Bir günü elle düzeltilmiş tahminden yalnız o gün kalır
+    kalan = sayfa.evaluate(
+        """async () => { const { elleKalan } = await import('./takvim.js');
+        const h = { tarih: ["2026-01-01", "2026-01-02", "2026-01-03"], yagis_mm: [20, 10, 10],
+          yagis_az_mm: [null, 5, 5], sicaklik: [4, 5, 6], kot_m: 900, kaynak: "Open-Meteo" };
+        return [elleKalan({ ...h, elle: [true, false, false] }), elleKalan(h), elleKalan(null)]; }"""
+    )
+    assert kalan[1:] == [None, None]
+    assert kalan[0] == {
+        "tarih": ["2026-01-01"], "yagis_mm": [20], "yagis_az_mm": [None], "sicaklik": [4],
+        "kot_m": 900, "elle": [True], "kaynak": "elle",
+    }  # fmt: skip
     # Yer değişince eski yerin havası, kotu ve modeli hesaba girmez
     main.get_by_label("Enlem").fill("37")
     main.get_by_label("Enlem").press("Tab")
