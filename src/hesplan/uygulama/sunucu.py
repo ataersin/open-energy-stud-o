@@ -226,6 +226,7 @@ def _akis(i):
         i.get("boylam"),
         noktalar,
         i["hedef_kot"],
+        i.get("hucre_yagisi") is not False,
     )
 
 

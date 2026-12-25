@@ -130,11 +130,31 @@ def test_buyuk_havzada_cikis_noktasi_degil_butun_alan_kullanilir():
     r = havza_verimi.havza_akisi(noktalar, 94, kot)
     assert r["havza_mm"] == pytest.approx((79.1 + 110.5) / 2, rel=0.01)
     assert r["kot_kat"] == pytest.approx(1) and r["kot_farki_m"] == pytest.approx(0)
-    # Yurt dışındaki nokta ortalamaya girmez; hepsi dışarıdaysa DSİ değeri yoktur
+    # Yurt dışındaki noktaya DSİ değeri uygulanmaz; hepsi dışarıdaysa DSİ değeri yoktur
     assert havza_verimi.havza_akisi([(39.2, 36.2), (48, 11)], 94, 0)["havza_mm"] == pytest.approx(
         79.1, rel=0.01
     )
     assert havza_verimi.havza_akisi([(48.0, 11.0)], 94, 500) is None
+
+
+@pytest.mark.parametrize("dis", [0, 1, 3])
+def test_sinirin_otesindeki_pay_yagistan_hesaplanir(dis):
+    """Bir nokta içeride (DSİ'den), `dis` nokta dışarıda (Turc, 20 mm); kot farkı yok."""
+    ic, dista = (39.2, 36.2), (36.0, 43.75)
+    noktalar = [ic] + [dista] * dis
+    kot = sum(havza_verimi.hucre_kotu(*n) for n in noktalar) / len(noktalar)
+    icteki = havza_verimi.akis_derinligi(*ic, 20)["akis_mm"]
+    r = havza_verimi.havza_akisi(noktalar, 20, kot)
+    assert r["ic_oran"] == pytest.approx(1 / (1 + dis)) and r["kot_kat"] == pytest.approx(1)
+    assert r["akis_mm"] == pytest.approx((icteki + 20 * dis) / (1 + dis))
+
+
+def test_yerel_yagis_olcumunde_yukseklik_duzeltmesi_yapilmaz():
+    nokta = (39.2, 36.2)
+    kot = havza_verimi.hucre_kotu(*nokta) + 500
+    r = havza_verimi.havza_akisi([nokta], 94, kot, hucre_yagisi=False)
+    assert r["akis_mm"] == pytest.approx(havza_verimi.akis_derinligi(*nokta, 94)["akis_mm"])
+    assert r["kot_farki_m"] == pytest.approx(500)
 
 
 @pytest.mark.parametrize("fark, kat", [(500, 1.6487), (-250, 0.7788), (3000, 2), (-3000, 0.5)])
@@ -165,6 +185,8 @@ def test_sunucu_havza_noktalarini_kullanir_ve_denetler():
     akis = sunucu.ISLEMLER["akis"]
     tek, alan = akis(ortak), akis(ortak | {"havza_noktalari": [[39.2, 36.2]]})
     assert alan["ortalama_m3s"] / tek["ortalama_m3s"] == pytest.approx(1.6487, rel=1e-3)
+    yerel = akis(ortak | {"havza_noktalari": [[39.2, 36.2]], "hucre_yagisi": False})
+    assert yerel["ortalama_m3s"] == pytest.approx(tek["ortalama_m3s"])
     for bozuk in ("x", [[39.2]], [[39.2, "a"]], [[39.2, 36.2]] * 201):
         with pytest.raises(SenaryoHatasi):
             akis(ortak | {"havza_noktalari": bozuk})

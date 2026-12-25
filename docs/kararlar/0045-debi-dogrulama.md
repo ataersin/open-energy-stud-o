@@ -44,7 +44,11 @@ Yalnız yağıştan (Turc) hesap da aynı düzeydeydi (43 / 85).
 - Yükseklik farkı = yağış alanının ortalama kotu - içindeki NASA hücrelerinin ortalama kotu. Çarpan 0,5 - 2 arasında tutulur.
 - Yağış ve sıcaklık baraj noktasından değil yağış alanının ortasından alınır.
 - Katsayı ölçümlerde 1,9 çıktı; aşırı uydurmamak için 1 alındı. 1 ile 2 arasında sonuç hemen aynıdır.
-- Noktası olmayan eski projelerde 0042 geçerlidir.
+- Yükseklik çarpanı yalnız 50 km'lik hücre yağışı içindir. Elle yazılan yağışta uygulanmaz; yazılan sayı da hücre verisiyse
+  kullanıcı kutuyu işaretler. Elle yazılan yerel yağışla hesap ölçümlerde denenmedi.
+- Alan Türkiye sınırını aşıyorsa: `akış = iç pay x yukarıdaki hesap + dış pay x yağıştan (Turc) hesap`. İç pay, noktaların
+  Türkiye'de kalan oranıdır ve ekranda yazar. Kot farkının iki tarafı da bütün alandandır. Dış pay ölçümle sınanmadı.
+- Noktası olmayan eski projelerde 0042 geçerlidir; ekran bunu ve eski yöntemin başarısını ayrıca yazar.
 
 Aynı 80 istasyonda:
 
@@ -65,6 +69,10 @@ Bu tablo tam bağımsız değildir: düzeltme bu istasyonlara bakılarak bulundu
 
 Yazılan ölçüte (%80) yeni hesap da ulaşmadı. Bu yüzden aralık genişletildi: hesabın 0,4 - 1,6 katı, 90 istasyonun 75'ini
 kapsar. Aralık bu istasyonlardan seçildi, olasılık bandı değildir.
+
+Deneme yalnız yıllık ortalamayı ölçer ve #43 ile #64'teki saha kıyasını kapatmaz. Açık kalanlar: hiç bakılmamış havza veya
+dönemle deneme, aylık dağılımın denemesi. İstasyon değerleri depoya girmediği için (CLAUDE.md) çalıştırılabilir kıyas da
+depoda değildir; kaynaklar yukarıdaki tablodadır.
 
 ## Denenip alınmayan
 

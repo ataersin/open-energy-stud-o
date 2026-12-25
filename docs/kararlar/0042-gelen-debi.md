@@ -25,7 +25,7 @@ karşılaştırıldı (her havzada 4 - 27 örnek nokta):
 - Yağış sıfırsa akış da sıfırdır. Havza ortalaması yazılan yağıştan çok akış verirse ekran uyarır; sonuç değiştirilmez,
   çünkü Toroslar'da kaynak beslemesi ve NASA yağışının düşük kalması bunu gerçekten yapabilir.
 - Debi = akış x haritadan ölçülen yağış alanı.
-- Aralık (0045 ile 0,4 - 1,6 oldu): hesabın 0,6 ile 1,6 katı; kullanıcının akış düzeltmesiyle birlikte ölçeklenir. Olasılık bandı değildir.
+- Aralık: hesabın 0,6 ile 1,6 katı (yalnız bu kararın ilk hâlinde; bugün geçerli aralık 0045'teki 0,4 - 1,6); kullanıcının akış düzeltmesiyle birlikte ölçeklenir. Olasılık bandı değildir.
 
 Kaynak: Çevre, Şehircilik ve İklim Değişikliği Bakanlığı, Türkiye 7. Çevre Durum Raporu, Tablo 52 (DSİ, 2024), 2022 sütunu:
 https://webdosya.csb.gov.tr/db/cis/edergi/7_State_Of_Environment_Report_Of_Turkiye/files/basic-html/page159.html

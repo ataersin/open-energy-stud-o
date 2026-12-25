@@ -345,13 +345,18 @@ def hucre_kotu(enlem: float, boylam: float) -> float:
 
 
 def havza_akisi(
-    noktalar: list[tuple[float, float]], turc_mm: float, ortalama_kot_m: float
+    noktalar: list[tuple[float, float]],
+    turc_mm: float,
+    ortalama_kot_m: float,
+    hucre_yagisi: bool = True,
 ) -> dict | None:
     """Yağış alanına eşit yayılmış noktalardan alanın yıllık akışı, mm (kurallar: 0045).
 
     Noktaların akış derinliği ortalanır. Alan, içindeki NASA hücrelerinden yüksekse hücrenin yağışı ona
-    az gelir; akış her km için e katına çıkar, alçaksa aynı oranda azalır. Noktaların hiçbiri
-    Türkiye'de değilse None; yurt dışındaki noktalar ortalamaya girmez."""
+    az gelir; akış her km için e katına çıkar, alçaksa aynı oranda azalır. Yağış hücreden değil alanın
+    kendi ölçümünden geliyorsa (`hucre_yagisi` yanlış) bu düzeltme yapılmaz. DSİ ortalaması yalnız
+    alanın Türkiye'deki payına uygulanır, sınırın ötesindeki paya yağıştan hesap (`turc_mm`) yazılır.
+    Noktaların hiçbiri Türkiye'de değilse None."""
     ic = [(n, r) for n in noktalar if (r := akis_derinligi(*n, turc_mm))]
     if not ic:
         return None
@@ -360,16 +365,22 @@ def havza_akisi(
         return sum(r[anahtar] for _, r in ic) / len(ic)
 
     adlar = [r["havza"] for _, r in ic]
-    fark_m = ortalama_kot_m - sum(hucre_kotu(*n) for n, _ in ic) / len(ic)
+    # Ortalama kot bütün alanındır, hücre kotu da bütün noktalardan alınır
+    fark_m = ortalama_kot_m - sum(hucre_kotu(*n) for n in noktalar) / len(noktalar)
     kat = min(KOT_SINIRI, max(1 / KOT_SINIRI, math.exp(KOT_KATSAYISI * fark_m / 1000)))
+    if not hucre_yagisi:
+        kat = 1.0
+    ic_oran = len(ic) / len(noktalar)
     temel, verim = ortala("akis_mm"), ortala("havza_mm")
     return {
-        "akis_mm": temel * kat,
+        "akis_mm": ic_oran * temel * kat + (1 - ic_oran) * max(0.0, turc_mm),
+        "ic_oran": ic_oran,
         "havza": max(dict.fromkeys(adlar), key=adlar.count),
         "havza_mm": verim,
         "yerel_kat": temel / verim,
         "kot_kat": kat,
         "kot_farki_m": fark_m,
+        "hucre_yagisi": hucre_yagisi,
     }
 
 

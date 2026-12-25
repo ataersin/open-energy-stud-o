@@ -18,7 +18,7 @@ import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 from test_yagis_akis import veri as yagis_akis_verisi
 
-from hesplan import isletme
+from hesplan import havza_verimi, isletme
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import simule_kaskat
 from hesplan.makine import kurulu_guc_mw
@@ -2283,3 +2283,25 @@ def test_plan_karari_konular_ve_santral_tablosu(sayfa):
     satir.nth(1).get_by_role("button").click()
     expect(sayfa.locator("#ag-tablo tr.secili")).to_have_count(1)
     assert sayfa.locator("#santral-sec").input_value() == "1"
+
+
+def test_elle_yazilan_yagista_yukseklik_duzeltmesi_kullanicinindir(sayfa, monkeypatch):
+    """Yerel ölçümde düzeltme yoktur; kullanıcı 'hücre verisi' derse 500 m için e^0,5 kat uygulanır."""
+    monkeypatch.setattr(cevrim_ici, "karo", vadi_karosu)
+    baraj = harita_baraji("Tek", 35.0, 500, akis_kaynagi="yagis")
+    noktalar, kot = [[39.0, 35.0]], havza_verimi.hucre_kotu(39.0, 35.0) + 500
+    iklim = {"yagis_mm": [50.0] * 12, "sicaklik": [10.0] * 12, "kot_m": kot, "kaynak": "elle"}
+    istek = {"olcum_kotu": kot, "hedef_kot": kot, "enlem": 39.0, "boylam": 35.0, "alan_km2": 500}
+    istek |= {"havza_noktalari": noktalar, "hucre_yagisi": False}
+    akis = sunucu_modulu.ISLEMLER["akis"](istek | iklim)
+    baraj |= {"iklim": iklim, "havza_noktalari": noktalar, "ortalama_kot_m": kot, "akis": akis}
+    p = proje() | {"harita": {"barajlar": [baraj]}}
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: p)
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "harita")
+    kutu = sayfa.locator("#h-hucre")
+    expect(kutu).not_to_be_checked()
+    expect(sayfa.locator("main")).not_to_contain_text("50 km'lik hücrelerden")
+    kutu.check()
+    expect(sayfa.locator("main")).to_contain_text("500 m yüksek; bunun için 1,65 ile çarpıldı")
+    expect(sayfa.locator("#h-hucre")).to_be_checked()
