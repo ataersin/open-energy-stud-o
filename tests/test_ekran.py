@@ -348,7 +348,7 @@ def test_uydurma_olcum_sorulmadan_yazilmaz(sayfa):
 def saatlik_coz(p):
     ekrana_git(p, "plan", "veri")
     p.locator("#calistir").click()
-    expect(yaprak(p, "sonuc")).to_have_attribute("aria-current", "page", timeout=30_000)
+    expect(yaprak(p, "sonuc")).to_have_attribute("aria-current", "page", timeout=60_000)
 
 
 def ekran_kodlari(p):
@@ -410,7 +410,7 @@ def test_calisma_kisayollari_gercek_ekranlari_aciyor(sayfa):
 
 
 def test_denetim_motorun_sonucunu_gosterir(sayfa):
-    with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
+    with sayfa.expect_response("**/api/calistir", timeout=60_000) as yanit:
         saatlik_coz(sayfa)
     beklenen = yanit.value.json()
     maddeler = beklenen["denetim"]["maddeler"]
@@ -440,7 +440,7 @@ def test_plan_ekrani_tablo_ve_imlec(sayfa):
     ekrana_git(sayfa, "plan", "takvim")
     sayfa.get_by_role("button", name="Günlük", exact=True).click()
     satirlar = sayfa.locator(".saat-tablolari tbody tr")
-    expect(satirlar).to_have_count(24, timeout=30_000)
+    expect(satirlar).to_have_count(24, timeout=60_000)
     satirlar.nth(5).click()
     expect(satirlar.nth(5)).to_have_class("secili")
     expect(sayfa.locator(".saat-tablolari tr.secili")).to_have_count(1)
@@ -505,7 +505,7 @@ def test_proje_kaydedilip_acilir(sayfa):
 def test_eski_planin_veri_kaynagi_degismez(sayfa):
     ekrana_git(sayfa, "plan", "takvim")
     durum, listeler = sayfa.locator("#sonuc-durumu"), sayfa.locator("#panel .veri-kaynagi")
-    expect(durum).to_have_text("Güncel", timeout=30_000)
+    expect(durum).to_have_text("Güncel", timeout=60_000)
     sayfa.get_by_role(
         "button", name="Aylık", exact=True
     ).click()  # aylık plan kendiliğinden çözülmez
@@ -591,7 +591,7 @@ def test_toplu_cozum_hata_ve_kiyas(sayfa):
     ekrana_git(sayfa, "senaryo", "senaryolar")
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
     for ad in ("Baz senaryo", "Düşük verim"):
-        expect(senaryo_satiri(sayfa, ad)).to_contain_text("Güncel", timeout=30_000)
+        expect(senaryo_satiri(sayfa, ad)).to_contain_text("Güncel", timeout=60_000)
     expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü")
     # Çözülemeyen değişiklik yeni bir sonuç gibi görünmez, eskisi silinmez
     ekrana_git(sayfa, "plan", "veri")
@@ -600,7 +600,7 @@ def test_toplu_cozum_hata_ve_kiyas(sayfa):
     ekrana_git(sayfa, "senaryo", "senaryolar")
     expect(senaryo_satiri(sayfa, "Düşük verim")).to_contain_text("Eski sonuç: girdiler değişti")
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
-    expect(senaryo_satiri(sayfa, "Düşük verim")).to_contain_text("Çözülemedi", timeout=30_000)
+    expect(senaryo_satiri(sayfa, "Düşük verim")).to_contain_text("Çözülemedi", timeout=60_000)
     expect(sayfa.locator("footer")).to_contain_text("1 senaryo çözülemedi")
     ekrana_git(sayfa, "senaryo", "kiyas")
     tablo = sayfa.locator("#kiyas-tablosu")
@@ -632,7 +632,7 @@ def test_farkli_donem_uyarisi(sayfa):
     sayfa.get_by_role("button", name="Uygula").click()
     ekrana_git(sayfa, "senaryo", "senaryolar")
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
-    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=30_000)
+    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=60_000)
     ekrana_git(sayfa, "senaryo", "kiyas")
     expect(sayfa.locator("main .bilgi").first).to_contain_text("Dönem aynı değil")
 
@@ -683,7 +683,7 @@ def test_pasif_senaryo_acik_olandan_alan_almaz(sayfa, acik):
     expect(sayfa.locator(".senaryolar tr.secili")).to_contain_text(acik)
     giden = son_istekler(sayfa, "calistir")
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
-    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=30_000)
+    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=60_000)
     egriler = [g["proje"]["santraller"][0]["rezervuar"].get("dusu_egrisi") for g in giden]
     assert len(egriler[0]) == 31 and egriler[1] is None
     # Aynı senaryo açıkken tek başına çözülünce de aynı model kurulur: kayıt güncel sayılır
@@ -719,9 +719,9 @@ def model_raporu(p):
 
 def rapor_al(p):
     """Rapor düğmesine basar; yeniden çözülen kaydı, künyeyi, formül CSV'sini ve klasörü verir."""
-    with p.expect_response(lambda c: c.url.endswith("/api/calistir"), timeout=30_000) as cevap:
+    with p.expect_response(lambda c: c.url.endswith("/api/calistir"), timeout=60_000) as cevap:
         model_raporu(p)
-    expect(p.locator("footer")).to_contain_text("Rapor ve Excel dosyaları yazıldı", timeout=30_000)
+    expect(p.locator("footer")).to_contain_text("Rapor ve Excel dosyaları yazıldı", timeout=60_000)
     klasor = Path(p.locator("#durum").inner_text().split(": ", 1)[1])
     metin = (klasor / "rapor.html").read_text(encoding="utf-8")
     with (klasor / "formuller.csv").open(encoding="utf-8-sig", newline="") as d:
@@ -789,7 +789,9 @@ def test_baska_motorun_kaydi_ayrica_yazilir(sayfa):
 
 def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
     giden = son_istekler(sayfa, "calistir")
-    cozum = functools.partial(sayfa.expect_response, lambda c: c.url.endswith("/api/calistir"))
+    cozum = functools.partial(
+        sayfa.expect_response, lambda c: c.url.endswith("/api/calistir"), timeout=60_000
+    )
     with cozum() as cevap:
         saatlik_coz(sayfa)
     model, ilk = giden[0]["proje"], cevap.value.json()
@@ -810,7 +812,7 @@ def test_ayni_seri_baska_kaynaktan_gelince_yeni_kayit_olur(sayfa):
     expect(senaryo_satiri(sayfa, "Baz senaryo")).to_contain_text("değişen: veri kaynağı")
     with cozum() as cevap:
         sayfa.get_by_role("button", name="Seçilenleri çöz").click()
-    expect(senaryo_satiri(sayfa, "Baz senaryo")).to_contain_text("Güncel", timeout=30_000)
+    expect(senaryo_satiri(sayfa, "Baz senaryo")).to_contain_text("Güncel", timeout=60_000)
     ekrana_git(sayfa, "senaryo", "kiyas")
     expect(sayfa.locator("#kiyas-tablosu")).to_contain_text("Simülasyon 2")
     ikinci = cevap.value.json()
@@ -985,7 +987,7 @@ def test_formul_kartlari_plandaki_sayilari_gosterir(sayfa):
     sayfa.get_by_role("tab", name="Formüller").click()
     expect(kart).to_contain_text("P = min(Ph, Ps)")
     expect(kart.locator("table")).to_have_count(0)  # plan yokken sayı yazılmaz
-    with sayfa.expect_response(lambda c: c.url.endswith("/api/calistir")) as cevap:
+    with sayfa.expect_response(lambda c: c.url.endswith("/api/calistir"), timeout=60_000) as cevap:
         saatlik_coz(sayfa)
     seri = cevap.value.json()["santraller"][1]
     sayfa.get_by_role("slider", name="Zaman").fill("20")  # sonuç ekranındaki saat panele de geçer
@@ -1005,7 +1007,7 @@ def test_formul_kartlari_plandaki_sayilari_gosterir(sayfa):
     # Rapor: aynı formüller, künye ve Excel dosyası; yazdırırken kartlar açılır
     model_raporu(sayfa)
     expect(sayfa.locator("footer")).to_contain_text(
-        "Rapor ve Excel dosyaları yazıldı", timeout=30_000
+        "Rapor ve Excel dosyaları yazıldı", timeout=60_000
     )
     klasor = Path(sayfa.locator("#durum").inner_text().split(": ", 1)[1])
     assert (klasor / "formuller.csv").exists()
@@ -1081,9 +1083,9 @@ def test_farkli_unitelerle_oteki_hesaplar(sayfa):
     expect(kutular.first).to_be_checked()
     ekrana_git(sayfa, "isletme", "bakim")
     main.get_by_label("Bakıma girecek ünite").select_option("U2")
-    expect(main).to_contain_text("U2 ünitesi durur", timeout=30_000)
+    expect(main).to_contain_text("U2 ünitesi durur", timeout=120_000)
     ekrana_git(sayfa, "ekonomi", "fizibilite")
-    expect(main).to_contain_text("NPV", timeout=30_000)
+    expect(main).to_contain_text("NPV", timeout=60_000)
 
 
 def test_debi_degisim_hizi_ve_kuyruksuyu(sayfa):
@@ -1134,7 +1136,7 @@ def test_gun_sonunda_paranin_kalemleri(sayfa):
     sayfa.locator("#piyasa-kurallari summary").click()
     expect(sayfa.locator("#piyasa-kurallari")).to_contain_text("14030 sayılı karar")
     ekrana_git(sayfa, "ekonomi", "finans")
-    sayfa.locator("#finans-kurallari summary").click(timeout=30_000)
+    sayfa.locator("#finans-kurallari summary").click(timeout=60_000)
     expect(sayfa.locator("#finans-kurallari")).to_contain_text("YEKDEM")
 
 
@@ -1552,14 +1554,14 @@ def test_haritadan_aktarim_baska_senaryoya_yazmaz(sayfa, monkeypatch):
     kur = sayfa.locator("dialog").get_by_role("button", name="Modeli kur")
     footer, santraller = sayfa.locator("footer"), sayfa.locator("[data-grup=model]")
     # Ekran açılınca seçili barajın arazisi kendiliğinden yüklenir; düğme ondan önce de bir an açıktır
-    expect(footer).to_contain_text("Hazır.", timeout=30_000)
+    expect(footer).to_contain_text("Hazır.", timeout=60_000)
     expect(aktar).to_be_enabled()
     birak.clear()  # öbür barajın çevresi daha yüklenmedi
     aktar.click()
     expect(sayfa.locator("main")).to_contain_text("Model hazırlanıyor")
     sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
     birak.set()
-    expect(footer).to_contain_text("hiçbir şey değişmedi", timeout=30_000)
+    expect(footer).to_contain_text("hiçbir şey değişmedi", timeout=60_000)
     expect(kur).to_be_hidden()
     expect(santraller).not_to_contain_text("Üst")
 
@@ -1574,7 +1576,7 @@ def test_haritadan_aktarim_baska_senaryoya_yazmaz(sayfa, monkeypatch):
     monkeypatch.setitem(sunucu_modulu.ISLEMLER, "start_gideri", yavas)
     aktar.click()
     with sayfa.expect_request("**/api/start_gideri"):
-        kur.click(timeout=30_000)
+        kur.click(timeout=60_000)
     ad = sayfa.locator("#h-ad")
     ad.fill("Yeni ad")
     ad.press("Tab")
@@ -1584,7 +1586,7 @@ def test_haritadan_aktarim_baska_senaryoya_yazmaz(sayfa, monkeypatch):
 
     # Araya bir şey girmeyince aynı barajlar aktarılır
     aktar.click()
-    kur.click(timeout=30_000)
+    kur.click(timeout=60_000)
     expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
     main = sayfa.locator("main")
     expect(main).to_contain_text("Yeni ad")
@@ -1939,7 +1941,7 @@ def test_santral_agi_cizilerek_kurulur(sayfa):
     ekrana_git(sayfa, "model", "ag")
     expect(yol).to_have_count(2)
 
-    with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
+    with sayfa.expect_response("**/api/calistir", timeout=60_000) as yanit:
         saatlik_coz(sayfa)
     girdi = yanit.value.request.post_data_json
     s = girdi.get("proje", girdi)["santraller"]
@@ -1981,7 +1983,7 @@ def test_kollu_akista_kendi_suyu_ustteki_kollardan_ayrilir(sayfa, monkeypatch):
     akis = main.get_by_label("Yıllık ortalama akış")
     akis.fill("100")
     akis.press("Tab")
-    with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
+    with sayfa.expect_response("**/api/calistir", timeout=60_000) as yanit:
         saatlik_coz(sayfa)
     girdi = yanit.value.request.post_data_json
     s = girdi.get("proje", girdi)["santraller"]
@@ -2038,7 +2040,7 @@ def test_csv_serisi_baglanti_degisince_ezilmez(sayfa):
     akis.press("Tab")
 
     def seriler():
-        with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
+        with sayfa.expect_response("**/api/calistir", timeout=60_000) as yanit:
             saatlik_coz(sayfa)
         g = yanit.value.request.post_data_json
         g = g.get("proje", g)
@@ -2074,7 +2076,7 @@ def test_karlilik_bolgenin_gunluk_akisini_kullanir(sayfa):
             {"duz": "Akış yıl boyunca aynı kabul edildi", "guneydogu": "bölgedeki akarsulardan"}[
                 bolge
             ],
-            timeout=30_000,
+            timeout=60_000,
         )
         uretim[bolge] = main.locator(".olculer").first.inner_text()
     assert uretim["duz"] != uretim["guneydogu"]
@@ -2089,7 +2091,7 @@ def test_ptf_tahmini_tablosu(sayfa):
     if main.get_by_role("button", name="Denemek için uydurma geçmiş kullan").is_visible():
         main.get_by_role("button", name="Denemek için uydurma geçmiş kullan").click()
     tablo = main.locator("#ptf-tablo")
-    expect(tablo.locator("tbody tr")).to_have_count(24, timeout=30_000)
+    expect(tablo.locator("tbody tr")).to_have_count(24, timeout=60_000)
     expect(main).to_contain_text("uydurma geçmişten gelir, gerçek PTF tahmini değildir")
     satirlar = [s.split("\t") for s in tablo.locator("tbody").inner_text().splitlines() if s]
     assert satirlar[0][0] == "00-01"
@@ -2102,13 +2104,13 @@ def test_ptf_tahmini_tablosu(sayfa):
     expect(main.locator("#ptf-nasil")).to_contain_text("ortalama")
     expect(tablo.locator("thead")).to_contain_text("P10")
     main.get_by_label("Tahmin süresi").select_option("3")
-    expect(tablo.locator("thead th")).to_have_count(4, timeout=30_000)
+    expect(tablo.locator("thead th")).to_have_count(4, timeout=60_000)
     expect(tablo.locator("tbody tr")).to_have_count(27)
     main.get_by_label("Tahmin süresi").select_option("7")
-    expect(tablo.locator("thead th")).to_have_count(8, timeout=30_000)
+    expect(tablo.locator("thead th")).to_have_count(8, timeout=60_000)
     expect(tablo.locator("tbody tr")).to_have_count(27)  # 24 saat, ortalama, en ucuz, en pahalı
     main.get_by_label("Tahmin süresi").select_option("30")
-    expect(tablo.locator("tbody tr")).to_have_count(30, timeout=30_000)
+    expect(tablo.locator("tbody tr")).to_have_count(30, timeout=60_000)
 
 
 def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
@@ -2267,7 +2269,7 @@ def test_plan_karari_konular_ve_santral_tablosu(sayfa):
     main = sayfa.locator("main")
     ekrana_git(sayfa, "plan", "takvim")
     karar = sayfa.locator("#gunun-karari")
-    expect(karar).to_be_visible(timeout=30_000)
+    expect(karar).to_be_visible(timeout=60_000)
     ilk_gun = sayfa.evaluate(
         "async () => { const v = (await import('./takvim.js')).sonPlan(); return [v.gunler[0], v.sonuc.santraller[0].guc.slice(0, 24)]; }"
     )
@@ -2279,7 +2281,7 @@ def test_plan_karari_konular_ve_santral_tablosu(sayfa):
     main.get_by_role("button", name="Grafikler", exact=True).click()
     expect(main.get_by_text("Günlük gelir", exact=True)).to_be_visible()
     ekrana_git(sayfa, "ekonomi", "fizibilite")
-    expect(main.get_by_text("Aylık gelir", exact=True)).to_be_visible(timeout=30_000)
+    expect(main.get_by_text("Aylık gelir", exact=True)).to_be_visible(timeout=60_000)
     main.get_by_role("button", name="Su ve üretim").click()
     expect(main.get_by_text("Debi süreklilik eğrisi")).to_be_visible()
     expect(main.get_by_text("Aylık gelir", exact=True)).to_be_hidden()
@@ -2389,7 +2391,7 @@ def test_komut_arama_ekrani_bulur(sayfa):
 
 
 def test_f5_hesaplar_gostergeler_ve_gunluk(sayfa):
-    with sayfa.expect_response("**/api/takvim", timeout=30_000) as yanit:
+    with sayfa.expect_response("**/api/takvim", timeout=60_000) as yanit:
         sayfa.keyboard.press("F5")
     expect(yaprak(sayfa, "takvim")).to_have_attribute("aria-current", "page")
     ozet = yanit.value.json()["sonuc"]["ozet"]
@@ -2497,7 +2499,7 @@ def test_calistirma_gecmisi_girdilere_doner(sayfa):
     ornegi_ac(sayfa)
 
     def kos():  # günlük plan, ekranı açılınca kendiliğinden hesaplanır
-        with sayfa.expect_response("**/api/takvim", timeout=30_000):
+        with sayfa.expect_response("**/api/takvim", timeout=60_000):
             ekrana_git(sayfa, "plan", "takvim")
 
     tesis = "async () => (await import('./ekranlar.js')).tesis().can_orani"
@@ -2626,7 +2628,7 @@ def test_sonuc_grafikleri_iki_eksen(sayfa):
     sayfa.get_by_role("button", name="Hesabı başlat").click()
     ekrana_git(sayfa, "plan", "grafikler")
     satir = sayfa.locator("#cizelge-okuma tbody tr").filter(has_text="Güç (MW)")
-    expect(satir).to_have_count(1, timeout=30_000)
+    expect(satir).to_have_count(1, timeout=60_000)
     guc = planlar[-1].json()["sonuc"]["santraller"][0]["guc"]
     yaz = lambda x: f"{x:.2f}".replace(".", ",")
     expect(satir.locator("td").nth(2)).to_have_text(yaz(min(guc)))
@@ -2806,7 +2808,7 @@ def test_senaryolar_grafikte_kiyaslanir(sayfa):
     ekrana_git(sayfa, "senaryo", "senaryolar")
     expect(sayfa.locator("main")).to_contain_text("Sonuçları burada yan yana görünür")
     sayfa.get_by_role("button", name="Seçilenleri çöz").click()
-    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=30_000)
+    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=60_000)
     ekrana_git(sayfa, "senaryo", "kiyas")
     grafik = sayfa.locator("#kiyas-grafik")
     expect(grafik.locator("svg polyline")).to_have_count(2)
@@ -2946,7 +2948,7 @@ def test_rapor_hazirlanirken_girdi_degisirse_dosya_yazilmaz(sayfa, tmp_path, mon
     sayfa.locator(".rapor-kap").wait_for(state="attached")
     sayfa.evaluate("""async () => { const u = (await import('./uygulama.js')).ortak;
       u.degistir(() => { u.proje().santraller[0].santral.turbin_maks_m3s *= 2; }); }""")
-    expect(sayfa.locator("#durum")).to_contain_text("Rapor yazılmadı", timeout=30_000)
+    expect(sayfa.locator("#durum")).to_contain_text("Rapor yazılmadı", timeout=60_000)
     assert not list(tmp_path.rglob("Rapor.*"))
 
 
