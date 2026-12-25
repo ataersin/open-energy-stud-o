@@ -21,7 +21,7 @@ from test_yagis_akis import veri as yagis_akis_verisi
 from hesplan.denetim import SenaryoHatasi
 from hesplan.makine import kurulu_guc_mw
 from hesplan.senaryo import Santral
-from hesplan.uygulama import cevrim_ici, epias, model, pencere
+from hesplan.uygulama import cevrim_ici, depo, epias, model, pencere
 from hesplan.uygulama import sunucu as sunucu_modulu
 from hesplan.uygulama.sunucu import Sunucu
 
@@ -1677,3 +1677,114 @@ def test_paket_denemesinin_komutlari_calisir(sayfa):
     sayfa.evaluate(pencere.SAATLIK_SEC)
     sayfa.evaluate(pencere.BAS)
     expect(yaprak(sayfa, "sonuc")).to_have_attribute("aria-current", "page", timeout=60_000)
+
+
+def surukle(p, bas, son):
+    """Bir öğenin ortasından öbürünün ortasına fareyle sürükler."""
+    son.scroll_into_view_if_needed()
+    (a, b), (c, d) = (
+        (k["x"] + k["width"] / 2, k["y"] + k["height"] / 2)
+        for k in (bas.bounding_box(), son.bounding_box())
+    )
+    p.mouse.move(a, b)
+    p.mouse.down()
+    p.mouse.move((a + c) / 2, (b + d) / 2, steps=4)
+    p.mouse.move(c, d, steps=4)
+    p.mouse.up()
+
+
+def test_santral_agi_cizilerek_kurulur(sayfa):
+    """Tek koldan (Birinci, İkinci) iki kola geçer: çizimdeki bağlantı hesabın girdisidir."""
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "ag")
+    main, footer = sayfa.locator("main"), sayfa.locator("footer")
+    dugum, yol = main.locator(".ag [data-dugum]"), main.locator(".ag [data-bag]")
+    hedef = main.get_by_label("Suyunu nereye bırakıyor?")
+    expect(dugum).to_have_count(2)
+    expect(yol).to_have_count(1)
+    expect(hedef.locator("option:checked")).to_have_text("İkinci")
+
+    # Alttaki santralin suyu üsttekine bağlanamaz: listede yoktur, sürüklenince nedeni yazılır
+    dugum.nth(1).click(position={"x": 20, "y": 8})
+    expect(hedef.locator("option")).to_have_text(["Akarsuya, modelin dışına"])
+    surukle(sayfa, main.locator("[data-cikis='1']"), dugum.nth(0))
+    expect(footer).to_contain_text("su kendi üstüne dönerdi")
+    expect(yol).to_have_count(1)
+
+    main.get_by_role("button", name="Üstüne yan kol ekle").click()
+    expect(dugum).to_have_count(3)
+    expect(yol).to_have_count(2)
+    expect(hedef.locator("option:checked")).to_have_text("İkinci")
+    sure = main.get_by_label("Suyun ulaşım süresi")
+    sure.fill("2")
+    sure.press("Tab")
+    expect(main.locator("[data-bag='2']")).to_contain_text("2 saat")
+    once = main.get_by_label("Dönemden önce bırakılan")
+    once.fill("6")
+    once.press("Tab")
+
+    # Sürükleyerek Birinci'ye bağlanır, geri alınca yeniden İkinci'ye akar
+    surukle(sayfa, main.locator("[data-cikis='2']"), dugum.nth(0))
+    expect(main).to_contain_text("Santral 3 suyunu Birinci gölüne bırakıyor.")
+    sayfa.get_by_role("button", name="Geri al").click()
+    expect(main.locator("[data-bag='2']")).to_contain_text("2 saat")
+
+    # Kaydedilip açılınca ağ aynıdır
+    sayfa.get_by_role("button", name="Kaydet", exact=True).click()
+    expect(footer).to_contain_text("Kaydedildi")
+    sayfa.get_by_role("button", name="Aç", exact=True).click()
+    sayfa.locator("dialog .liste button").first.click()
+    expect(footer).not_to_contain_text("Kaydedildi")
+    ekrana_git(sayfa, "model", "ag")
+    expect(yol).to_have_count(2)
+
+    with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
+        saatlik_coz(sayfa)
+    girdi = yanit.value.request.post_data_json
+    s = girdi.get("proje", girdi)["santraller"]
+    assert [x["bosaltim"] and x["bosaltim"]["hedef"] for x in s] == ["s2", None, "s2"]
+    assert (s[2]["bosaltim"]["ulasim_saat"], s[2]["bosaltim"]["gecmis_birakilan_m3s"]) == (2, 6)
+    # İkinci'ye gelen: Birinci'nin o saatte, yan kolun iki saat önce bıraktığı su; ilk iki saat 6 m3/s
+    birinci, ikinci, yan = yanit.value.json()["santraller"]
+    birak = lambda x, i: np.add(np.add(x["turbin"], x["savak"]), s[i]["can_suyu_m3s"])
+    gelen = birak(birinci, 0) + np.concatenate([[6, 6], birak(yan, 2)[:-2]])
+    assert ikinci["ustten"] == pytest.approx(gelen, abs=1e-3)
+    expect(main.locator(".ag-sonuc [data-dugum]")).to_have_count(3)
+    expect(main.locator(".ag-sonuc [data-bag]")).to_have_count(2)
+
+    # Birinci silinince yan kol yerinde kalır
+    ekrana_git(sayfa, "model", "ag")
+    dugum.nth(0).click(position={"x": 20, "y": 8})
+    main.get_by_role("button", name="Santrali sil").click()
+    sayfa.locator("dialog").get_by_role("button", name="Santrali sil").click()
+    expect(dugum).to_have_count(2)
+    expect(yol).to_have_count(1)
+
+
+def test_kollu_akista_kendi_suyu_ustteki_kollardan_ayrilir(sayfa, monkeypatch):
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: depo.ornek_ac("havza"))
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "ag")
+    main = sayfa.locator("main")
+    dugum = main.locator(".ag [data-dugum]")
+    # Taşımak yeri değiştirir, bağlantıyı değiştirmez
+    once = dugum.nth(3).get_attribute("transform")
+    surukle(sayfa, dugum.nth(3).locator(".ad"), dugum.nth(1).locator(".ad"))
+    expect(dugum.nth(3)).not_to_have_attribute("transform", once)
+    expect(main.locator(".ag [data-bag]")).to_have_count(3)
+    main.get_by_role("button", name="Kendiliğinden diz").click()
+    expect(dugum.nth(3)).to_have_attribute("transform", once)
+    # Birleşim'in toplam akışı 100 yazılınca kendi suyu 100 - kuzey ortalaması - güney ortalamasıdır
+    sayfa.locator("#santral-sec").select_option(label="3. Birleşim")
+    ekrana_git(sayfa, "model", "hidroloji")
+    akis = main.get_by_label("Yıllık ortalama akış")
+    akis.fill("100")
+    akis.press("Tab")
+    with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
+        saatlik_coz(sayfa)
+    girdi = yanit.value.request.post_data_json
+    s = girdi.get("proje", girdi)["santraller"]
+    kendi, kuzey, guney = (np.mean(s[i]["giris_m3s"]) for i in (2, 0, 1))
+    assert kendi == pytest.approx(100 - kuzey - guney, rel=1e-3)
+    # Ova'nın kendi suyu en alttaki toplamdan gelir; yukarısı artınca sıfırın altına inmez
+    assert min(s[3]["giris_m3s"]) >= 0

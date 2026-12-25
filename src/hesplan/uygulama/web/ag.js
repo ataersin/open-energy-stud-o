@@ -6,7 +6,7 @@ import { bag, bagla as suyuBagla, baglar, bagYaz, engel, yerlestir } from "./top
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
-const EN = 200, BOY = 104, ARA_X = 290, ARA_Y = 150, PAY = 40;
+const EN = 200, BOY = 104, ARA_X = 310, ARA_Y = 150, PAY = 40;
 let bakis = null, bakisYeri = "", seciliYol = null;  // görünen alan {x, y, w, h}; seçili bağlantının üst santrali
 
 const yerleri = (p) => { const oto = yerlestir(p); return p.santraller.map((_, i) => p.tesisler?.[i]?.sema_yeri ?? [oto[i][0] * ARA_X, oto[i][1] * ARA_Y]); };
@@ -33,12 +33,12 @@ function dugum(ad, i, ek = {}) {
   };
   return { g, guncelle };
 }
-const okBasi = () => s("defs", {}, s("marker", { id: "ag-ok", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" }, s("path", { d: "M0 0L10 5L0 10Z", fill: "#1f6fb5" })));
+const okBasi = () => s("defs", {}, s("marker", { id: "ag-ok", viewBox: "0 0 10 10", refX: 9, refY: 5, markerUnits: "userSpaceOnUse", markerWidth: 16, markerHeight: 16, orient: "auto" }, s("path", { d: "M0 0L10 5L0 10Z", fill: "#1f6fb5" })));
 const sureYaz = (b) => b.ulasim_saat ? `${sayi(b.ulasim_saat, b.ulasim_saat % 1 ? 2 : 0)} saat` : "hemen";
 function yolCiz(b, yer) {
   const cizgi = s("path", { class: "ag-yol", "marker-end": "url(#ag-ok)" }), genis = s("path", { class: "ag-yol-tut" }), yazi = s("text", { "text-anchor": "middle" }, sureYaz(b));
   const g = s("g", { class: "ag-bag", "data-bag": b.ust }, genis, cizgi, yazi);
-  const guncelle = () => { const a = cikis(yer[b.ust]), z = giris(yer[b.alt]), d = egriYol(a, z); cizgi.setAttribute("d", d); genis.setAttribute("d", d); yazi.setAttribute("x", (a[0] + z[0]) / 2); yazi.setAttribute("y", (a[1] + z[1]) / 2 - 7); };
+  const guncelle = () => { const a = cikis(yer[b.ust]), z = giris(yer[b.alt]), d = egriYol(a, z); cizgi.setAttribute("d", d); genis.setAttribute("d", d); yazi.setAttribute("x", (a[0] + z[0]) / 2); yazi.setAttribute("y", (a[1] + z[1]) / 2 + 4); };
   guncelle();
   return { g, guncelle, b };
 }
@@ -51,14 +51,14 @@ export function agSemasi(p, durum) {
 }
 
 // ---- Düzenleme ----
-function yoluDegistir(ust, alt) {  // alt: null ise su modelin dışına akar
+async function yoluDegistir(ust, alt) {  // alt: null ise su modelin dışına akar
   const p = u.proje(), eski = bag(p, ust);
   if ((eski?.alt ?? null) === alt) return;
   const e = alt === null ? null : engel(p, ust, alt);
-  if (e) { u.bildir(e, true); return u.ciz(); }
+  if (e) { await u.ciz(); return u.bildir(e, true); }
   p.santraller.forEach((_, i) => tesis(i));  // toplam akışlar bağlantı değişmeden önce bilinsin
   u.degistir(() => { suyuBagla(p, ust, alt, eski ? {} : { gecmis_birakilan_m3s: +ort(tesis(ust).akis_m3s).toPrecision(5) }); if (eski) suyuYay(eski.alt, true); if (alt !== null) suyuYay(alt, true); });
-  seciliYol = alt === null ? null : ust; u.ciz();
+  seciliYol = alt === null ? null : ust; await u.ciz();
   u.bildir(alt === null ? `${p.santraller[ust].ad} suyunu artık modelin dışına bırakıyor.` : `${p.santraller[ust].ad} suyunu ${p.santraller[alt].ad} gölüne bırakıyor. Suyun ulaşım süresini yazın.`);
 }
 function cizim(p) {

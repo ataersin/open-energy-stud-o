@@ -233,7 +233,7 @@ async function anaIslem() {
   await takvim.hesaplat(+tur.slice(3));
 }
 // yanKol: seçili santralin üstüne yeni bir kol; yoksa seçili kolun en altına
-function santralEkle(yanKol = false) {
+async function santralEkle(yanKol = false) {
   const n = proje.fiyat_tl_mwh.length, i = secili, sifir = () => Array(n).fill(0), son = yanKol ? i : topoloji.altindakiler(proje, i).at(-1) ?? i, ornek = proje.santraller[son], tek = !yanKol && !topoloji.kollu(proje), yeni = proje.santraller.length;
   degistir(() => {
     if (yanKol) topoloji.cevir(proje);
@@ -246,7 +246,7 @@ function santralEkle(yanKol = false) {
     if (yanKol) topoloji.bagla(proje, yeni, i);
     else if (!tek) topoloji.bagla(proje, son, yeni, { gecmis_birakilan_m3s: +gelen.toPrecision(5) });
   });
-  secili = yeni; if (gorunum !== "ag") gorunum = "genel"; ciz();
+  secili = yeni; if (gorunum !== "ag") gorunum = "genel"; await ciz();
   bildir(yanKol ? `${proje.santraller[yeni].ad}, ${proje.santraller[i].ad} santralinin üstüne yeni bir kol olarak eklendi. Suyu şimdilik sıfır; Gelen su ekranında yazın.` : "Yeni santral, üsttekinin ölçüleriyle eklendi. Değerlerini düzenleyin; ara havzadan gelen su şimdilik sıfır.");
 }
 
@@ -637,10 +637,10 @@ const santralTablosu = (r) => h("section", { class: "kart" }, h("h2", {}, "Santr
 function ekonomiEkrani() {
   const c = guncelMi(seciliCalisma()) ? seciliCalisma() : guncelSonuc(senaryo.etkin()) ?? seciliCalisma();
   if (!proje.ekonomi) return [h("h1", {}, "Ayrıntılı ekonomi"), h("p", {}, "Yatırım, gider ve vergi girdilerinden NPV, IRR, LCOE ve geri ödeme süresini hesaplar."),
-    h("button", { class: "ana", onclick: () => {
+    h("button", { class: "ana", onclick: async () => {
       const mw = proje.santraller.reduce((a, s) => a + ekranlar.guc(s), 0), yil = proje.fiyat_tl_mwh.length * proje.adim_saat >= 8760;
       degistir(() => { proje.ekonomi = { yatirim_tl: [Math.round(mw * 40) * MN + (proje.harita?.baglanti_tl ?? 0)], omur_yil: 40, iskonto_orani: 0.08, sabit_gider_tl_yil: Math.round(mw) * MN, vergi_orani: 0.25, gelir_gerceklesme_orani: 0.85, ...(yil ? {} : { yila_olcekle: false }) }; });
-      ciz(); bildir("Başlangıç değerleri uydurmadır, kendi değerlerinizi yazın.");
+      await ciz(); bildir("Başlangıç değerleri uydurmadır, kendi değerlerinizi yazın.");
     } }, "Ekonomik analiz ekle")];
   const e = proje.ekonomi, sonuc = h("div", {});
   let sayac, sira = 0;
