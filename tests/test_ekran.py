@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 from test_yagis_akis import veri as yagis_akis_verisi
 
+from hesplan import isletme
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import simule_kaskat
 from hesplan.makine import kurulu_guc_mw
@@ -375,6 +376,28 @@ def test_agacta_arama_ve_klavye(sayfa):
     expect(yaprak(sayfa, "denge")).to_have_attribute("aria-current", "page")
     ara.fill("böyle bir ekran yok")
     expect(sayfa.locator(".agac")).to_contain_text("Bu adda ekran yok")
+
+
+def test_calisma_kisayollari_gercek_ekranlari_aciyor(sayfa):
+    akis = sayfa.locator("#is-akisi")
+    expect(akis).to_be_visible()
+    sayfa.locator("#yol-sec").select_option("islet")
+    expect(akis).to_contain_text("İşletme çalışması")
+    assert akis.locator("[data-ak-is]").count() == 5
+    akis.locator("[data-ak-is=hidroloji]").click()
+    expect(yaprak(sayfa, "hidroloji")).to_have_attribute("aria-current", "page")
+    expect(akis.locator("[data-ak-is=hidroloji]")).to_have_attribute("aria-current", "page")
+    akis.locator("[data-ak-is=takvim]").click()
+    expect(yaprak(sayfa, "takvim")).to_have_attribute("aria-current", "page")
+    sayfa.locator("#yol-sec").select_option("kur")
+    expect(akis).to_contain_text("Yatırım çalışması")
+    expect(akis.locator("[data-ak-is=takvim]")).to_have_count(0)
+    akis.locator("[data-ak-is=fizibilite]").click()
+    expect(yaprak(sayfa, "fizibilite")).to_have_attribute("aria-current", "page")
+    expect(akis.locator("[data-ak-is=fizibilite]")).to_have_attribute("aria-current", "page")
+    # Kısayol ağacın yerine geçmez; ekran arama yine çalışır.
+    sayfa.get_by_label("Ekran ara").fill("denge")
+    expect(yaprak(sayfa, "denge")).to_be_visible()
 
 
 def test_denetim_motorun_sonucunu_gosterir(sayfa):
@@ -1122,6 +1145,106 @@ def test_yalniz_gip_verisi_varken_kalite_tablosu(sayfa):
     expect(satir.locator("td").nth(4)).to_have_text("0")
 
 
+def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
+    istekler = []
+
+    def yok(i):
+        raise SenaryoHatasi("bağlantı yok")
+
+    def model(i):
+        istekler.append(i)
+        bas, n = date.fromisoformat(i["baslangic"]), i["gun"]
+        sabit = {
+            "yagmur_mm": 3.0,
+            "kar_mm": 1.0,
+            "erime_mm": 2.0,
+            "kar_deposu_mm": 80.0,
+            "kar_normali_mm": 100.0,
+            "sicaklik": 4.0,
+            "oran": 1.5,
+            "oran_az": 0.5,
+            "oran_cok": 2.0,
+        }
+        return {ad: [x] * n for ad, x in sabit.items()} | {
+            "tarih": [(bas + timedelta(days=k)).isoformat() for k in range(n)],
+            "kaynak": ["kayit"] * 5 + ["gecmis_yillar"] * (n - 5),
+            "kayit_sonu": (bas + timedelta(days=4)).isoformat(),
+            "yil": 10,
+            "havza_kot_m": 1200,
+            "yaz_kari_mm": 0.0,
+        }
+
+    for ad, f in (("hava", yok), ("nehir", yok), ("yagmur_kar", model)):
+        monkeypatch.setitem(sunucu_modulu.ISLEMLER, ad, f)
+    ekrana_git(sayfa, "su", "yagmur")
+    main = sayfa.locator("main")
+    expect(main.locator("#yagmur-nasil li")).to_have_count(6)  # tahmin yokken de anlatılır
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    enlem = main.get_by_label("Enlem")
+    enlem.fill("38,5")
+    enlem.press("Tab")
+    ekrana_git(sayfa, "su", "yagmur")
+    main.get_by_role("button", name="Tahmini al").click()
+    expect(main).to_contain_text("Hava tahmini alınamadığı için")
+    expect(main.locator(".kpi")).to_contain_text("Olağanın %80 kadarı (100 mm)")
+    expect(main.locator(".kpi")).to_contain_text("21")  # 7 gün x 3 mm yağmur
+    expect(main.locator(".kpi")).to_contain_text("Mevsim normalinin %150 kadarı")
+    assert istekler[0]["hava"] is None and istekler[0]["enlem"] == 38.5
+    satirlar = main.locator("#yagmur-tablo tbody tr")
+    expect(satirlar).to_have_count(istekler[0]["gun"])
+    expect(main.locator("#yagmur-tablo tr.secili")).to_contain_text("bugün")
+    expect(satirlar.first).to_contain_text("Uydu ve istasyon kaydı")
+    expect(satirlar.last).to_contain_text("Geçmiş yılların ortalaması")
+    # Üretim planı aynı tahmini kullanır; tablo elle yazılınca model o havayla yeniden kurulur
+    ekrana_git(sayfa, "plan", "takvim")
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("yağmur ve kar modeli")
+    if not main.get_by_role("button", name="Kendim yazacağım").is_visible():
+        sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    main.get_by_role("button", name="Kendim yazacağım").click()
+    expect(main.locator(".tablo.hava")).to_be_visible()
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("yağmur ve kar modeli")
+    assert istekler[-1]["hava"]["kaynak"] == "elle" and all(istekler[-1]["hava"]["elle"])
+    # Ekrandaki debi, yalnız bu modelle yapılan planınkiyle aynıdır
+    ekrana_git(sayfa, "su", "yagmur")
+    akis = sayfa.evaluate("async () => (await import('./ekranlar.js')).hesapGirdisi().akis_m3s")
+    m = {k: [1.5] for k in ("oran", "oran_az", "oran_cok")}
+    bugun = date.fromisoformat(istekler[0]["baslangic"]) + timedelta(days=7)
+    plan = isletme.su_tahmini(
+        {"akis_m3s": akis, "yagis_modeli": m | {"tarih": [bugun.isoformat()]}}, [bugun]
+    )
+    debi = main.locator("#yagmur-tablo tr.secili td").nth(8).inner_text()
+    assert float(debi.replace(".", "").replace(",", ".")) == pytest.approx(
+        plan["orta"][0], rel=0.02
+    )
+    # Aynı yerde bütün kaynaklar hata verirse eski tahmin kalmaz, elle yazılan hava kalır
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "yagmur_kar", yok)
+    main.get_by_role("button", name="Tahmini yenile").click()
+    expect(main.locator("#yagmur-tablo")).to_have_count(0)
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "yagmur_kar", model)
+    ekrana_git(sayfa, "plan", "takvim")
+    if not main.get_by_label("Enlem").is_visible():
+        sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    expect(main.locator(".tablo.hava")).to_be_visible()
+    # Bir günü elle düzeltilmiş tahminden yalnız o gün kalır
+    kalan = sayfa.evaluate(
+        """async () => { const { elleKalan } = await import('./takvim.js');
+        const h = { tarih: ["2026-01-01", "2026-01-02", "2026-01-03"], yagis_mm: [20, 10, 10],
+          yagis_az_mm: [null, 5, 5], sicaklik: [4, 5, 6], kot_m: 900, kaynak: "Open-Meteo" };
+        return [elleKalan({ ...h, elle: [true, false, false] }), elleKalan(h), elleKalan(null)]; }"""
+    )
+    assert kalan[1:] == [None, None]
+    assert kalan[0] == {
+        "tarih": ["2026-01-01"], "yagis_mm": [20], "yagis_az_mm": [None], "sicaklik": [4],
+        "kot_m": 900, "elle": [True], "kaynak": "elle",
+    }  # fmt: skip
+    # Yer değişince eski yerin havası, kotu ve modeli hesaba girmez
+    main.get_by_label("Enlem").fill("37")
+    main.get_by_label("Enlem").press("Tab")
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("mevsim normali")
+    expect(main.locator(".tablo.hava")).to_have_count(0)
+
+
 def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
     v = yagis_akis_verisi(5)
     satirlar = ["Tarih;Yağış mm;Sıcaklık °C;Debi m³/s"]
@@ -1187,6 +1310,16 @@ def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
 
     # Takvim modelin son gününü aşınca kalan günlerin kaynağı ayrı yazılır
     son = date.fromisoformat(istekler[0]["baslangic"]) + timedelta(days=istekler[0]["gun"] - 1)
+    # Başka yere taşınınca A havzasının ayarı B'de kendiliğinden kullanılmaz; geri dönünce kullanılır
+    for yeni, beklenen in (("37,5", "mevsim normali"), ("38,5", "ayarlanmış akış modeli")):
+        enlem.fill(yeni)
+        enlem.press("Tab")
+        expect(su).to_contain_text("mevsim normali")
+        once = len(istekler)
+        sayfa.get_by_role("button", name="Tahmini al").click()
+        expect(su).to_contain_text(beklenen)
+        sayfa.wait_for_timeout(500)
+        assert (len(istekler) > once) == (beklenen != "mevsim normali")
     ilk_gun = sayfa.locator("#t-bas")
     ilk_gun.fill((son - timedelta(days=1)).isoformat())
     ilk_gun.press("Tab")
@@ -1477,6 +1610,35 @@ def test_araziye_uymayan_baraj_modele_aktarilmaz(sayfa, monkeypatch, sorun, meti
     expect(sayfa.locator("footer")).to_contain_text(metin)
     expect(sayfa.locator("dialog")).to_be_hidden()
     expect(yaprak(sayfa, "harita")).to_have_attribute("aria-current", "page")
+
+
+def test_golun_seviyesi_dolmasi_ve_buharlasmasi(sayfa, monkeypatch):
+    monkeypatch.setattr(cevrim_ici, "karo", vadi_karosu)
+    p = proje() | {"harita": {"barajlar": [harita_baraji("Tek", 35.0, 500)]}}
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: p)
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "harita")
+    kart = sayfa.locator("#gol-karti")
+    expect(kart.locator("#gol-dolum tbody tr")).to_have_count(3)
+    expect(kart.locator("#gol-seviye")).to_contain_text("30,0 m su: 2,5 hm³")
+    # 5 m3/s'den can suyu 0,5 çıkınca ekimde günde 0,389 hm3 gelir; 2,5 hm3 yedinci günde dolar
+    expect(kart.locator("#gol-dolum tbody tr").nth(1)).to_contain_text("7 gün")
+    # Su yarıya inince hacim eğriden okunur, haritadaki göl küçülür (dere kotu 500 m, 15 m su)
+    kart.get_by_label("Göldeki su seviyesi").evaluate(
+        "(e) => { e.value = 50; e.dispatchEvent(new Event('input')); }"
+    )
+    expect(kart.locator("#gol-seviye")).to_contain_text("15,0 m su: 0,45 hm³")
+    kart.get_by_label("Su tutmaya başlanan ay").select_option(label="Temmuz")
+    expect(kart).to_contain_text("Kapaklar temmuz başında kapanır")
+    # Aktarımda gölün net kaybı akıştan düşülür
+    sayfa.get_by_role("button", name="Modele aktar").click()
+    sayfa.locator("dialog").get_by_role("button", name="Modeli kur").click()
+    expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
+    t = sayfa.evaluate("async () => (await import('./ekranlar.js')).tesis()")
+    assert any(t["gol_kaybi_m3s"])
+    assert t["akis_m3s"] == pytest.approx([5 - k for k in t["gol_kaybi_m3s"]], rel=1e-3)
+    ekrana_git(sayfa, "su", "hidroloji")
+    expect(sayfa.locator("#akis-nasil")).to_contain_text("Gölün kaybını düşer")
 
 
 def degerlerle_basla(sayfa):
@@ -1904,3 +2066,212 @@ def test_karlilik_bolgenin_gunluk_akisini_kullanir(sayfa):
     assert uretim["duz"] != uretim["guneydogu"]
     ekrana_git(sayfa, "model", "hidroloji")
     expect(main.get_by_label("Aylara dağılım")).to_have_value("guneydogu")
+
+
+def test_ptf_tahmini_tablosu(sayfa):
+    ekrana_git(sayfa, "piyasa", "ptf")
+    main = sayfa.locator("main")
+    expect(main.locator("#ptf-nasil")).to_contain_text("EPİAŞ")  # geçmiş yokken de anlatılır
+    if main.get_by_role("button", name="Denemek için uydurma geçmiş kullan").is_visible():
+        main.get_by_role("button", name="Denemek için uydurma geçmiş kullan").click()
+    tablo = main.locator("#ptf-tablo")
+    expect(tablo.locator("tbody tr")).to_have_count(24, timeout=30_000)
+    expect(main).to_contain_text("uydurma geçmişten gelir, gerçek PTF tahmini değildir")
+    satirlar = [s.split("\t") for s in tablo.locator("tbody").inner_text().splitlines() if s]
+    assert satirlar[0][0] == "00-01"
+    assert satirlar[-1][0] == "23-24"
+    sayilar = [[float(x.replace(".", "")) for x in s[1:4]] for s in satirlar]
+    assert all(az <= orta <= cok for orta, az, cok in sayilar)
+    # Pahalı işareti, tahmini en yüksek sekiz saattedir
+    pahali = [t[0] for t, s in zip(sayilar, satirlar, strict=True) if "●" in s[-1]]
+    assert sorted(pahali) == sorted(t[0] for t in sayilar)[-8:]
+    expect(main.locator("#ptf-nasil")).to_contain_text("ortalama")
+    expect(tablo.locator("thead")).to_contain_text("P10")
+    main.get_by_label("Tahmin süresi").select_option("3")
+    expect(tablo.locator("thead th")).to_have_count(4, timeout=30_000)
+    expect(tablo.locator("tbody tr")).to_have_count(27)
+    main.get_by_label("Tahmin süresi").select_option("7")
+    expect(tablo.locator("thead th")).to_have_count(8, timeout=30_000)
+    expect(tablo.locator("tbody tr")).to_have_count(27)  # 24 saat, ortalama, en ucuz, en pahalı
+    main.get_by_label("Tahmin süresi").select_option("30")
+    expect(tablo.locator("tbody tr")).to_have_count(30, timeout=30_000)
+
+
+def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
+    """Haritadan aktarma, tahmin, elle değişiklik ve yeniden tahminde aynı GloFAS hücresi izlenir."""
+    monkeypatch.setattr(cevrim_ici, "karo", vadi_karosu)
+    akis = {"debi_m3s": [10] * 12, "ortalama_m3s": 10, "akis_mm": 630, "yagis_mm": 600}
+    akis |= {"turc_mm": 300, "havza": None, "yagistan_cok": True, "akis_orani": 1.05}
+    baraj = harita_baraji("Tek", 35.0, 500, akis=akis, akis_kaynagi="yagis")
+    p = proje() | {"harita": {"barajlar": [baraj]}}
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: p)
+    secimler, tahminler = [], []
+
+    def model(i):  # beklenen 13'e kadar ortadaki, sonrası komşu hücre
+        secimler.append(i["beklenen_m3s"])
+        komsu = i["beklenen_m3s"] > 13
+        hucre = {"enlem": 39.05 if komsu else 39.0, "boylam": 35.0, "tasindi": komsu}
+        return {"debi_m3s": [30 if komsu else 10] * 12, "ortalama_m3s": 30 if komsu else 10} | {
+            "yillar": "2015-2024", "hucre": hucre, "gunluk_degisim": [0.3 if komsu else 0.1] * 12,
+        }  # fmt: skip
+
+    def nehir(i):
+        tahminler.append(i["hucre"])
+        m = model({"beklenen_m3s": i["beklenen_m3s"]})
+        bugun = date.today()
+        tarih = [(bugun + timedelta(days=k)).isoformat() for k in range(30)]
+        oran = {k: [1.0] * 30 for k in ("oran", "oran_az", "oran_cok")}
+        return {"tarih": tarih, "hucre": i["hucre"] or m["hucre"]} | oran | {
+            "gunluk_degisim": m["gunluk_degisim"]
+        }  # fmt: skip
+
+    def yok(i):
+        raise SenaryoHatasi("bağlantı yok")
+
+    for ad, is_ in (("model_debisi", model), ("nehir", nehir), ("hava", yok), ("yagmur_kar", yok)):
+        monkeypatch.setitem(sunucu_modulu.ISLEMLER, ad, is_)
+    monkeypatch.setitem(
+        sunucu_modulu.ISLEMLER,
+        "iklim",
+        lambda i: {k: baraj["iklim"][k] for k in ("yagis_mm", "sicaklik", "kot_m")},
+    )
+    monkeypatch.setitem(
+        sunucu_modulu.ISLEMLER, "akis",
+        lambda i: akis | {k: ([10 * i["yagis_mm"][0] / 50] * 12 if k == "debi_m3s" else 10 * i["yagis_mm"][0] / 50) for k in ("debi_m3s", "ortalama_m3s")},
+    )  # fmt: skip
+    tesis = "async () => (await import('./ekranlar.js')).tesis()"
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "su", "hidroloji")
+    # Haritadan gelmeyen akış elle yazılmış sayılır; tahmin sayıları gösterilmez
+    expect(sayfa.locator("#akis-kaynak")).to_contain_text("Elle yazıldı")
+    expect(sayfa.locator("#akis-nasil")).not_to_contain_text("Burada")
+
+    ekrana_git(sayfa, "model", "harita")
+    main = sayfa.locator("main")
+    main.get_by_role("button", name="Yağışı yeniden al").click()
+    expect(main.locator("#h-kaynak")).to_be_visible()
+    assert secimler == [10]
+    # Yağış elle üç katına çıkınca hesap 30 olur; 10'a göre seçilen hücre bırakılıp yeniden seçilir
+    main.get_by_label("Ocak yağış").fill("150")
+    main.get_by_label("Ocak yağış").press("Tab")
+    expect(main).to_contain_text("en yakın komşu seçildi")
+    assert secimler == [10, 30]
+    main.locator("#h-kaynak").select_option("glofas")
+    expect(main).to_contain_text("Turc hesabının aralığı")
+    main.locator("#h-kaynak").select_option("yagis")
+    main.get_by_label("Akış düzeltmesi").fill("300")
+    main.get_by_label("Akış düzeltmesi").press("Tab")
+    expect(main).to_contain_text("54,0-126")  # Turc payı ±%40: 30 x 3 x (0,6 ve 1,4)
+    sayfa.get_by_role("button", name="Modele aktar").click()
+    sayfa.locator("dialog").get_by_role("button", name="Modeli kur").click()
+    expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
+
+    # Düzeltme coğrafi seçimi değiştirmez: takvim haritadaki hücreyi ister
+    def tahmin_al():
+        ekrana_git(sayfa, "plan", "takvim")
+        dugme = main.get_by_role("button", name="Tahmini al")
+        if not dugme.is_visible():
+            sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+        with sayfa.expect_response("**/api/nehir"):
+            dugme.click()
+        sayfa.wait_for_function(f"async () => !!(await ({tesis})()).isletme.nehir")
+
+    tahmin_al()
+    assert tahminler == [{"enlem": 39.05, "boylam": 35}]
+    t = sayfa.evaluate(tesis)
+    assert t["glofas_hucresi"]["dayanak_m3s"] == 30 and t["isletme"]["nehir"]["tarih"]
+    ekrana_git(sayfa, "su", "hidroloji")
+    expect(sayfa.locator("#akis-kaynak")).to_contain_text("yağış ve sıcaklık elle yazıldı, %300")
+    # Ortalama elle 90'dan 10'a inince eski hücreden gelen hiçbir şey hesapta kalmaz
+    ortalama = main.get_by_label("Yıllık ortalama akış")
+    ortalama.fill("10")
+    ortalama.press("Tab")
+    expect(sayfa.locator("#akis-kaynak")).to_contain_text("Elle yazıldı")
+    t = sayfa.evaluate(tesis)
+    assert not {"glofas_hucresi", "gunluk_degisim", "sureklilik_m3s"} & t.keys()
+    assert "nehir" not in t["isletme"]
+    tahmin_al()
+    t = sayfa.evaluate(tesis)
+    assert tahminler[1] is None and t["glofas_hucresi"]["enlem"] == 39
+    assert t["gunluk_degisim"] == [0.1] * 12
+    # Hücre kaydı olmayan eski projede yer değişince eski yerin GloFAS verisi kalmaz, aylık akış korunur
+    sayfa.evaluate(
+        "async () => { const t = (await import('./ekranlar.js')).tesis(); delete t.glofas_hucresi;"
+        " t.gunluk_degisim = Array(12).fill(0.5); t.sureklilik_m3s = Array(20).fill(7); }"
+    )
+    main.get_by_label("Enlem").fill("40")
+    main.get_by_label("Enlem").press("Tab")
+    sayfa.wait_for_function(f"async () => !(await ({tesis})()).gunluk_degisim")
+    yeni = sayfa.evaluate(tesis)
+    assert "sureklilik_m3s" not in yeni and yeni["akis_m3s"] == t["akis_m3s"]
+
+
+def test_gecmis_ve_yedek(sayfa, tmp_path):
+    """Kaydet, değiştir, kaydet, farkı gör, eski hâli aç, yedekle ve yedekten geri al."""
+    ornegi_ac(sayfa)
+    main, footer = sayfa.locator("main"), sayfa.locator("footer")
+    ekrana_git(sayfa, "proje", "gecmis")
+    expect(sayfa.locator("#gecmis-bos")).to_contain_text("henüz bir ada kaydedilmedi")
+    main.get_by_role("button", name="Şimdi kaydet").click()
+    expect(sayfa.locator("#gecmis-simdi")).to_contain_text("göl 10,0 hm³")
+    tesis = "(await import('./ekranlar.js'))"
+    sayfa.evaluate(f"async () => {{ {tesis}.boyutla(0, {{ maks: 12 }}) }}")
+    sayfa.locator("header").get_by_role("button", name="Kaydet").click()
+    expect(sayfa.locator("#gecmis-simdi")).to_contain_text("göl 17,0 hm³")
+    satir = sayfa.locator("#gecmis tbody tr")
+    expect(satir).to_have_count(1)
+    expect(satir).to_contain_text("göl 10,0 hm³")
+    satir.get_by_role("button", name="Farkı gör").click()
+    expect(sayfa.locator("#gecmis-fark")).to_contain_text("12")
+    satir.get_by_role("textbox").fill("Banka sunumu")
+    satir.get_by_role("textbox").press("Tab")
+    expect(footer).to_contain_text("işaretlendi")
+    main.get_by_role("button", name="Hepsini yedekle").click()
+    expect(footer).to_contain_text("1 proje yedeklendi")
+    satir.get_by_role("button", name="Bu hâli aç").click()
+    expect(footer).to_contain_text("hâli açıldı")
+    hacim = f"async () => {tesis}.hesapGirdisi().rezervuar.maks_hm3"
+    assert sayfa.evaluate(hacim) == 5
+    # Kaydedince 12 hm³ olan kayıt da geçmişe geçer; ikisi de durur
+    sayfa.locator("header").get_by_role("button", name="Kaydet").click()
+    expect(footer).to_contain_text("Kaydedildi")
+    ekrana_git(sayfa, "proje", "gecmis")
+    expect(satir).to_have_count(2)
+    expect(satir.nth(0)).to_contain_text("göl 17,0 hm³")
+    expect(satir.nth(1).get_by_role("textbox")).to_have_value("Banka sunumu")
+    sayfa.locator("#yedekler").get_by_role("button").first.click()
+    expect(sayfa.locator("#yedek-sonuc")).to_contain_text("adıyla ayrı kaydedildi")
+    bozuk = tmp_path / "bozuk.zip"
+    bozuk.write_bytes(b"zip degil")
+    main.locator("input[type=file]").set_input_files(bozuk)
+    expect(footer).to_contain_text("Hiçbir proje değişmedi")
+
+
+def test_plan_karari_konular_ve_santral_tablosu(sayfa):
+    """Planın ilk satırı kararı söyler; uzun ekranlar konulara ayrılır; ağdaki tablo santral seçer."""
+    ornegi_ac(sayfa)
+    main = sayfa.locator("main")
+    ekrana_git(sayfa, "plan", "takvim")
+    karar = sayfa.locator("#gunun-karari")
+    expect(karar).to_be_visible(timeout=30_000)
+    ilk_gun = sayfa.evaluate(
+        "async () => { const v = (await import('./takvim.js')).sonPlan(); return [v.gunler[0], v.sonuc.santraller[0].guc.slice(0, 24)]; }"
+    )
+    uretim = f"{sum(ilk_gun[1]):.1f}".replace(".", ",")
+    expect(karar).to_contain_text(f"{uretim} MWh")
+    for bas, son in ilk_gun[0]["araliklar"]:
+        expect(karar).to_contain_text(f"{bas:02}:00 - {son:02}:00")
+    expect(main.get_by_text("Günlük gelir", exact=True)).to_be_hidden()
+    main.get_by_role("button", name="Grafikler", exact=True).click()
+    expect(main.get_by_text("Günlük gelir", exact=True)).to_be_visible()
+    ekrana_git(sayfa, "ekonomi", "fizibilite")
+    expect(main.get_by_text("Aylık gelir", exact=True)).to_be_visible(timeout=30_000)
+    main.get_by_role("button", name="Su ve üretim").click()
+    expect(main.get_by_text("Debi süreklilik eğrisi")).to_be_visible()
+    expect(main.get_by_text("Aylık gelir", exact=True)).to_be_hidden()
+    ekrana_git(sayfa, "model", "ag")
+    satir = sayfa.locator("#ag-tablo tbody tr")
+    expect(satir).to_have_count(2)
+    satir.nth(1).get_by_role("button").click()
+    expect(sayfa.locator("#ag-tablo tr.secili")).to_have_count(1)
+    assert sayfa.locator("#santral-sec").input_value() == "1"

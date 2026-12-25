@@ -18,6 +18,9 @@ from hesplan.kaskat import su_yolu_sirasi
 HIZLI_GUN = 3.0  # yağıştan gelen suyun akarsuda boşalma süresi, gün
 ERIME_MM_DERECE = 3.0  # kar erimesi, mm / derece / gün
 EN_COK_KAT = 10.0  # aşırı yağışta hızlı akış payının üst sınırı
+# Yalnız son günlerin yağışına bakan hesabın normalden sapmasından alınan pay. Tamamı alınınca 84
+# akarsunun 57'sinde mevsim normalinden kötü çıktı (0041)
+YALNIZ_YAGIS_PAYI = 1 / 3
 UFUKLAR = (1, 3, 7, 30)
 
 
@@ -82,9 +85,10 @@ def _olcumle(q: list[float], olculen: float | None) -> list[float]:
 def su_tahmini(g: dict, gunler: list[date]) -> dict:
     """Gelen su tahmini ve aralığı, m3/s: {"orta", "az", "cok", "kaynak"}.
 
-    İki bağımsız tahmin birleştirilir: yağıştan hesaplanan akış ve GloFAS'ın normale oranı. İkisi de
-    olan günde orta, ikisinin ortalamasıdır; aralık en düşük ve en yüksek tahmindir. Ölçüme göre
-    ayarlanmış akış modeli varsa (0035) onun günlerinde yalnız o kullanılır. Yağışın az ve çok
+    İki tahmin birleştirilir: yağıştan hesaplanan akış ve GloFAS'ın normale oranı. İkisi de olan
+    günde orta, ikisinin ortalamasıdır; aralık en düşük ve en yüksek tahmindir. Yağıştan hesap,
+    `yagis_modeli` varsa yağmur ve kar modelinin oranıdır (0041); yoksa son günlerin yağışından
+    bulunan sapmanın üçte biridir. Ölçüme göre ayarlanmış akış modeli varsa (0035) onun günlerinde yalnız o kullanılır. Yağışın az ve çok
     hali hava modellerinin arasındaki farktır. Hiç tahmin olmayan gün normaldir, aralığı yoktur; son
     yağışların etkisi o günlere azalarak taşınır. `kaynak`, her gün gerçekten kullanılan tahminlerdir."""
     akis, normal_yagis = g["akis_m3s"], g.get("yagis_normal_mm")
@@ -98,14 +102,28 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
             dizi = hava.get(f"yagis_{ad}_mm") or [None] * len(hava["tarih"])
             secilen = [y if x is None else x for x, y in zip(dizi, hava["yagis_mm"], strict=True)]
             uc[ad] = gelen_su(akis, gunler, normal_yagis, hava | {"yagis_mm": secilen})
+        normal = gelen_su(akis, gunler)
+        orta, uc["az"], uc["cok"] = (
+            [n + YALNIZ_YAGIS_PAYI * (x - n) for x, n in zip(q, normal, strict=True)]
+            for q in (orta, uc["az"], uc["cok"])
+        )
         ilk_hava, son_hava = min(hava["tarih"]), max(hava["tarih"])
     else:
         orta, ilk_hava, son_hava = gelen_su(akis, gunler), "", ""
         uc = {"az": list(orta), "cok": list(orta)}
     # Her günün kaynağı: o gün gerçekten kullanılan tahminler
     kaynaklar = [["yağış tahmini"] if ilk_hava <= d.isoformat() <= son_hava else [] for d in gunler]
+    yil = ay_serisi(akis)
+    if yagis_modeli := g.get("yagis_modeli"):
+        sira = {t: i for i, t in enumerate(yagis_modeli["tarih"])}
+        for n, d in enumerate(gunler):
+            if (i := sira.get(d.isoformat())) is not None:
+                normal = float(yil[min(364, d.timetuple().tm_yday - 1)])
+                uc["az"][n], orta[n], uc["cok"][n] = (
+                    normal * yagis_modeli[k][i] for k in ("oran_az", "oran", "oran_cok")
+                )
+                kaynaklar[n] = ["yağmur ve kar modeli"]
     if nehir:
-        yil = ay_serisi(akis)
         sira = {t: i for i, t in enumerate(nehir["tarih"])}
         for n, d in enumerate(gunler):
             i = sira.get(d.isoformat())

@@ -142,6 +142,10 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Adım adım veri girişi ve tek Çalıştır düğmesi](docs/kararlar/0037-adim-adim-veri-girisi.md)
 - [Kolları birleşen akarsular ve santral ağı](docs/kararlar/0039-havza-agi.md)
 - [Taşkın ve kurak günleri olan günlük akış](docs/kararlar/0040-gunluk-akis.md)
+- [Yağmur ve kar modeli](docs/kararlar/0041-yagmur-ve-kar.md)
+- [Ölçümü olmayan yerde gelen debi](docs/kararlar/0042-gelen-debi.md)
+- [Baraj kurulunca oluşan göl, dolma süresi ve buharlaşma](docs/kararlar/0043-gol.md)
+- [Proje geçmişi ve yedek](docs/kararlar/0044-gecmis-ve-yedek.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme

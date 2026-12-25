@@ -3,7 +3,7 @@ import { kayitNotu, olcumAni } from "./olcumkural.js";
 import { cubuk, egri, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, debiYaz, dusuEgrisi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
 import { sayiUyarisi } from "./sayioku.js";
-import { modelTahmini } from "./takvim.js";
+import { modelTahmini, yagisOrani } from "./takvim.js";
 
 const planlar = new Map(), denemeler = new Map();
 let u, calisan = null, tohum = 1;
@@ -23,7 +23,7 @@ function ayar() {
 }
 function girdi() {
   const g = hesapGirdisi(), s = santral(), t = tesis(), a = ayar(), i = t.isletme ?? {};
-  return { ...VARSAYILAN, akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, santral: g.santral, rezervuar: g.rezervuar, dusu_egrisi: dusuEgrisi(), yagis_normal_mm: t.yagis_mm ?? null, hava: i.hava ?? null, nehir: i.nehir ?? null, model: modelTahmini(i, t), ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh, baslangic: a.gun ?? u.acilis().bugun, ...a };
+  return { ...VARSAYILAN, akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, santral: g.santral, rezervuar: g.rezervuar, dusu_egrisi: dusuEgrisi(), yagis_normal_mm: t.yagis_mm ?? null, hava: i.hava ?? null, nehir: i.nehir ?? null, yagis_modeli: yagisOrani(i), model: modelTahmini(i, t), ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh, baslangic: a.gun ?? u.acilis().bugun, ...a };
 }
 const DENEME = ["deneme_gunu", "su_hatasi", "fiyat_hatasi", "rampa_orani"], SIMDI = ["rampa_orani", "saat", "unite", "calisan", "sure_saat", "akis_simdi_m3s", "bilinen_fiyat", "satilan_mw"];
 const anahtar = (haric, ek = "") => u.projeNo() + JSON.stringify(Object.fromEntries(Object.entries(girdi()).filter(([k]) => !haric.includes(k)))) + ek;

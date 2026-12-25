@@ -10,8 +10,10 @@ import threading
 import time
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
+from pathlib import Path
 
 from hesplan import (
     ceyrek,
@@ -21,9 +23,11 @@ from hesplan import (
     fiyat,
     fizibilite,
     formuller,
+    gol,
     govde,
     gun_ici,
     havza,
+    havza_verimi,
     isletme,
     kot,
     masa,
@@ -35,13 +39,14 @@ from hesplan import (
     taskin,
     uzlastirma,
     yagis_akis,
+    yagmur_kar,
 )
 from hesplan.iptal import Iptal, izle
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.su_yolu import MALZEMELER, YEREL
-from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum, senaryolar
+from hesplan.uygulama import cevrim_ici, depo, epias, gecmis, model, olcum, senaryolar
 
 gunluk = logging.getLogger(__name__)
 TURKIYE = timezone(timedelta(hours=3))
@@ -50,6 +55,8 @@ DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
+    "/gol.js": "text/javascript",
+    "/gecmis.js": "text/javascript",
     "/ag.js": "text/javascript",
     "/topoloji.js": "text/javascript",
     "/temel.js": "text/javascript",
@@ -82,6 +89,7 @@ DOSYALAR = {
     "/govde.js": "text/javascript",
     "/denge.js": "text/javascript",
     "/sudegeri.js": "text/javascript",
+    "/yagmur.js": "text/javascript",
     "/yagisakis.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
@@ -200,7 +208,13 @@ def _belge_yaz(istek):
 
 def _akis(i):
     sicaklik = havza.sicaklik_tasi(i["sicaklik"], i["olcum_kotu"], i["hedef_kot"])
-    return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"])
+    return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"], i.get("boylam"))
+
+
+def _havza_akisi(i: dict) -> float:
+    """Havzanın yayımlanan ortalama akışı, mm/yıl; bilinmiyorsa Türkiye düzeyinde kabul."""
+    h = havza_verimi.akis_derinligi(i["enlem"], i["boylam"], 0) if "boylam" in i else None
+    return h["havza_mm"] if h else oneri.ILK_AKIS_MM
 
 
 def _ptf_dosya(i: dict) -> dict:
@@ -226,6 +240,27 @@ def _akis_tahmin(i: dict) -> dict:
     return yagis_akis.topluluk(i | {"gecmis": hava})
 
 
+@lru_cache(maxsize=8)
+def _son_yillarin_havasi(enlem: float, boylam: float, bugun: date) -> dict:
+    ilk = f"{bugun.year - yagmur_kar.GECMIS_YIL}-01-01"
+    return cevrim_ici.gunluk_hava(enlem, boylam, ilk, bugun.isoformat())
+
+
+def _yagmur_kar(i: dict) -> dict:
+    hava = _son_yillarin_havasi(i["enlem"], i["boylam"], datetime.now(TURKIYE).date())
+    return yagmur_kar.tahmin(i | {"gecmis": hava})
+
+
+def _yedekle(i: dict) -> dict:
+    r = gecmis.yedekle()
+    if i.get("goster"):
+        try:
+            depo.klasoru_goster(Path(r["yol"]).parent)
+        except OSError:
+            pass  # klasör açılamasa da yedek yazıldı
+    return r
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -248,9 +283,15 @@ ISLEMLER = {
     },
     "projeler": lambda i: depo.listele(),
     "ornek": lambda i: depo.ornek_ac(i["kod"]),
-    "ac": lambda i: depo.ac(i["ad"]),
+    "ac": lambda i: depo.ac_izli(i["ad"]),
+    "proje_gecmisi": lambda i: gecmis.listele(i["ad"]) | {"yedekler": gecmis.yedekler()},
+    "gecmis_ac": lambda i: gecmis.ac(i["ad"], i["no"]),
+    "gecmis_isaretle": lambda i: gecmis.isaretle(i["ad"], i["no"], i["metin"]),
+    "gecmis_fark": lambda i: gecmis.farklar(i["ad"], i["no"], i["proje"]),
+    "yedekle": _yedekle,
+    "yedek_geri_al": lambda i: gecmis.geri_al(i.get("dosya_adi"), i.get("veri_b64")),
     "denetle": lambda i: depo.denetle(i["proje"]),
-    "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True),
+    "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True, i.get("iz")),
     "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
     "calistir": _durdurulabilir(lambda i: model.simulasyon(i["proje"], i.get("kaynaklar", []))),
     "hesap_izi": lambda i: model.hesap_izi(i["proje"], i["sonuc"], i["santral"], i["adim"]),
@@ -280,15 +321,27 @@ ISLEMLER = {
     "kurulu_guc": lambda i: model.kurulu_guc(i["santral"]),
     "iklim": lambda i: cevrim_ici.iklim(i["enlem"], i["boylam"]),
     "akis": _akis,
-    "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),
+    "gol_dolum": gol.dolum,
+    "model_debisi": lambda i: cevrim_ici.model_debisi(
+        i["enlem"], i["boylam"], i.get("beklenen_m3s")
+    ),
     "tamamla": lambda i: oneri.tamamla(i["yazilan"], i["yeni"] is True, i["kur_tl_usd"]),
     "start_gideri": lambda i: {"tl": oneri.start_gideri_tl(i["unite_mw"], i["kur_tl_usd"])},
     "ilk_yukseklik": lambda i: {
-        "m": oneri.ilk_yukseklik_m(i["egri"], i["dere_kotu_m"], i["alan_km2"], i["en_cok_m"])
+        "m": oneri.ilk_yukseklik_m(
+            i["egri"], i["dere_kotu_m"], i["alan_km2"], i["en_cok_m"], _havza_akisi(i)
+        )
     },
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
-    "nehir": lambda i: cevrim_ici.nehir_tahmini(i["enlem"], i["boylam"]),
+    "yagmur_kar": _yagmur_kar,
+    "yagis_debisi": lambda i: isletme.su_tahmini(
+        {"akis_m3s": i["akis_m3s"], "yagis_modeli": i["yagis_modeli"]},
+        [date.fromisoformat(t) for t in i["yagis_modeli"]["tarih"]],
+    ),
+    "nehir": lambda i: cevrim_ici.nehir_tahmini(
+        i["enlem"], i["boylam"], i.get("beklenen_m3s"), i.get("hucre")
+    ),
     "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
     "fizibilite": fizibilite.fizibilite,
     "finansman": finansman.santral_finansmani,

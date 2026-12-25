@@ -202,12 +202,18 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
     }
 
 
-def ilk_yukseklik_m(egri: list, dere_kotu_m: float, alan_km2: float, en_cok_m: float) -> int:
+def ilk_yukseklik_m(
+    egri: list,
+    dere_kotu_m: float,
+    alan_km2: float,
+    en_cok_m: float,
+    akis_mm: float = ILK_AKIS_MM,
+) -> int:
     """Haritada yeni konan barajın ilk yüksekliği: göl, bir yılda gelen suyun onda birini aşmasın.
 
-    Yer yeni seçildiğinde akış henüz bilinmez; yılda ILK_AKIS_MM akış kabul edilir. egri: artan
+    Yer yeni seçildiğinde akış henüz hesaplanmamıştır; akis_mm havzanın yıllık ortalamasıdır. egri: artan
     [[kot m, hacim hm3, ...]]. En az 5 m, en çok `en_cok_m`.
     """
-    sinir = 0.1 * ILK_AKIS_MM / 1000 * alan_km2
+    sinir = 0.1 * akis_mm / 1000 * alan_km2
     uygun = [n[0] - dere_kotu_m for n in egri if n[1] <= sinir]
     return int(max(5, min(en_cok_m, math.floor(max(uygun, default=5)))))

@@ -131,14 +131,22 @@ function ozellikler(p) {
     ust.length > 0 && not(`Ayrıca ${ust.join(" ve ")} ${ust.length > 1 ? "santrallerinin" : "santralinin"} bıraktığı su gelir. Yılın toplam ortalaması ${debiYaz(ort(t.akis_m3s))} m³/s.`),
     h("div", { class: "ust" }, h("button", { onclick: () => u.santralEkle(true) }, "Üstüne yan kol ekle"), h("button", { onclick: () => u.santralEkle() }, "En alta santral ekle"), p.santraller.length > 1 && h("button", { class: "sade", onclick: () => u.santralSil() }, "Santrali sil")));
 }
+// Bütün santraller tek bakışta; satıra basınca santral seçilir
+function santralTablosu(p) {
+  if (p.santraller.length < 2) return null;
+  const satir = (x, i) => h("tr", { class: i === u.secili() ? "secili" : null }, h("td", {}, h("button", { class: "sade", onclick: () => { seciliYol = null; u.santralSec(i); } }, x.ad)), h("td", {}, sayi(guc(x), 1)), h("td", {}, sayi(x.santral.net_dusu_m, 1)), h("td", {}, debiYaz(x.santral.turbin_maks_m3s)), h("td", {}, sayi(x.rezervuar.maks_hm3, 2)), h("td", {}, debiYaz(ort(tesis(i).akis_m3s))), h("td", { class: "yazi" }, p.santraller[bag(p, i)?.alt]?.ad ?? "modelin dışına"));
+  return kart("Bütün santraller", h("div", { class: "tablo" }, h("table", { id: "ag-tablo" }, h("thead", {}, h("tr", {}, ["Santral", "Güç MW", "Düşü m", "Türbin m³/s", "Göl hm³", "Yıllık ortalama su m³/s", "Suyunu bıraktığı yer"].map((ad, i) => h("th", { class: i === 6 ? "yazi" : null }, ad)))), h("tbody", {}, p.santraller.map(satir)))));
+}
 export function agEkrani() {
   const p = u.proje();
   p.santraller.forEach((_, i) => tesis(i));
   if (seciliYol !== null && !bag(p, seciliYol)) seciliYol = null;
   const c = cizim(p);
   return [baslik("genel", "Santral ağı"),
-    h("section", { class: "kart" }, h("div", { class: "ust" }, h("div", { class: "secmeli" }, h("button", { "aria-label": "Yakınlaştır", onclick: () => c.buyut(1 / 1.25) }, "+"), h("button", { "aria-label": "Uzaklaştır", onclick: () => c.buyut(1.25) }, "−"), h("button", { onclick: c.sigdir }, "Sığdır")), h("button", { onclick: () => { u.degistir(() => p.tesisler.forEach((t) => { delete t.sema_yeri; })); bakis = null; u.ciz(); } }, "Kendiliğinden diz")), c.svg,
+    h("div", { class: "ag-masa" },
+    h("section", { class: "kart ag-kart" }, h("div", { class: "ust" }, h("div", { class: "secmeli" }, h("button", { "aria-label": "Yakınlaştır", onclick: () => c.buyut(1 / 1.25) }, "+"), h("button", { "aria-label": "Uzaklaştır", onclick: () => c.buyut(1.25) }, "−"), h("button", { onclick: c.sigdir }, "Sığdır")), h("button", { onclick: () => { u.degistir(() => p.tesisler.forEach((t) => { delete t.sema_yeri; })); bakis = null; u.ciz(); } }, "Kendiliğinden diz")), c.svg,
       not("Su soldan sağa akar. Santrali sürükleyip taşıyın. Sağ kenarındaki daireyi başka bir santralin üstüne sürükleyince suyunu ona bırakır. Hesap bu çizimdeki bağlantıları kullanır.")),
-    ozellikler(p),
+    h("div", {}, ozellikler(p))),
+    santralTablosu(p),
     not("Birden çok kol bir santralde birleşebilir. Bir santralin suyunu iki yere ayırması, kendi üstüne dönen su yolu ve pompalı depolama desteklenmez.")];
 }

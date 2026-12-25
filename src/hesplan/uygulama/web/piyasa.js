@@ -73,7 +73,7 @@ async function ikiGun(v) {
     zamanGrafikleri(saatler, [{ ad: "Saatlik PTF", birim: "TL/MWh", basamak: 0, boy: 210, bant, seriler: [{ ad: "Bugün", renk: RENK.soluk, veri: bugun ?? bos }, { ad: durum === "tahmin" ? "Yarın (tahmin)" : "Yarın", renk: RENK.mavi, veri: yarin ?? bos }] }]).el,
     h("details", {}, h("summary", {}, "Saat saat tablo"), h("div", { class: "tablo" }, h("table", { class: "saatlik" }, h("thead", {}, h("tr", {}, h("th", {}, "Saat"), saatler.map((x) => h("th", {}, x.slice(0, 2))))), h("tbody", {}, [["Bugün", bugun], ["Yarın", yarin]].map(([ad, d]) => d && h("tr", {}, h("td", {}, ad), d.map((x) => h("td", {}, sayi(x))))))))),
     durum === "tahmin" && tahmin.r.mae !== null && not(`Geçmişteki denemelerde ortalama hata ${sayi(tahmin.r.mae)} TL/MWh.`),
-    h("div", { class: "ust", style: "margin-top:10px" }, h("button", { class: "ana", onclick: () => u.git("takvim") }, "Bu fiyatla simüle et"), durum === "tahmin" && h("button", { onclick: () => u.git("ptf") }, "Tahminin ayrıntısı")));
+    h("div", { class: "ust", style: "margin-top:10px" }, h("button", { class: "ana", onclick: () => u.git("takvim") }, "Bu fiyatla simüle et"), durum === "tahmin" && h("button", { onclick: () => u.git("ptf") }, "Saat saat tahmin tablosu")));
 }
 
 function kaliteKarti(v) {

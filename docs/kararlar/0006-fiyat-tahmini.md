@@ -61,6 +61,13 @@ biliniyorsa o kadarı kullanılır. Uydurma bir piyasada bir günlük hata 124't
 MAE, MAPE (ortalamanın onda birinden ucuz saatler sayılmaz), RMSE, kayma, kopyalamaya göre hata ve günün en pahalı 8
 saatini bilme oranı. Aralık, uzak günlerde o günün ortalama hatası kadar genişler.
 
+## PTF tahmini ekranı
+
+Menüde Piyasa altındadır. Bir günlük tahmin saat saat tabloyla (tahmin, en az, en çok, son bilinen gün, geçen hafta aynı
+gün, en pahalı 8 saat), 3 ve 7 günlük tahmin saat x gün tablosuyla, daha uzunu gün gün ortalamayla gösterilir ve CSV olarak
+yazılır. Tablonun altında yöntem, sınandığı gün sayısı, ortalama yanılması ve kullanılan veriler düz cümlelerle anlatılır.
+Uydurma geçmişten gelen tablo açıkça işaretlenir.
+
 ## Tatiller
 
 Resmî tatil ve bayram günü pazar, arife ve tatille hafta sonu arasında kalan iş günü cumartesi gibi sayılır.

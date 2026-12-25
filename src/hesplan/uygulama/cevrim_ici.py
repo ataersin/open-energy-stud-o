@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, date, datetime
+from functools import lru_cache
 from importlib.resources import files
 from itertools import pairwise
 from statistics import pvariance
@@ -35,6 +36,10 @@ HAT = "https://overpass-api.de/api/interpreter"
 AYLAR = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 YARICAP_KM = 6371.0
 MODELLER = ("ecmwf_ifs025", "gfs_seamless", "icon_seamless")
+HUCRE = 0.05  # GloFAS hücresinin kenarı, derece
+HUCRE_YILI = 2019
+# Ortadaki hücre ilk sırada
+HUCRE_SIRASI = ((0, 0), (-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
 EN_COK_ORAN = 8.0  # akarsu tahmininin normale oranında üst sınır
 
 
@@ -157,7 +162,7 @@ def gecmis(enlem: float, boylam: float) -> dict:
 
 
 def gunluk_hava(enlem: float, boylam: float, ilk: str, son: str) -> dict:
-    """NASA POWER günlük yağış ve sıcaklık: {"ilk_gun", "yagis_mm", "sicaklik"}; değeri olmayan gün None."""
+    """NASA POWER günlük yağış ve sıcaklık; `kot_m` hücrenin yüksekliği, değeri olmayan gün None."""
     sorgu = urllib.parse.urlencode(
         {
             "parameters": "PRECTOTCORR,T2M",
@@ -185,6 +190,7 @@ def gunluk_coz(veri: dict) -> dict:
             "ilk_gun": ilk.isoformat(),
             "yagis_mm": [float(yagis[g]) if yagis[g] >= 0 else None for g in gunler],
             "sicaklik": [float(sicaklik[g]) if sicaklik[g] > -100 else None for g in gunler],
+            "kot_m": float(veri["geometry"]["coordinates"][2]),
         }
     except (KeyError, IndexError, TypeError, ValueError):
         raise SenaryoHatasi("NASA POWER beklenen biçimde yanıt vermedi") from None
@@ -217,8 +223,49 @@ def gecmis_coz(veri: dict, enlem: float) -> dict:
     }
 
 
-def model_debisi(enlem: float, boylam: float) -> dict:
-    """Son 10 tam yılın aylık ortalama akarsu debisi: GloFAS, Open-Meteo üzerinden (5 km hücre)."""
+def akarsu_hucresi(enlem: float, boylam: float, beklenen_m3s: float | None) -> dict:
+    """GloFAS'ta akarsuyun geçtiği 5 km'lik hücre: çevredeki 3 x 3 hücreden debisi beklenene en yakını.
+
+    Akarsu çoğu zaman yan hücrededir; tıklanan hücre yalnız küçük bir dereyi gösterebilir. Karşılaştırma
+    tek bir olağan yılın (HUCRE_YILI) ortalamasıyla yapılır: kurak yılda büyük akarsuyun hücresi yanlışlıkla
+    küçük akarsuya uyuyordu. Ortadaki hücre en iyisine yakınsa o kalır."""
+    if not beklenen_m3s or beklenen_m3s <= 0:
+        return {"enlem": enlem, "boylam": boylam, "tasindi": False}
+    yerler = [(round(enlem + i * HUCRE, 4), round(boylam + j * HUCRE, 4)) for i, j in HUCRE_SIRASI]
+    sorgu = urllib.parse.urlencode(
+        {
+            "latitude": ",".join(str(e) for e, _ in yerler),
+            "longitude": ",".join(str(b) for _, b in yerler),
+            "daily": "river_discharge",
+            "start_date": f"{HUCRE_YILI}-01-01",
+            "end_date": f"{HUCRE_YILI}-12-31",
+        }
+    )
+    veri = json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS akış"))
+    try:
+        dolu = [[q for q in v["daily"]["river_discharge"] if q is not None] for v in veri]
+        if len(dolu) != len(yerler):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise SenaryoHatasi("GloFAS beklenen biçimde yanıt vermedi") from None
+    sapma = [
+        abs(math.log(max(1e-6, sum(q) / len(q)) / beklenen_m3s)) if q else math.inf for q in dolu
+    ]
+    if min(sapma) == math.inf:
+        raise SenaryoHatasi("GloFAS'ta bu yer için akarsu debisi yok")
+    k = sapma.index(min(sapma))
+    if sapma[0] <= sapma[k] + math.log(1.3):  # ilk sıradaki ortadaki hücredir
+        k = 0
+    return {"enlem": yerler[k][0], "boylam": yerler[k][1], "tasindi": k > 0}
+
+
+@lru_cache(maxsize=16)
+def model_debisi(enlem: float, boylam: float, beklenen_m3s: float | None = None) -> dict:
+    """Son 10 tam yılın aylık ortalama akarsu debisi: GloFAS, Open-Meteo üzerinden (5 km hücre).
+
+    Beklenen ortalama debi verilirse akarsuyun geçtiği hücre çevreden aranır."""
+    hucre = akarsu_hucresi(enlem, boylam, beklenen_m3s)
+    enlem, boylam = hucre["enlem"], hucre["boylam"]
     yil = datetime.now(UTC).year
     sorgu = urllib.parse.urlencode(
         {
@@ -230,7 +277,7 @@ def model_debisi(enlem: float, boylam: float) -> dict:
         }
     )
     veri = json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS akış"))
-    return debi_coz(veri) | {"yillar": f"{yil - 10}-{yil - 1}"}
+    return debi_coz(veri) | {"yillar": f"{yil - 10}-{yil - 1}", "hucre": hucre}
 
 
 def debi_coz(veri: dict) -> dict:
@@ -321,21 +368,29 @@ def hava_coz(veri: dict) -> dict:
         raise SenaryoHatasi("Hava tahmini beklenen biçimde gelmedi") from None
 
 
-def nehir_tahmini(enlem: float, boylam: float) -> dict:
+def nehir_tahmini(
+    enlem: float, boylam: float, beklenen_m3s: float | None = None, hucre: dict | None = None
+) -> dict:
     """GloFAS'ın 30 günlük akarsu tahmini, aynı hücrenin 10 yıllık mevsim normaline oran olarak.
 
     Hücre 5 km olduğu için debinin kendisi değil, normale oranı kullanılır."""
+    if (
+        hucre
+    ):  # daha önce seçilmiş hücre: aylık normal, günlük oynaklık ve tahmin aynı akarsudan gelir
+        model = model_debisi(hucre["enlem"], hucre["boylam"])
+    else:
+        model = model_debisi(enlem, boylam, beklenen_m3s)
     sorgu = urllib.parse.urlencode(
         {
-            "latitude": round(enlem, 4),
-            "longitude": round(boylam, 4),
+            "latitude": round(model["hucre"]["enlem"], 4),
+            "longitude": round(model["hucre"]["boylam"], 4),
             "daily": "river_discharge_median,river_discharge_p25,river_discharge_p75",
             "past_days": 7,
             "forecast_days": 30,
         }
     )
-    normal = model_debisi(enlem, boylam)["debi_m3s"]
-    return nehir_coz(json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS akış")), normal)
+    r = nehir_coz(json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS akış")), model["debi_m3s"])
+    return r | {"hucre": model["hucre"], "gunluk_degisim": model.get("gunluk_degisim")}
 
 
 def nehir_coz(veri: dict, normal_m3s: list[float]) -> dict:
