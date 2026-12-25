@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 from test_yagis_akis import veri as yagis_akis_verisi
 
+from hesplan import isletme
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import simule_kaskat
 from hesplan.makine import kurulu_guc_mw
@@ -1148,6 +1149,7 @@ def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
             "kayit_sonu": (bas + timedelta(days=4)).isoformat(),
             "yil": 10,
             "havza_kot_m": 1200,
+            "yaz_kari_mm": 0.0,
         }
 
     for ad, f in (("hava", yok), ("nehir", yok), ("yagmur_kar", model)):
@@ -1180,7 +1182,27 @@ def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
     main.get_by_role("button", name="Kendim yazacağım").click()
     expect(main.locator(".tablo.hava")).to_be_visible()
     expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("yağmur ve kar modeli")
-    assert istekler[-1]["hava"]["kaynak"] == "elle"
+    assert istekler[-1]["hava"]["kaynak"] == "elle" and all(istekler[-1]["hava"]["elle"])
+    # Ekrandaki debi, yalnız bu modelle yapılan planınkiyle aynıdır
+    ekrana_git(sayfa, "su", "yagmur")
+    akis = sayfa.evaluate("async () => (await import('./ekranlar.js')).hesapGirdisi().akis_m3s")
+    m = {k: [1.5] for k in ("oran", "oran_az", "oran_cok")}
+    bugun = date.fromisoformat(istekler[0]["baslangic"]) + timedelta(days=7)
+    plan = isletme.su_tahmini(
+        {"akis_m3s": akis, "yagis_modeli": m | {"tarih": [bugun.isoformat()]}}, [bugun]
+    )
+    debi = main.locator("#yagmur-tablo tr.secili td").nth(8).inner_text()
+    assert float(debi.replace(".", "").replace(",", ".")) == pytest.approx(
+        plan["orta"][0], rel=0.02
+    )
+    # Yer değişince eski yerin havası, kotu ve modeli hesaba girmez
+    ekrana_git(sayfa, "plan", "takvim")
+    if not main.get_by_label("Enlem").is_visible():
+        sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    main.get_by_label("Enlem").fill("37")
+    main.get_by_label("Enlem").press("Tab")
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("mevsim normali")
+    expect(main.locator(".tablo.hava")).to_have_count(0)
 
 
 def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):

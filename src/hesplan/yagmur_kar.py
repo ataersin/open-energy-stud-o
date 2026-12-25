@@ -84,7 +84,9 @@ def tahmin(g: dict) -> dict:
 
     Girdi: `gecmis` (ilk_gun, yagis_mm, sicaklik, kot_m), isteğe bağlı `hava` (tarih, yagis_mm, az, çok,
     sicaklik, kot_m), `enlem`, `havza_kot_m`, `baslangic` ve `gun`. Geçmiş kaydın bittiği günden sonra hava
-    tahmini, o da bitince geçmiş yılların aynı günleri kullanılır."""
+    tahmini, o da bitince geçmiş yılların aynı günleri kullanılır. `kaynak` her günün havasının nereden
+    geldiğidir: kayit, doldurulan (kayıttaki boşluk, komşu günlerden), tahmin, elle,
+    sicaklik_gecmisten (yağış tahmin, sıcaklık geçmiş yıllardan) ve gecmis_yillar."""
     h, hava, enlem = g["gecmis"], g.get("hava"), g["enlem"]
     ilk, bas = date.fromisoformat(h["ilk_gun"]), date.fromisoformat(g["baslangic"])
     son = bas + timedelta(days=g["gun"] - 1)
@@ -101,6 +103,7 @@ def tahmin(g: dict) -> dict:
     )
     if max(np.isnan(yagis).mean(), np.isnan(sicaklik).mean()) > EN_COK_BOSLUK:
         raise SenaryoHatasi("Geçmiş hava kaydının çoğu boş")
+    eksik = np.isnan(yagis) | np.isnan(sicaklik)
     _doldur(yagis)
     _doldur(sicaklik)
     havza_kot = g.get("havza_kot_m")
@@ -133,12 +136,18 @@ def tahmin(g: dict) -> dict:
         np.vstack([np.repeat(x[isit:, None], uye, axis=1), np.empty((len(gunler) - n, uye))])
         for x in (yagis, sicaklik)
     )
-    kaynak = ["kayit"] * n
+    kaynak = ["doldurulan" if x else "kayit" for x in eksik]
+    elle = (hava or {}).get("elle") or []
     kot_farki = DERECE_KM * (havza_kot - (hava or {}).get("kot_m", havza_kot)) / 1000
     for i in range(n, len(gunler)):
         j = kayit.get(gunler[i].isoformat())
         var = j is not None and hava["yagis_mm"][j] is not None
-        kaynak.append("tahmin" if var else "gecmis_yillar")
+        if not var:
+            kaynak.append("gecmis_yillar")
+        elif hava["sicaklik"][j] is None:
+            kaynak.append("sicaklik_gecmisten")
+        else:
+            kaynak.append("elle" if j < len(elle) and elle[j] else "tahmin")
         for c in range(uye):
             yer = ayni_gun(gunler[i], yillar[c % len(yillar)])
             y[i - isit, c], t[i - isit, c] = yagis[yer], sicaklik[yer]
@@ -178,6 +187,8 @@ def tahmin(g: dict) -> dict:
         "oran": yuvarla(orta),
         "oran_az": yuvarla(np.minimum(az, orta)),
         "oran_cok": yuvarla(np.maximum(cok, orta)),
+        # Yılın en az karlı gününde bile kalan kar: büyükse kar yıldan yıla birikiyor demektir
+        "yaz_kari_mm": round(float(normal_kar.min()), 1),
         "kayit_sonu": gunler[n - 1].isoformat(),
         "yil": len(yillar),
         "havza_kot_m": round(float(havza_kot)),

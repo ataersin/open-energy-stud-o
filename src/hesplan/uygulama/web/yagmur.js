@@ -2,18 +2,13 @@
 import { baslik, bilgi, debiYaz, hesapGirdisi, kart, not, tesis } from "./ekranlar.js";
 import { aylar, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { ikon } from "./ikon.js";
-import { havaAl, varsayilan } from "./takvim.js";
+import { havaAl, varsayilan, yagisOrani } from "./takvim.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 const gunAdi = (g) => `${+g.slice(8)} ${aylar[+g.slice(5, 7) - 1]}`, mm = (x) => x < 0.05 ? "" : sayi(x, x < 10 ? 1 : 0);
-const NEREDEN = { kayit: "Uydu ve istasyon kaydı", tahmin: "Hava tahmini", gecmis_yillar: "Geçmiş yılların ortalaması" };
+const NEREDEN = { kayit: "Uydu ve istasyon kaydı", doldurulan: "Kayıtta boş, komşu günlerden", tahmin: "Hava tahmini", elle: "Elle yazılan", sicaklik_gecmisten: "Yağış tahmin, sıcaklık geçmiş yıllardan", gecmis_yillar: "Geçmiş yılların ortalaması" };
 
-// Ay ortalarındaki değerler arasında doğrusal; motordaki ay_serisi ile aynı kural
-function normalDebi(akis, g) {
-  const ay = +g.slice(5, 7) - 1, son = new Date(Date.UTC(+g.slice(0, 4), ay + 1, 0)).getUTCDate(), k = ay + (+g.slice(8) - 0.5) / son - 0.5, a = Math.floor(k);
-  return akis[(a + 12) % 12] * (1 - k + a) + akis[(a + 1) % 12] * (k - a);
-}
 function nasil(v) {
   const adim = (b, m) => h("li", {}, h("b", {}, b + " "), m);
   return kart("Yağmur ve kar nasıl tahmin ediliyor?", h("ol", { id: "yagmur-nasil" },
@@ -23,15 +18,17 @@ function nasil(v) {
     adim("Karı biriktirir, sonra eritir.", "Yağan kar o gün akarsuya gelmez, dağda bekler. Hava ısındıkça sıfırın üstündeki her derece için günde 1,5 - 2,5 mm su verir. İlkbahar akışı bu yüzden kışın yağan kara bağlıdır."),
     adim("Suyu topraktan geçirir.", "Yağmur ve eriyen kar önce toprağı doldurur, bir kısmı buharlaşır, kalanı birkaç günde akarsuya ulaşır (GR4J modeli)."),
     adim("Olağanla karşılaştırır.", "Aynı hesap geçmiş yıllar için de yapılır. Sonuç, akışın mevsim normalinin yüzde kaçı olduğudur; aylık akışınız bu oranla çarpılır.")),
-    not("Ne kadar güvenilir? Türkiye'nin 84 akarsuyunda 2016-2025 yıllarının günlük akışıyla denendi. Karşılaştırılan akış ölçüm değil, Avrupa'nın GloFAS modelidir. Hava tam bilindiğinde, yalnız mevsim normaline bakmaktan ortalama %14 daha az yanıldı; 84 akarsunun 16'sında daha kötü çıktı. Akış, günlerin yaklaşık %75'inde az ile çok arasında kaldı. Kendi ölçümünüz varsa Akış modeli ekranı daha doğrudur."));
+    not("Ne kadar güvenilir? Türkiye'nin 84 akarsuyunda 2016-2025 yıllarının günlük akışıyla denendi. Karşılaştırılan akış ölçüm değil, Avrupa'nın GloFAS modelidir. Hava tam bilindiğinde, ortadaki akarsuda yalnız mevsim normaline bakmaktan %14 daha az yanıldı; 84 akarsunun 16'sında daha kötü çıktı. Gerçek hava tahminiyle hata büyür. Akış, günlerin yaklaşık %75'inde az ile çok arasında kaldı. Kendi ölçümünüz varsa Akış modeli ekranı daha doğrudur."));
 }
-export function yagmurEkrani() {
+export async function yagmurEkrani() {
   const t = tesis(), a = varsayilan(), v = a.yagis, bugun = u.acilis().bugun, ust = baslik("yagmur", "Yağmur ve kar tahmini", h("button", { class: "ana", onclick: havaAl() }, v ? "Tahmini yenile" : "Tahmini al"));
   if (!v) return [ust, h("p", {}, "Santralin üstündeki havzaya önümüzdeki 30 günde ne kadar yağmur ve kar düşeceğini, dağda ne kadar kar beklediğini ve bunun gelen suyu nasıl değiştireceğini gösterir."), bilgi(t.konum ? "Tahmin henüz alınmadı. İnternet gerekir." : "Önce santralin yeri gerekli. Haritadan seçin veya Üretim planı ekranındaki Hava ve akarsu tahmini bölümüne enlem ve boylamı yazın."), nasil(null)];
-  const akis = hesapGirdisi().akis_m3s, i0 = Math.max(0, v.tarih.indexOf(bugun)), top = (d, n) => d.slice(i0, i0 + n).reduce((x, y) => x + y, 0), kar = v.kar_deposu_mm[i0], olagan = v.kar_normali_mm[i0];
-  const debi = v.tarih.map((g, i) => ["oran_az", "oran", "oran_cok"].map((k) => v[k][i] * normalDebi(akis, g))), kpi = (simge, ad, deger, birim, alt) => h("div", {}, ikon(simge), h("span", {}, ad), h("b", {}, deger, " ", h("small", {}, birim)), h("em", {}, alt));
+  const su = await u.istek("yagis_debisi", { akis_m3s: hesapGirdisi().akis_m3s, yagis_modeli: yagisOrani(a) });  // üretim planıyla aynı hesap
+  const i0 = Math.max(0, v.tarih.indexOf(bugun)), top = (d, n) => d.slice(i0, i0 + n).reduce((x, y) => x + y, 0), kar = v.kar_deposu_mm[i0], olagan = v.kar_normali_mm[i0];
+  const debi = v.tarih.map((_, i) => [su.az[i], su.orta[i], su.cok[i]]), kpi = (simge, ad, deger, birim, alt) => h("div", {}, ikon(simge), h("span", {}, ad), h("b", {}, deger, " ", h("small", {}, birim)), h("em", {}, alt));
   const karYazi = Math.max(kar, olagan) < 1 ? "Bu mevsimde burada kar beklenmez" : olagan < 1 ? "Olağan yılda bu günlerde kar olmaz" : `Olağanın %${sayi(100 * kar / olagan)} kadarı (${sayi(olagan)} mm)`;
   return [ust, v.tarih.at(-1) < bugun ? bilgi("Bu tahmin eski, yenileyin.") : null, !v.hava_var && bilgi("Hava tahmini alınamadığı için önümüzdeki günler geçmiş yılların ortalamasıyla hesaplandı. Kar ve toprağın bugünkü durumu yine gerçek kayıttan gelir."),
+    v.yaz_kari_mm > 50 && bilgi("Bu yükseklikte kar yazın da tam erimiyor görünüyor. Model karı yıldan yıla biriktirir; kar miktarı ve ona bağlı akış burada güvenilir değildir."),
     h("div", { class: "kpi" }, kpi("hidroloji", "Dağda bekleyen kar", sayi(kar), "mm su", karYazi), kpi("damla", "Gelecek 7 gün yağmur", sayi(top(v.yagmur_mm, 7)), "mm", `Kar olarak ${sayi(top(v.kar_mm, 7))} mm`), kpi("suyolu", "Gelecek 7 gün eriyen kar", sayi(top(v.erime_mm, 7)), "mm", "Akarsuya karışır"), kpi("gol", "Gelen su, 7 gün ortalaması", debiYaz(debi.slice(i0, i0 + 7).reduce((x, y) => x + y[1], 0) / Math.min(7, debi.length - i0)), "m³/s", `Mevsim normalinin %${sayi(100 * top(v.oran, 7) / Math.min(7, debi.length - i0))} kadarı`)),
     kart(null, zamanGrafikleri(v.tarih.map(gunAdi), [
       { ad: "Yağış ve erime", birim: "mm/gün", basamak: 1, boy: 150, seriler: [{ ad: "Yağmur", renk: RENK.mavi, veri: v.yagmur_mm }, { ad: "Kar", renk: "#7d8fa3", veri: v.kar_mm }, { ad: "Eriyen kar", renk: RENK.turuncu, veri: v.erime_mm }] },

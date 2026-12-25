@@ -303,6 +303,10 @@ ISLEMLER = {
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
     "yagmur_kar": _yagmur_kar,
+    "yagis_debisi": lambda i: isletme.su_tahmini(
+        {"akis_m3s": i["akis_m3s"], "yagis_modeli": i["yagis_modeli"]},
+        [date.fromisoformat(t) for t in i["yagis_modeli"]["tarih"]],
+    ),
     "nehir": lambda i: cevrim_ici.nehir_tahmini(i["enlem"], i["boylam"]),
     "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
     "fizibilite": fizibilite.fizibilite,

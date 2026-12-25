@@ -5,7 +5,7 @@ from test_fizibilite import takvim_girdisi
 
 from hesplan import isletme
 from hesplan.denetim import SenaryoHatasi
-from hesplan.uygulama import cevrim_ici, model
+from hesplan.uygulama import cevrim_ici, model, sunucu
 
 ILK = date(2026, 4, 1)
 GUNLER = [ILK + timedelta(days=i) for i in range(7)]
@@ -179,3 +179,14 @@ def test_modelin_gormedigi_gunlerin_kaynagi_ayri_yazilir():
     )
     assert isletme.su_tahmini(g, gunler[:1])["kaynak"] == "ayarlanmış akış modeli"
     assert isletme.su_tahmini(g, gunler[1:])["kaynak"] == "mevsim normali"
+
+
+def test_yagis_modelinin_debisi_ay_ortalamasini_korur():
+    # Ocak 0, şubat 10 m3/s: 31 Ocak'ta motorun normali 0'dır, iki ay arasında doğru çekilirse 4,8 çıkardı
+    akis = [0.0, 10.0] + [0.0] * 10
+    t = ["2028-01-31", "2028-02-15", "2028-02-29"]
+    m = {"tarih": t} | {k: [1.0] * 3 for k in ("oran", "oran_az", "oran_cok")}
+    r = sunucu.ISLEMLER["yagis_debisi"]({"akis_m3s": akis, "yagis_modeli": m})
+    assert r["orta"][0] == 0 and r["orta"][1] > 10
+    gunler = [date.fromisoformat(x) for x in t]
+    assert r["orta"] == isletme.su_tahmini({"akis_m3s": akis, "yagis_modeli": m}, gunler)["orta"]

@@ -116,3 +116,27 @@ def test_plan_yagmur_ve_kar_modelini_glofasla_ortalar():
     assert s["orta"][:2] == pytest.approx([8, 11.5])
     assert (s["az"][1], s["cok"][1]) == pytest.approx((4, 20))
     assert s["kaynak"].startswith("yağmur ve kar modeli (1 gün), yağmur ve kar modeli ve GloFAS")
+
+
+def test_havanin_nereden_geldigi_gun_gun_yazilir():
+    g = _gecmis()
+    bas = (date(2026, 2, 22) - ILK).days
+    g["yagis_mm"][bas + 1] = None  # kayıttaki tek boşluk
+    tarih = [(date(2026, 2, 27) + timedelta(days=i)).isoformat() for i in range(4)]
+    hava = {"tarih": tarih, "yagis_mm": [1.0, 1.0, 1.0, None], "sicaklik": [2.0, 2.0, None, 2.0]}
+    r = _tahmin(g, hava=hava | {"elle": [False, True, False, False]})
+    assert r["kaynak"][:9] == [
+        "kayit",
+        "doldurulan",
+        *["kayit"] * 3,
+        "tahmin",
+        "elle",
+        "sicaklik_gecmisten",
+        "gecmis_yillar",
+    ]
+
+
+def test_surekli_don_bildirilir():
+    # Günde 2 mm, hep -10 °C: kar hiç erimez, yılın her günü bir önceki yıldan çoktur
+    assert _tahmin(_gecmis(sicaklik=lambda d: -10.0))["yaz_kari_mm"] > 1000
+    assert _tahmin(_gecmis(sicaklik=lambda d: 12.0))["yaz_kari_mm"] == 0

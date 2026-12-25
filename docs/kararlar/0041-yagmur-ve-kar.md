@@ -64,3 +64,18 @@ hava bilinirken hata normalin 0,85'i, hava tahmini hiç yokken 0,86 (ilk hafta) 
 - Open-Meteo ile NASA yağışı aynı yerde farklı olabilir; ikisi arasında düzeltme yapılmaz.
 - Çok küçük havzada su daha hızlı, büyük havzada daha yavaş gelir; toplanma süresi 2,1 - 2,55 gün sabittir.
 - Üstteki barajların işletmesi bilinmez.
+- Karın yazın erimediği yükseklikte model karı yıldan yıla biriktirir. Yılın en az karlı gününde normal 50 mm'yi aşarsa
+  ekran kar miktarının güvenilmez olduğunu söyler.
+
+## Verinin kökeni
+
+Her günün havası nereden geldiğiyle yazılır: kayıt, kayıtta boş olup komşu günlerden doldurulan, hava tahmini, elle
+yazılan, sıcaklığı geçmiş yıllardan alınan tahmin ve geçmiş yıllar. Santralin yeri değişince hava, akarsu ve model
+tahminleri silinir. Yenilenemeyen eski tahmin hesaba girmez.
+
+## Denemeyi yinelemek için
+
+Yerler, bölge kutularının içinden rastgele (tohum 3) seçilip ortalama debisi 1 - 300 m³/s olanlardan alındı: Ege, Toros,
+Marmara, İç Anadolu, Batı ve Doğu Karadeniz, Doğu ve Güneydoğu Anadolu. Dönem 2016-2025, model 2014'ten başlatıldı.
+Takımlar tohum 1 ile çekildi: x1 60-1000, x2 -1 ile 0,6, x3 20-400, x4 0,8-5, erime 1,5, 2,5 ve 4. Ölçüt: günlük mutlak
+hatanın normalin hatasına oranı, bölgelerin ortancalarının ortalaması. GloFAS günlük verisi depoya konmadı.
