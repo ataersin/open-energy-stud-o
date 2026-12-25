@@ -37,7 +37,8 @@ dışındaki bölümleri internetsiz çalışır.
 ## Akış tahmini (`havza.py`)
 
 1. Sıcaklık havza ortalama yüksekliğine 6,5 derece/km ile taşınır. Yağış taşınmaz.
-2. Yıllık buharlaşma Turc: `E = P / sqrt(0,9 + (P/L)^2)`, `L = 300 + 25T + 0,05T^3`. Akış `P - E`.
+2. Yıllık toplam artık DSİ'nin havza ortalamasından bulunur ([0042](0042-gelen-debi.md)); aşağıdaki yalnız Türkiye dışında kullanılır.
+   Yıllık buharlaşma Turc: `E = P / sqrt(0,9 + (P/L)^2)`, `L = 300 + 25T + 0,05T^3`. Akış `P - E`.
 3. Aylara dağılım: beş sıcaklık kuşağında (-4 ile +4 derece) kar birikimi ve erimesi, 120 mm zemin nemi,
    Thornthwaite olası buharlaşması. Yağışın, zeminin doluluk oranı kadarı ve zeminden taşanı dereye gider:
    %60'ı hızlı akar (o ay %70'i), %40'ı yeraltına iner (ayda %15'i boşalır). Zemin nemi ay içinde on dilimde izlenir.
@@ -45,7 +46,7 @@ dışındaki bölümleri internetsiz çalışır.
    bu yüzden Ege ve Akdeniz'de ekim ve kasım akışı eylülden bile az çıkıyordu. Türkiye'nin 15 yerinde aylık biçim
    GloFAS ile karşılaştırıldı: ortalama karesel fark 0,61'den 0,54'e indi (1 = yıl ortalaması). GloFAS da ölçüm
    değildir, bu yüzden katsayılar ona göre ince ayarlanmadı.
-4. Yıllık belirsizlik %40 kabul edilir ve ekranda aralık olarak yazılır. Bu da bir kabuldür.
+4. Yıllık belirsizlik (0042'nin dışında) %40 kabul edilir ve ekranda aralık olarak yazılır. Bu da bir kabuldür.
 
 GloFAS bağımsız bir modeldir ve karşılaştırma için gösterilir. İki sonuç üç kattan çok ayrılırsa uyarılır.
 

@@ -89,11 +89,25 @@ export function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve 
 // Serileri aylık akıştan yazılmış santralin izi. Gelen su veya can suyu elle ya da dosyadan değişince iz tutmaz.
 export const seriIzi = (s) => { let k = 5381; for (const c of JSON.stringify([s.giris_m3s, s.can_suyu_m3s])) k = (k * 33 ^ c.charCodeAt(0)) >>> 0; return k; };
 const ustAkisi = (i) => { const l = kollar(p(), i).map((j) => tesis(j).akis_m3s); return Array.from({ length: 12 }, (_, k) => l.reduce((a, x) => a + x[k], 0)); };
+// Santralin akışını temsil eden GloFAS hücresi; yer veya ortalama akış (1,3 kattan çok) değiştiyse geçersizdir
+export function glofasHucresi(t) {
+  const g = t.glofas_hucresi;
+  if (!g || !t.konum || !t.akis_m3s || g.konum.enlem !== t.konum.enlem || g.konum.boylam !== t.konum.boylam) return null;
+  return Math.abs(Math.log(Math.max(1e-6, ort(t.akis_m3s)) / g.akis_m3s)) <= Math.log(1.3) ? { enlem: g.enlem, boylam: g.boylam } : null;
+}
+// Geçersiz hücreden gelen her şey (30 günlük tahmin, günlük oynaklık, süreklilik eğrisi) hesaptan çıkar
+export function glofasTemizle(t) {
+  // Eski projelerde hücre kaydı yoktur; o zaman verinin hangi yerden geldiği bilinmez ve ilk değişiklikte bırakılır
+  if (glofasHucresi(t) || !(t.glofas_hucresi || t.gunluk_degisim || t.sureklilik_m3s)) return;
+  for (const k of ["glofas_hucresi", "gunluk_degisim", "sureklilik_m3s"]) delete t[k];
+  if (t.isletme) delete t.isletme.nehir;
+}
 function seriYaz(i) {
   const pr = p(), t = tesis(i), a = t.akis_m3s, o = ort(a), ust = ustAkisi(i);
   pr.santraller[i].giris_m3s = aylikSeri(pr, a.map((q, k) => Math.max(0, q - ust[k])));
   pr.santraller[i].can_suyu_m3s = aylikSeri(pr, a.map((q) => Math.min(t.can_orani * o, 0.9 * q)));
   t.seri_izi = seriIzi(pr.santraller[i]);
+  glofasTemizle(t);
 }
 // Üstteki akış veya bağlantı değişince alttakiler: yazılmış toplam akış ölçülmüş sayılır, kendi suyu yeniden ayrılır.
 // Toplam, üstten gelenden az olamaz. Serisi aylık akıştan yazılmamış santralin (saatlik veri, CSV) serisine dokunulmaz.
@@ -244,6 +258,25 @@ function sureklilik(dizi, debi, not2) {
   return egri({ baslik: "Debi süreklilik eğrisi", birim: "m³/s", xBirim: "% zaman", xBasamak: 0, basamak: dizi[Math.round(n / 2)] < 10 ? 2 : 1, seriler: [{ ad: "Debi", renk: RENK.mavi, alan: true, noktalar: dizi.map((q, k) => [100 * k / n, q]) }], yatay: debi ? [["türbin debisi", debi]] : [], dikey: [["%95 güvenilir", 95]], not: `Bu eğri, derede en az şu kadar suyun yılın yüzde kaçında aktığını gösterir. Burada yılın yarısında en az ${debiYaz(oran(0.5))}, onda dokuzunda en az ${debiYaz(oran(0.9))} m³/s akar.${debi ? ` Türbin debisi ${debiYaz(debi)} m³/s; gelen su yılın yaklaşık %${sayi(100 * dizi.filter((q) => q >= debi).length / dizi.length)} kadarında buna yeter.` : ""} ${not2}` });
 }
 const aylikSureklilik = (t) => t.sureklilik_m3s ?? t.akis_m3s.toSorted((a, b) => b - a);
+// Akışın nereden geldiği; sayılar haritadaki baraj kaydındandır
+// Santralde kullanılan aylık akışın kaynağı; değerler aktarımdan sonra değiştiyse elle yazılmış sayılır
+function akisKaynagi(t) {
+  const z = t.akis_izi, ayni = z && z.akis_m3s.every((q, k) => Math.abs(q - t.akis_m3s[k]) <= 1e-6 * Math.max(1, q));
+  return ayni ? z.kaynak : "elle";
+}
+function akisNasil(d, t) {
+  const a = d?.akis, tur = akisKaynagi(t), adim = (b, m) => h("li", {}, h("b", {}, b + " "), m), kat = t.akis_izi?.katsayi;
+  const ad = { dsi: "Haritadaki yerden, DSİ'nin havza ortalamasıyla tahmin edildi", turc: "Haritadaki yerden, yalnız yağış ve sıcaklıkla (Turc) tahmin edildi", glofas: "GloFAS modelinin son 10 yıl ortalaması kullanılıyor", elle: "Elle yazıldı veya sonradan değiştirildi. Aşağıdaki tahmin adımları bu sayılara uygulanmadı" }[tur];
+  const say = tur === "dsi" && a;  // sayılar yalnız kullanılan hesap buysa gösterilir
+  return kart("Gelen su nasıl bulunuyor?", h("p", { id: "akis-kaynak" }, h("b", {}, "Bu santralde: "), `${ad}${["dsi", "turc"].includes(tur) && t.akis_izi.yagis === "elle" ? "; yağış ve sıcaklık elle yazıldı" : ""}${tur !== "elle" && kat !== 1 ? `, %${sayi(100 * kat)} düzeltmeyle` : ""}.`),
+    not("Haritadan yer seçince uygulama şöyle tahmin eder:"), h("ol", { id: "akis-nasil" },
+      adim("Yağış alanını ölçer.", `Seçtiğiniz noktaya suyu akan bütün arazi, uydu yükseklik verisinden bulunur.${say ? ` Burada ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km².` : ""}`),
+      adim("Yılda kaç mm su aktığını bulur.", `DSİ'nin 25 havza için yayımladığı ortalama akış temel alınır. Yer, çevresinden yağışlı veya kuraksa buna göre biraz artırılır veya azaltılır.${say && a.havza ? ` Burada yılda ${sayi(a.akis_mm)} mm (en yakın havza ${a.havza.havza}).` : ""}`),
+      adim("Aylara dağıtır.", "Aylık yağış ve sıcaklıkla kışın kar biriktirilir, ilkbaharda eritilir; toprağın tuttuğu ve buharlaşan su düşülür. Yağış ve sıcaklık NASA POWER'ın uzun yıllar ortalamasıdır."),
+      adim("GloFAS ile karşılaştırır.", `Avrupa'nın akarsu modelidir. Çevredeki dokuz hücreden debisi bu hesaba en yakın olan alınır; bu yüzden iki sayının yakın çıkması tek başına kanıt değildir.${say && d.glofas ? ` GloFAS ${debiYaz(d.glofas.ortalama_m3s)}, bu hesap ${debiYaz(a.ortalama_m3s)} m³/s veriyor.` : ""}`),
+      adim("Günlere dağıtır.", "Fizibilitede taşkınlı ve kurak günler, GloFAS'ta günlük debinin ay içinde ne kadar oynadığına göre üretilir. Önümüzdeki 30 gün için Yağmur ve kar ekranına bakın.")),
+    not("Ne kadar güvenilir? Yayımlanmış ölçümü olan 18 istasyonun 16'sında gerçek akış, hesabın 0,6 ile 1,6 katı arasında çıktı. Hesabın katsayısı da bu istasyonlara bakılarak seçildi, yani bağımsız bir sınama henüz yok; istasyonların 15'i Fırat havzasındadır. Küçük havzada ve kaynakların beslediği vadilerde hata çok daha büyük olabilir. Elinizde ölçüm varsa aylık değerleri elle yazın veya Akış modeli ekranına yükleyin."));
+}
 export function hidrolojiEkrani() {
   const i = sira(), t = tesis(), o = ort(t.akis_m3s), d = p().harita?.barajlar.find((x) => x.ad === santral().ad), sirali = t.akis_m3s.toSorted((a, b) => a - b);
   return [baslik("hidroloji", "Su ve hidroloji", h("button", { onclick: () => u.git("harita") }, "Haritayı aç")),
@@ -252,7 +285,7 @@ export function hidrolojiEkrani() {
       t.yagis_mm && kart(null, cubuk({ baslik: "Aylık yağış", birim: "mm", seriler: [{ ad: "Yağış", renk: RENK.mavi, veri: t.yagis_mm }] }))),
     h("div", { class: "izgara" }, kart("Akış girişi", ...akisAlani(i)), kart("Can suyu", alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, alt: 0, ust: 100 }, () => { akisiYaz(i); u.ciz(); }),
       not(`Dereye her zaman bırakılan su: ${debiYaz(t.can_orani * o)} m³/s. DSİ uygulamasında en az son on yıl ortalamasının %10'u istenir; akış bundan azsa gelen suyun tamamı bırakılır. Ekolojik değerlendirme daha fazlasını isteyebilir.`)),
-      kart("Sahada ne yapılır?", not("Akım gözlem istasyonu kurulur, en az on yıllık akım serisi komşu istasyonla uzatılır, taşkın debisi (100 ve 10.000 yıllık) ve sediment hesaplanır. Bu uygulamadaki tahmin, bu ölçümlerin yerine geçmez.")))];
+      akisNasil(d, t), kart("Sahada ne yapılır?", not("Akım gözlem istasyonu kurulur, en az on yıllık akım serisi komşu istasyonla uzatılır, taşkın debisi (100 ve 10.000 yıllık) ve sediment hesaplanır. Bu uygulamadaki tahmin, bu ölçümlerin yerine geçmez.")))];
 }
 
 // ---- Baraj ve rezervuar ----

@@ -203,7 +203,7 @@ def _belge_yaz(istek):
 
 def _akis(i):
     sicaklik = havza.sicaklik_tasi(i["sicaklik"], i["olcum_kotu"], i["hedef_kot"])
-    return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"])
+    return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"], i.get("boylam"))
 
 
 def _ptf_dosya(i: dict) -> dict:
@@ -294,7 +294,9 @@ ISLEMLER = {
     "kurulu_guc": lambda i: model.kurulu_guc(i["santral"]),
     "iklim": lambda i: cevrim_ici.iklim(i["enlem"], i["boylam"]),
     "akis": _akis,
-    "model_debisi": lambda i: cevrim_ici.model_debisi(i["enlem"], i["boylam"]),
+    "model_debisi": lambda i: cevrim_ici.model_debisi(
+        i["enlem"], i["boylam"], i.get("beklenen_m3s")
+    ),
     "tamamla": lambda i: oneri.tamamla(i["yazilan"], i["yeni"] is True, i["kur_tl_usd"]),
     "start_gideri": lambda i: {"tl": oneri.start_gideri_tl(i["unite_mw"], i["kur_tl_usd"])},
     "ilk_yukseklik": lambda i: {
@@ -307,7 +309,9 @@ ISLEMLER = {
         {"akis_m3s": i["akis_m3s"], "yagis_modeli": i["yagis_modeli"]},
         [date.fromisoformat(t) for t in i["yagis_modeli"]["tarih"]],
     ),
-    "nehir": lambda i: cevrim_ici.nehir_tahmini(i["enlem"], i["boylam"]),
+    "nehir": lambda i: cevrim_ici.nehir_tahmini(
+        i["enlem"], i["boylam"], i.get("beklenen_m3s"), i.get("hucre")
+    ),
     "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
     "fizibilite": fizibilite.fizibilite,
     "finansman": finansman.santral_finansmani,
