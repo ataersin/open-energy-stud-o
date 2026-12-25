@@ -5,7 +5,16 @@ from hesplan.denetim import SenaryoHatasi
 from hesplan.uygulama import tercihler
 from hesplan.uygulama.sunucu import ISLEMLER, _isler
 
-VARSAYILAN = {"tema": "sistem", "gunluk": True, "guncelleme": True}
+VARSAYILAN = {
+    "tema": "sistem",
+    "gunluk": True,
+    "guncelleme": True,
+    "debi": "m3s",
+    "hacim": "hm3",
+    "guc": "mw",
+    "para": "tl",
+    "dil": "tr",
+}
 
 
 def test_bozuk_dosya_varsayilana_doner(tmp_path, monkeypatch):
