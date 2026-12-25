@@ -169,3 +169,17 @@ footer .mod { white-space: normal; }
   /* Harita negatif kenar boşlukları içerik boyutuyla eşleşmeli. */
   .harita { margin-inline: -10px; }
 }
+
+/* Geçmiş ve yedek */
+th.yazi, td.yazi { text-align: left; white-space: normal; }
+td.yazi input { width: 100%; min-width: 130px; padding: 6px 8px; border: 1px solid #b5c3cf; border-radius: 6px; font: inherit; }
+
+/* Uzun ekranlar: konu sekmeleri, günün kararı, santral ağı masası */
+.konular { margin-top: 16px; } [data-konu][hidden] { display: none; }
+h2.bolum { margin: 22px 0 0; }
+.izgara.iki { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
+.gunun-karari { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; border-left: 4px solid var(--su); }
+.gunun-karari > div { flex: 1 1 380px; } .gunun-karari h2 { font-size: 19px; margin: 2px 0 4px; } .gunun-karari p { margin: 0; }
+.ag-masa { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 14px; align-items: start; margin-top: 14px; } .ag-masa .kart { margin-top: 0; }
+@media (max-width: 1150px) { .ag-masa { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 680px) { .izgara.iki { grid-template-columns: minmax(0, 1fr); } }

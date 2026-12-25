@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
+from pathlib import Path
 
 from hesplan import (
     ceyrek,
@@ -45,7 +46,7 @@ from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.su_yolu import MALZEMELER, YEREL
-from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum, senaryolar
+from hesplan.uygulama import cevrim_ici, depo, epias, gecmis, model, olcum, senaryolar
 
 gunluk = logging.getLogger(__name__)
 TURKIYE = timezone(timedelta(hours=3))
@@ -55,6 +56,7 @@ DOSYALAR = {
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
     "/gol.js": "text/javascript",
+    "/gecmis.js": "text/javascript",
     "/ag.js": "text/javascript",
     "/topoloji.js": "text/javascript",
     "/temel.js": "text/javascript",
@@ -249,6 +251,16 @@ def _yagmur_kar(i: dict) -> dict:
     return yagmur_kar.tahmin(i | {"gecmis": hava})
 
 
+def _yedekle(i: dict) -> dict:
+    r = gecmis.yedekle()
+    if i.get("goster"):
+        try:
+            depo.klasoru_goster(Path(r["yol"]).parent)
+        except OSError:
+            pass  # klasör açılamasa da yedek yazıldı
+    return r
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -271,9 +283,15 @@ ISLEMLER = {
     },
     "projeler": lambda i: depo.listele(),
     "ornek": lambda i: depo.ornek_ac(i["kod"]),
-    "ac": lambda i: depo.ac(i["ad"]),
+    "ac": lambda i: depo.ac_izli(i["ad"]),
+    "proje_gecmisi": lambda i: gecmis.listele(i["ad"]) | {"yedekler": gecmis.yedekler()},
+    "gecmis_ac": lambda i: gecmis.ac(i["ad"], i["no"]),
+    "gecmis_isaretle": lambda i: gecmis.isaretle(i["ad"], i["no"], i["metin"]),
+    "gecmis_fark": lambda i: gecmis.farklar(i["ad"], i["no"], i["proje"]),
+    "yedekle": _yedekle,
+    "yedek_geri_al": lambda i: gecmis.geri_al(i.get("dosya_adi"), i.get("veri_b64")),
     "denetle": lambda i: depo.denetle(i["proje"]),
-    "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True),
+    "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True, i.get("iz")),
     "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
     "calistir": _durdurulabilir(lambda i: model.simulasyon(i["proje"], i.get("kaynaklar", []))),
     "hesap_izi": lambda i: model.hesap_izi(i["proje"], i["sonuc"], i["santral"], i["adim"]),

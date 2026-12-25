@@ -145,6 +145,7 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Yağmur ve kar modeli](docs/kararlar/0041-yagmur-ve-kar.md)
 - [Ölçümü olmayan yerde gelen debi](docs/kararlar/0042-gelen-debi.md)
 - [Baraj kurulunca oluşan göl, dolma süresi ve buharlaşma](docs/kararlar/0043-gol.md)
+- [Proje geçmişi ve yedek](docs/kararlar/0044-gecmis-ve-yedek.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme

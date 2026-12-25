@@ -14,7 +14,7 @@ const DAR = matchMedia("(max-width: 1399px)");  // bu genişliğin altında sağ
 
 // Bütün ekranlar buradadır, veri girişinin sırasıyla. ek: ayrıntı isteyenin açtığı ekranlar
 export const AGAC = [
-  { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita", "ag"], ek: ["ayarlar"] },
+  { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita", "ag", "gecmis"], ek: ["ayarlar"] },
   { id: "su", ad: "Su", simge: "hidroloji", ekranlar: ["hidroloji", "yagmur"], ek: ["yagisakis", "suozellik"] },
   { id: "model", ad: "Santral", simge: "baraj", ekranlar: ["baraj", "suyolu", "turbin", "sebeke"], ek: ["kotlar", "govde", "taskin", "denge", "turbinici", "dinamik"] },
   { id: "piyasa", ad: "Piyasa", simge: "piyasa", ekranlar: ["piyasa", "ptf"], ek: ["karne", "teklif", "gip", "takip"] },
