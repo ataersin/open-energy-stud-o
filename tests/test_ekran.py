@@ -2674,6 +2674,7 @@ def test_verim_egrisi_tablosuna_yapistirilir(sayfa):
     ekrana_git(sayfa, "model", "turbin")
     sayfa.locator("main").get_by_label("Türbin tipi").select_option("ozel")
     kutu = sayfa.get_by_label("1. satır Yük")
+    expect(kutu).to_be_visible()  # tablo seçimden sonra yeniden çizilir
     yapistir = """(e, m) => { const d = new DataTransfer(); d.setData('text/plain', m);
       e.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); }"""
     satir = sayfa.locator(".izgara-tablo tbody tr").count()
