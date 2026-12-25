@@ -5,6 +5,7 @@ Kurallar ve kaynaklar: docs/kararlar/0007-harita.md
 
 import math
 
+from hesplan import havza_verimi
 from hesplan.denetim import SenaryoHatasi, _sayi
 
 AY_GUN = (31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
@@ -72,9 +73,17 @@ def _kusak_akisi(yagis_mm: list[float], sicaklik: list[float], enlem: float) -> 
     return bicim
 
 
-def aylik_akis(yagis_mm: list[float], sicaklik: list[float], enlem: float, alan_km2: float) -> dict:
-    """Aylık ortalama debi (m3/s). Yıllık toplam Turc'tan, aylara dağılım kar ve zemin
-    nemini izleyen aylık su bütçesinden gelir."""
+def aylik_akis(
+    yagis_mm: list[float],
+    sicaklik: list[float],
+    enlem: float,
+    alan_km2: float,
+    boylam: float | None = None,
+) -> dict:
+    """Aylık ortalama debi (m3/s). Aylara dağılım, kar ve zemin nemini izleyen aylık su bütçesinden gelir.
+
+    Boylam verilirse yıllık toplam, havzanın DSİ'ce yayımlanan ortalama akışından bulunur (0042);
+    verilmezse veya yer Türkiye dışındaysa yağıştan (Turc)."""
     for ad, seri in (("Aylık yağış", yagis_mm), ("Aylık sıcaklık", sicaklik)):
         if len(seri) != 12:
             raise SenaryoHatasi(f"{ad} 12 değer olmalı")
@@ -86,7 +95,10 @@ def aylik_akis(yagis_mm: list[float], sicaklik: list[float], enlem: float, alan_
         raise SenaryoHatasi("Yağış alanı pozitif olmalı")
     yillik = sum(yagis_mm)
     ort = sum(t * g for t, g in zip(sicaklik, AY_GUN, strict=True)) / sum(AY_GUN)
-    akis_mm = yillik - turc_buharlasma_mm(yillik, ort)
+    turc_mm = yillik - turc_buharlasma_mm(yillik, ort)
+    havza = None if boylam is None else havza_verimi.akis_derinligi(enlem, boylam, turc_mm)
+    akis_mm = havza["akis_mm"] if havza else turc_mm
+    alt, ust = havza_verimi.ARALIK if havza else (1 - BELIRSIZLIK, 1 + BELIRSIZLIK)
 
     bicim = [0.0] * 12
     for fark in KUSAK_FARKI:
@@ -111,7 +123,10 @@ def aylik_akis(yagis_mm: list[float], sicaklik: list[float], enlem: float, alan_
         "sicaklik": ort,
         "akis_mm": akis_mm,
         "akis_orani": akis_mm / yillik if yillik > 0 else 0.0,
-        "belirsizlik": BELIRSIZLIK,
+        "turc_mm": turc_mm,
+        "havza": havza,
+        "alt_kat": alt,
+        "ust_kat": ust,
     }
 
 

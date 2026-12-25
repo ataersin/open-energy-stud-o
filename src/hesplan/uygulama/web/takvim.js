@@ -119,7 +119,7 @@ export const havaAl = () => u.dene(async () => {
   if (!t.konum) { acik = true; u.ciz(); throw new Error("Hava tahmini için santralin yeri gerekli. Hava ve akarsu bölümüne enlem ve boylamı yazın."); }
   u.bildir("Hava ve akarsu tahminleri alınıyor");
   const yer = JSON.stringify(t.konum);
-  const [hava, nehir] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", t.konum)]));
+  const [hava, nehir] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", { ...t.konum, beklenen_m3s: t.akis_m3s ? t.akis_m3s.reduce((x, y) => x + y, 0) / 12 : null })]));
   const gelecek = hava.status === "fulfilled" ? hava.value : elleKalan(a.hava);
   let model = null, modelHatasi = "", yagis = null, yagisHatasi = "";
   try { yagis = await yagisModeli(a, t, gelecek); } catch (e) { if (e.gecis) throw e; yagisHatasi = e.message; }

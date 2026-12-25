@@ -336,14 +336,14 @@ const boruCapi = (q, boy, dusu) => Math.ceil(10 * Math.max(0.2, Math.sqrt(q / Ma
 const tipSec = (dusu) => dusu > 300 ? "pelton" : dusu > 35 ? "francis" : "kaplan";
 async function akisHesapla(d, bekle = u.bekci()) {
   const { yagis_mm, sicaklik, kot_m } = d.iklim;
-  const akis = await bekle(u.istek("akis", { yagis_mm, sicaklik, olcum_kotu: kot_m, hedef_kot: d.ortalama_kot_m, enlem: d.enlem, alan_km2: d.alan_km2 }));
+  const akis = await bekle(u.istek("akis", { yagis_mm, sicaklik, olcum_kotu: kot_m, hedef_kot: d.ortalama_kot_m, enlem: d.enlem, boylam: d.boylam, alan_km2: d.alan_km2 }));
   yaz(() => { d.akis = akis; });
 }
 const iklimAl = () => mesgulken("Uzun yıllar yağış ve sıcaklığı alınıyor", async (bekle) => {
   const d = baraj(), iklim = await bekle(u.istek("iklim", { enlem: d.enlem, boylam: d.boylam }));
   yaz(() => { d.iklim = { ...iklim, kaynak: "NASA POWER" }; });
   await akisHesapla(d, bekle);
-  const g = await bekle(u.istek("model_debisi", { enlem: d.enlem, boylam: d.boylam }).catch((e) => ({ hata: e.message })));
+  const g = await bekle(u.istek("model_debisi", { enlem: d.enlem, boylam: d.boylam, beklenen_m3s: d.akis.ortalama_m3s }).catch((e) => ({ hata: e.message })));
   yaz(() => { if (g.hata) { delete d.glofas; d.glofas_hata = g.hata; } else { d.glofas = g; delete d.glofas_hata; } });
 });
 // Tam güçteki kayıp oranı; havza.py'deki hat_kaybi ile aynı kural
@@ -513,12 +513,13 @@ function barajPaneli(d) {
 }
 function akisBolumu(d, b) {
   const { iklim: i, akis: a } = d, hucre = (dizi, k, eksi) => { const e = h("input", { value: String(+dizi[k].toFixed(1)).replace(".", ","), "aria-label": `${AYLAR[k]} ${eksi ? "sıcaklık" : "yağış"}`, onchange: u.dene(async () => { const x = u.sayiOku(e.value); if (Number.isNaN(x) || (!eksi && x < 0)) { const uyari = sayiUyarisi(e.value, "Geçerli bir sayı yazın."); panelCiz(); throw new Error("Değer değişmedi. " + uyari); } yaz(() => { dizi[k] = x; i.kaynak = "elle"; }); await akisHesapla(d); panelCiz(); }) }); return h("td", {}, e); };
-  const alt = a.ortalama_m3s * (1 - a.belirsizlik), ust = a.ortalama_m3s * (1 + a.belirsizlik), oran = d.glofas ? d.glofas.ortalama_m3s / a.ortalama_m3s : null, enCok = Math.max(...b.akis);
-  const sec = h("select", { id: "h-kaynak", onchange: () => { yaz(() => { d.akis_kaynagi = sec.value; }); panelCiz(); } }, h("option", { value: "yagis" }, "Yağıştan tahmin"), h("option", { value: "glofas", selected: d.akis_kaynagi === "glofas" }, "GloFAS modeli"));
+  const alt = a.ortalama_m3s * (a.alt_kat ?? 0.6), ust = a.ortalama_m3s * (a.ust_kat ?? 1.4), oran = d.glofas ? d.glofas.ortalama_m3s / a.ortalama_m3s : null, enCok = Math.max(...b.akis);
+  const sec = h("select", { id: "h-kaynak", onchange: () => { yaz(() => { d.akis_kaynagi = sec.value; }); panelCiz(); } }, h("option", { value: "yagis" }, a.havza ? "DSİ havza akışından" : "Yağıştan tahmin"), h("option", { value: "glofas", selected: d.akis_kaynagi === "glofas" }, "GloFAS modeli"));
   return [
-    h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Ortalama akış"), h("b", {}, debiYaz(b.ort)), " m³/s"), h("div", {}, h("span", {}, "Yağıştan tahminin aralığı"), h("b", {}, `${debiYaz(alt)}-${debiYaz(ust)}`), " m³/s")),
-    h("p", { class: "not" }, `Yıllık yağış ${sayi(a.yagis_mm)} mm, bunun %${sayi(100 * a.akis_orani)} kadarı akışa geçiyor. Kaynak: ${i.kaynak}. Ölçülmüş akım varsa her zaman onu kullanın.`),
-    d.glofas && h("p", { class: oran > 3 || oran < 1 / 3 ? "bilgi" : "not" }, `Bağımsız model GloFAS bu hücre için ${sayi(d.glofas.ortalama_m3s, 2)} m³/s veriyor (${d.glofas.yillar}).` + (oran > 3 || oran < 1 / 3 ? " İkisi çok farklı; 5 km'lik hücre başka bir akarsuya denk gelmiş olabilir." : "")),
+    h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Ortalama akış"), h("b", {}, debiYaz(b.ort)), " m³/s"), h("div", {}, h("span", {}, "Olabileceği aralık"), h("b", {}, `${debiYaz(alt)}-${debiYaz(ust)}`), " m³/s")),
+    a.havza ? h("p", { class: "not" }, `Yağış alanı ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km² x yılda ${sayi(a.akis_mm)} mm akış. DSİ, ${a.havza.havza} havzası çevresinde ortalama ${sayi(a.havza.havza_mm)} mm yayımlıyor; bu yerin yağışı ve sıcaklığına göre ${sayi(a.havza.yerel_kat, 2)} ile çarpıldı. Yalnız yağıştan hesap ${sayi(a.turc_mm)} mm verirdi. Aylara dağılım yağış ve kardan (${i.kaynak}).`) : h("p", { class: "not" }, `Yıllık yağış ${sayi(a.yagis_mm)} mm, bunun %${sayi(100 * a.akis_orani)} kadarı akışa geçiyor. Kaynak: ${i.kaynak}.`),
+    h("p", { class: "not" }, "Ölçülmüş akım varsa her zaman onu kullanın. Büyük kaynakların beslediği kireçtaşı vadilerinde (Toroslar, Munzur) gerçek akış bu aralığın çok üstünde olabilir."),
+    d.glofas && h("p", { class: oran > 3 || oran < 1 / 3 ? "bilgi" : "not" }, `Bağımsız model GloFAS bu hücre için ${sayi(d.glofas.ortalama_m3s, 2)} m³/s veriyor (${d.glofas.yillar}).${d.glofas.hucre?.tasindi ? " Akarsu yandaki 5 km'lik hücreden geçtiği için o hücre alındı." : ""}` + (oran > 3 || oran < 1 / 3 ? " İkisi çok farklı; 5 km'lik hücre başka bir akarsuya denk gelmiş olabilir." : "")),
     d.glofas_hata && h("p", { class: "not" }, d.glofas_hata),
     d.glofas && h("div", { class: "alan genis" }, h("label", { for: "h-kaynak" }, "Kullanılacak akış"), sec),
     u.sayiAlani({ ad: "Akış düzeltmesi", birim: "%", carpan: 0.01, alt: 1, ust: 1000, deger: d.akis_katsayisi ?? 1, ipucu: "Komşu bir ölçüm istasyonuna göre akışı artırın veya azaltın.", yaz: (x) => { d.akis_katsayisi = x; setTimeout(panelCiz, 0); } }),
