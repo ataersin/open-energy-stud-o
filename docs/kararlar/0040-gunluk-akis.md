@@ -25,15 +25,18 @@ Değişim katsayısının kaynağı, sırayla:
 ## Kurak, normal ve sulu yıl
 
 Fazla su türbine sığmadığı için sulu yılın kazancı kurak yılın kaybını karşılamaz. Üretim, gelir, savak ve ay
-sonu hacmi; akışı 0,6, 1 ve 1,4 kat olan üç yılın ağırlıklı ortalamasıdır. Yanlardaki her yılın payı
-s² / 0,32, en çok 0,5'tir; böylece ortalama 1, varyans s² olur. s, geçmiş yılların akış katlarının standart
+sonu hacmi; akışı 1 - d, 1 ve 1 + d kat olan üç yılın ağırlıklı ortalamasıdır. d = 0,4; yıllar daha değişkense
+d = s. Yanlardaki her yılın payı s² / (2d²)'dir; böylece ortalama 1, varyans s² olur. s en çok 0,95 alınır. s, geçmiş yılların akış katlarının standart
 sapmasıdır; geçmiş alınmamışsa 0,25'tir. Göl ve suyun değeri grafikleri normal yılı gösterir.
 
 - Risk ekranı aynı günlük seriyi kullanır ve yılları kendisi dağıtır (0011); üç yıl ortalaması orada yeniden
   uygulanmaz.
+- "Akış, %40" duyarlılığı üç yılın hepsini aynı oranda kaydırır: işletme süresi boyunca su %40 az veya çok gelir.
+  Yalnız duyarlılıkta denenen çok sulu yıl (1,96 kat) savağa sığmazsa üretimi 1,4 katlık yılınki sayılır.
 - Tasarım taramasında kurak ve sulu yılın etkisi sabit düşüyle bulunur ve normal yılın değişken düşülü
-  sonucuna çarpan olarak uygulanır. Bulunan en iyi boyut ile şimdiki boyut üç yılda da değişken düşüyle
-  yeniden çözülür. Bu iki sayı kârlılık ekranıyla aynıdır; taramadaki öteki noktalar yaklaşıktır.
+  sonucuna çarpan olarak uygulanır. En iyi dört aday ile şimdiki boyut üç yılda da değişken düşüyle yeniden
+  çözülür, en iyi boyut yalnız bunlar arasından seçilir. Bu sayılar kârlılık ekranıyla aynıdır; taramadaki
+  öteki noktalar yaklaşıktır, bulunan boyutun bütün boyutların en iyisi olduğu kanıtlanmaz.
 - Bakım haftası normal yılda aranır.
 - İşletme takvimi, göl kotları ve saatlik model mevsim normalini kullanmayı sürdürür.
 

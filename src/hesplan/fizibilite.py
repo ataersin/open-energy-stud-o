@@ -719,13 +719,20 @@ def fizibilite(g: dict) -> dict:
 
     def yil(kat):
         if kat not in planlar:
-            planlar[kat] = planla_yil(kat)
+            try:
+                planlar[kat] = planla_yil(kat)
+            except SavakYetmez:
+                # Yalnız duyarlılıkta denenen çok sulu yıl: üretim en sulu hesaplanan yılınki sayılır
+                en_sulu = max(k for k, _ in yillar)
+                if len(yillar) == 1 or kat <= en_sulu:
+                    raise
+                planlar[kat] = yil(en_sulu)
         return planlar[kat]
 
     y = yil(1.0)[0]  # göl ve suyun değeri normal yıldan gösterilir
 
-    def ortala(deger):
-        return sum(pay * deger(*yil(kat)) for kat, pay in yillar)
+    def ortala(deger, x_akis=1.0):
+        return sum(pay * deger(*yil(kat * x_akis)) for kat, pay in yillar)
 
     enerji, ham_gelir = ortala(lambda p, w, e, t: e), ortala(lambda p, w, e, t: t)
     guc = ortala(lambda p, w, e, t: w)
@@ -751,14 +758,15 @@ def fizibilite(g: dict) -> dict:
         return degerlendir(p).npv_tl
 
     def akisla(kat):
-        (_, _, e_kat, g_kat), (_, _, e_1, g_1) = yil(kat), yil(1.0)
-        return e_kat.sum() / e_1.sum(), g_kat.sum() / g_1.sum()
+        """Bütün yılların akışı kat kadar olunca ortalama enerji ve gelirin oranı."""
+        e_kat, g_kat = (ortala(lambda *x, i=i: x[i].sum(), kat) for i in (2, 3))
+        return e_kat / enerji.sum(), g_kat / ham_gelir.sum()
 
     tornado = [
         ("Fiyat, %20", npv(x_gelir=0.8), npv(x_gelir=1.2)),
         ("Yatırım, %30", npv(x_yatirim=1.3), npv(x_yatirim=0.7)),
     ]
-    if yil(1.0)[3].sum() > 0:
+    if ham_gelir.sum() > 0:
         tornado.insert(0, ("Akış, %40", npv(*akisla(0.6)), npv(*akisla(1.4))))
     sirali = np.sort(np.asarray(g.get("sureklilik_m3s") or akis))[::-1]
     sureklilik = np.interp(np.linspace(0, 1, 101), np.linspace(0, 1, len(sirali)), sirali)
@@ -892,28 +900,28 @@ def tasarim(g: dict) -> dict:
         ]
     if not noktalar:
         raise SenaryoHatasi("Denenen hiçbir boyutta üretim çıkmadı")
-    for i in sorted(range(len(noktalar)), key=lambda i: -noktalar[i]["npv_tl"])[:TAM_ADAY]:
-        d, c = noktalar[i]["debi_m3s"], noktalar[i]["cap_m"]
-        plan = planla(d, _guc(o, d, c, g), _kayip(o, d, c), g["rezervuar"], dusu)
-        # Değişken düşüde çözüm yereldir; taramanın planı daha iyi çıkarsa o kalır
-        noktalar[i] = max(npv(d, c, plan, o, g), noktalar[i], key=lambda n: n["npv_tl"]) | {
-            "tam": True
-        }
+    kesin_yil = bool(dusu) and len(yillar) > 1  # kurak ve sulu yıl da değişken düşüyle çözülür
+
+    def tam_coz(d, c):
+        plan = planla(d, _guc(o, d, c, g), _kayip(o, d, c), g["rezervuar"], dusu, tam=True)
+        return npv(d, c, plan, o, g) | {"tam": True}
+
+    adaylar = sorted(range(len(noktalar)), key=lambda i: -noktalar[i]["npv_tl"])[:TAM_ADAY]
+    for i in adaylar:
+        n = tam_coz(noktalar[i]["debi_m3s"], noktalar[i]["cap_m"])
+        # Değişken düşüde çözüm yereldir; aynı yıllarda taramanın planı daha iyi çıkarsa o kalır
+        if not kesin_yil and noktalar[i]["npv_tl"] > n["npv_tl"]:
+            n = noktalar[i] | {"tam": True}
+        noktalar[i] = n
     simdiki = None
     if o["debi"] in planlar:  # tarama planı zaten bu çapla çözüldü
         simdiki = npv(o["debi"], o["cap"], planlar[o["debi"]], o, g)
-    sira = max((i for i, n in enumerate(noktalar) if n["tam"]), key=lambda i: noktalar[i]["npv_tl"])
-    if dusu and len(yillar) > 1:  # gösterilen iki boyutta kurak ve sulu yıl da değişken düşüyle
-
-        def kesin(d, c):
-            egri = _guc(o, d, c, g)
-            plan = planla(d, egri, _kayip(o, d, c), g["rezervuar"], dusu, tam=True)
-            return npv(d, c, plan, o, g) | {"tam": True}
-
-        if simdiki:
-            simdiki = kesin(o["debi"], o["cap"])
-        noktalar[sira] = kesin(noktalar[sira]["debi_m3s"], noktalar[sira]["cap_m"])
-    en_iyi = noktalar[sira]
+        if simdiki and kesin_yil:
+            simdiki = tam_coz(o["debi"], o["cap"])
+            for i, n in enumerate(noktalar):  # şimdiki boyut da kesin kıyasa girer
+                if (n["debi_m3s"], n["cap_m"]) == (o["debi"], o["cap"]):
+                    noktalar[i] = simdiki
+    en_iyi = max((n for n in noktalar if n["tam"]), key=lambda n: n["npv_tl"])
     return {
         "noktalar": noktalar,
         "en_iyi": en_iyi,

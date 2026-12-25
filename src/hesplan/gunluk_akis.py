@@ -17,7 +17,8 @@ SONUM_GUN = 8.0  # yağıştan sonra akışın çekilme süresi
 YAGIS_OLASILIGI = 1 / 6  # bir günde yeni yağış dalgası gelme olasılığı
 EN_BUYUK_DEGISIM = 5.0
 YIL_SAPMASI = 0.25  # geçmiş yıllar bilinmiyorsa yıllık akışın standart sapması / ortalama
-YIL_FARKI = 0.4  # kurak yıl 0,6 kat, sulu yıl 1,4 kat akış
+YIL_FARKI = 0.4  # kurak yıl 0,6 kat, sulu yıl 1,4 kat akış; yıllar daha değişkense fark büyür
+EN_BUYUK_YIL_FARKI = 0.95
 # Ay içindeki günlük akışın standart sapması / o ayın ortalaması, ocaktan aralığa. Bölgedeki
 # akarsuların ortancası; Copernicus GloFAS v4 modelinin 2016-2025 günlük debilerinden (CC BY 4.0).
 BOLGE_DEGISIMI = {
@@ -90,7 +91,9 @@ def yil_paylari(yil_katlari=None) -> list[tuple[float, float]]:
         for k in yil_katlari:
             _sayi("yıl katı", k)
         s = float(np.std(yil_katlari))
-    pay = min(0.5, s * s / (2 * YIL_FARKI**2))
+    s = min(s, EN_BUYUK_YIL_FARKI)
+    fark = max(YIL_FARKI, s)
+    pay = s * s / (2 * fark**2)
     if pay == 0:
         return [(1.0, 1.0)]
-    return [(1.0, 1 - 2 * pay), (1 - YIL_FARKI, pay), (1 + YIL_FARKI, pay)]
+    return [(1.0, 1 - 2 * pay), (1 - fark, pay), (1 + fark, pay)]

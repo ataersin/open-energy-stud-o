@@ -11,6 +11,7 @@ from test_fizibilite import girdi
 from hesplan import fizibilite as f
 from hesplan import gunluk_akis, risk
 from hesplan.denetim import SenaryoHatasi
+from hesplan.ekonomi import degerlendir
 from hesplan.uygulama import cevrim_ici
 
 GUN = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -70,11 +71,37 @@ def test_akis_degisimi_verilmezse_akis_duzgun_kalir():
 
 
 @pytest.mark.parametrize(
-    ("katlar", "pay"), [(None, 0.0625 / 0.32), ([0.8, 1.2], 0.125), ([0.1, 1.9], 0.5)]
+    ("katlar", "sapma", "kurak"),
+    [(None, 0.25, 0.6), ([0.8, 1.2], 0.2, 0.6), ([0.1, 1.9], 0.9, 0.1), ([0.0, 3.0], 0.95, 0.05)],
 )
-def test_yil_paylari(katlar, pay):
-    x = dict(gunluk_akis.yil_paylari(katlar))
-    assert x == pytest.approx({1.0: 1 - 2 * pay, 0.6: pay, 1.4: pay})
+def test_yil_paylari_ortalamayi_ve_varyansi_korur(katlar, sapma, kurak):
+    kat, pay = np.array(gunluk_akis.yil_paylari(katlar)).T
+    assert pay.min() >= 0
+    assert pay.sum() == pytest.approx(1)
+    assert kat @ pay == pytest.approx(1)
+    assert (kat - 1) ** 2 @ pay == pytest.approx(sapma**2)
+    assert kat.min() == pytest.approx(kurak)
+
+
+@pytest.mark.parametrize("savak_maks", [None, 5.0])
+def test_akis_duyarliligi_butun_yillari_kaydirir(savak_maks):
+    # Gölsüz, sabit 10 m3/s, türbin 10 m3/s, s = 0,25: yan pay 0,0625 / 0,32 = 0,1953125.
+    # Ortalama türbin debisi 9,21875; %40 az suda 6 / 3,6 / 8,4; %40 çok suda 10 / 8,4 / 10 m3/s.
+    # Savak 5 m3/s ise 1,96 kat akış sığmaz; o yılın üretimi 1,4 katlık yılınkidir, yine 10 m3/s.
+    g = girdi(rezervuar=GOLSUZ, akis_degisim={"gunluk": [0] * 12})
+    g["santral"]["savak_maks_m3s"] = savak_maks
+    r, yan = f.fizibilite(g), 0.0625 / 0.32
+    orta = 1 - 2 * yan
+    assert r["enerji_mwh"] == pytest.approx(9.21875 * 0.8829 * 8760, rel=1e-6)
+    ad, az, cok = r["tornado"][0]
+    assert ad == "Akış, %40"
+    for npv, debi in (
+        (az, 6 * orta + yan * (3.6 + 8.4)),
+        (cok, 10 * orta + yan * (8.4 + 10)),
+    ):
+        mwh = debi * 0.8829 * 8760  # fiyat 2000 TL/MWh, gerçekleşme 1
+        p = f.proje(g, r | {"enerji_mwh": mwh, "gelir_tl": mwh * 2000})
+        assert npv == pytest.approx(degerlendir(p).npv_tl, rel=1e-5)
 
 
 def test_ayni_yillar_tek_yil_sayilir():
@@ -94,11 +121,16 @@ def test_tasarim_ayni_boyutta_fizibiliteyle_ayni_npvyi_verir(dusu):
     t = f.tasarim(g)
     npv = f.fizibilite(g)["ekonomi"]["npv_tl"]
     assert t["simdiki"]["npv_tl"] == pytest.approx(npv, rel=1e-9)
-    assert t["en_iyi"] in t["noktalar"]
-    # Yazılan boyut en iyisiyle kurulunca kârlılık ekranı da aynı sayıyı gösterir
-    g["santral"]["turbin_maks_m3s"] = t["en_iyi"]["debi_m3s"]
-    npv = f.fizibilite(g)["ekonomi"]["npv_tl"]
-    assert t["en_iyi"]["npv_tl"] == pytest.approx(npv, rel=1e-6)
+    # Tam hesaplanan her aday, o boyut yazılınca kârlılık ekranının gösterdiği sayıdır
+    kesin = {}
+    for n in t["noktalar"]:
+        if n["tam"]:
+            g["santral"]["turbin_maks_m3s"] = n["debi_m3s"]
+            kesin[n["debi_m3s"]] = f.fizibilite(g)["ekonomi"]["npv_tl"]
+            assert n["npv_tl"] == pytest.approx(kesin[n["debi_m3s"]], rel=1e-6)
+    assert len(kesin) >= 4
+    assert t["en_iyi"]["debi_m3s"] == max(kesin, key=kesin.get)
+    assert t["en_iyi"]["npv_tl"] >= t["simdiki"]["npv_tl"]
 
 
 def test_glofas_ay_ici_degisimi():
