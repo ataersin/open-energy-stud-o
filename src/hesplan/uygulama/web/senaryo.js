@@ -7,7 +7,7 @@ import { bag, kollu } from "./topoloji.js";
 let u;
 const MN = 1e6;
 export const bagla = (uygulama) => { u = uygulama; };
-const ORTAK = ["surum", "ad", "yol", "calismalar", "senaryolar", "senaryo"];  // etkin senaryonun girdisi olmayan alanlar
+const ORTAK = ["surum", "ad", "yol", "calismalar", "senaryolar", "senaryo", "kosular"];  // etkin senaryonun girdisi olmayan alanlar
 const kopya = (x) => JSON.parse(JSON.stringify(x));
 export const etkin = () => u.proje().senaryolar.find((s) => s.id === u.proje().senaryo);
 export const bul = (id) => u.proje().senaryolar.find((s) => s.id === id);

@@ -26,7 +26,7 @@ from hesplan.uygulama.model import (
     projeye_cevir,
 )
 
-UZANTI = ".hes.json"
+UZANTI, PAYLASILAN = ".hes.json", "Paylasilan"
 DURUMLAR = {"gecti": "Geçti", "kaldi": "Kaldı", "belirsiz": "Belirsiz", "bilgi": "Bilgi"}
 OTOMATIK, ONCEKI_OTOMATIK = "otomatik-kayit.json", "otomatik-kayit.onceki.json"
 WINDOWS_ADLARI = {
@@ -87,6 +87,25 @@ def kaydet(proje: dict, uzerine_yaz: bool, acilan_iz: str | None = None) -> dict
     yaz(yol, veri)
     ad = yol.name.removesuffix(UZANTI)
     return {"var": False, "ad": ad, "yol": str(yol), "iz": gecmis.iz(veri)}
+
+
+def paylas(proje: dict, sonuclar: bool, fiyatlar: bool) -> dict:
+    """Projenin başkasına verilecek kopyasını tek dosya olarak yazar. Açık proje değişmez.
+
+    SCADA cihaz adresleri hiçbir zaman, sonuçlar ve yüklenen fiyat geçmişi ancak istenirse girer."""
+    kopya = json.loads(_metin(proje))
+    denetle(kopya)
+    if not sonuclar:
+        kopya["calismalar"], kopya["kosular"] = [], []
+    for girdi in (kopya, *(s["girdi"] for s in kopya["senaryolar"] if "girdi" in s)):
+        if not fiyatlar:
+            girdi.pop("ptf", None)
+        for t in girdi.get("tesisler") or []:
+            t.pop("scada", None)
+    yol = ana_klasor() / PAYLASILAN / dosya(proje.get("ad")).name
+    yaz(yol, _metin(kopya))
+    klasoru_goster(yol.parent)
+    return {"yol": str(yol), "bayt": yol.stat().st_size}
 
 
 def _eskiyi_sakla(yol: Path) -> None:
@@ -272,12 +291,32 @@ def _kunye(proje: dict, kaskat, plan, kayit: dict) -> list[tuple[str, str]]:
     return satirlar
 
 
+def rapor_klasoru(proje_adi: str) -> Path:
+    klasor = ana_klasor() / (dosya(proje_adi).name.removesuffix(UZANTI) + " - rapor")
+    klasor.mkdir(parents=True, exist_ok=True)
+    return klasor
+
+
+def dosya_adi(ad: str) -> str:
+    """Kullanıcının yazdığı başlıktan, her işletim sisteminde geçerli dosya adı."""
+    temiz = re.sub(r"[^\w .,()%-]+", " ", ad).strip(" .")[:100]
+    return re.sub(r" +", " ", temiz) or "dosya"
+
+
+def cizim_yaz(proje_adi: str, ad: str, uzanti: str, veri: bytes) -> Path:
+    """Grafiğin resmini rapor klasörüne yazar."""
+    if uzanti not in ("png", "svg"):
+        raise SenaryoHatasi("Dosya türü geçersiz")
+    yol = rapor_klasoru(proje_adi) / f"{dosya_adi(ad)}.{uzanti}"
+    yol.write_bytes(veri)
+    return yol
+
+
 def belge_yaz(proje_adi: str, ad: str, metin: str) -> Path:
     """Tek dosyayı rapor klasörüne yazar. Uzantı yalnız html, csv veya json olabilir."""
     if Path(ad).name != ad or Path(ad).suffix not in (".html", ".csv", ".json") or "\\" in ad:
         raise SenaryoHatasi("Dosya adı geçersiz")
-    klasor = ana_klasor() / (dosya(proje_adi).name.removesuffix(UZANTI) + " - rapor")
-    klasor.mkdir(parents=True, exist_ok=True)
+    klasor = rapor_klasoru(proje_adi)
     # Excel Türkçe harfleri tanısın diye CSV'nin başına BOM konur
     kod = "utf-8-sig" if ad.endswith(".csv") else "utf-8"
     (klasor / ad).write_text(metin, encoding=kod, newline="")

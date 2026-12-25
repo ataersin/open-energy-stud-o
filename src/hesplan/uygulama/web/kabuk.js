@@ -1,9 +1,11 @@
 // Üç panelli kabuk: solda proje ağacı, üstte proje ve hesap çubuğu, sağda model denetimi.
 // Ekranların içini çizmez, sonuç üretmez. Kurallar: docs/kararlar/0028-uc-panelli-arayuz.md
 import { YOLLAR, EKRANLAR, OZETLER, yol } from "./baslangic.js";
-import { akisiYaz, bilgi, guc, netGuc, not, tesis, yazildi } from "./ekranlar.js";
+import { akisiYaz, bilgi, guc, netGuc, not, sonFizibilite, tesis, yazildi } from "./ekranlar.js";
 import { formulSekmesi } from "./formul.js";
 import { h, sayi } from "./grafik.js";
+import { yenile as gunlukCiz } from "./gunluk.js";
+import { aracCiz, ekranEngeli } from "./komutlar.js";
 import { ikon } from "./ikon.js";
 import { acikMi, dizi, durum, DURUM_ADI } from "./temel.js";
 import { kaynagi } from "./uniteler.js";
@@ -19,8 +21,8 @@ export const AGAC = [
   { id: "model", ad: "Santral", simge: "baraj", ekranlar: ["baraj", "suyolu", "turbin", "sebeke"], ek: ["kotlar", "govde", "taskin", "denge", "turbinici", "dinamik"] },
   { id: "piyasa", ad: "Piyasa", simge: "piyasa", ekranlar: ["piyasa", "ptf"], ek: ["karne", "teklif", "gip", "takip"] },
   { id: "ekonomi", ad: "Para ve izin", simge: "finans", ekranlar: ["fizibilite", "tasarim", "izin"], ek: ["finans", "ekonomi"] },
-  { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "gunici", "sudegeri"], ek: ["veri", "sonuc"] },
-  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama"], ek: [] },
+  { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "grafikler", "gunici", "sudegeri"], ek: ["veri", "sonuc"] },
+  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama", "kosular"], ek: [] },
   { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bakim", "scada"], ek: [] },
 ];
 const grupBul = (ekran) => AGAC.find((g) => g.ekranlar.includes(ekran) || g.ek.includes(ekran));
@@ -49,8 +51,8 @@ function enYaz() {
 // ---- Sol ağaç ----
 // Veri ekranlarında sıra numarası ve durum işareti durur; ikisini de kabuk.css çizer
 function yaprak(ekran, simdi) {
-  const p = u.proje(), no = dizi().indexOf(ekran), d = no >= 0 && durum(ekran);
-  const engel = !acikMi(ekran) ? "Santral henüz yok. Önce Temel bilgiler veya Harita ekranında modeli kurun." : ekran === "sonuc" && !p.calismalar.some((c) => c.senaryo === p.senaryo) ? "Önce Saatlik modeli çalıştırın" : ekran === "kiyas" && p.calismalar.length < 2 ? "En az iki simülasyon gerekir" : null;
+  const no = dizi().indexOf(ekran), d = no >= 0 && durum(ekran);
+  const engel = ekranEngeli(ekran);
   return h("li", {}, h("button", { class: "yaprak", "data-ekran": ekran, "aria-current": ekran === simdi ? "page" : null, disabled: !!engel, title: engel ?? (d ? DURUM_ADI[d] : null), "data-no": no >= 0 ? no + 1 : null, "data-durum": d || null, onclick: () => u.git(ekran) }, EKRANLAR[ekran]));
 }
 export function agacCiz() {
@@ -86,9 +88,25 @@ export function agacCiz() {
   liste.replaceChildren(...(gruplar.length ? gruplar : [h("li", { class: "not" }, "Bu adda ekran yok.")]));
   liste.scrollTop = kaydir;
   cubukCiz(p);
-  isAkisiCiz();
+  $("#bilgi-satiri").hidden = simdi === "baslangic";
+  isAkisiCiz(); gostergeCiz(); aracCiz(); gunlukCiz();
 }
 
+// ---- Ana göstergeler ----
+// Yalnız güncel hesapların değeri yazılır; hesaplanmamış değer çizgi olarak görünür ve kendi ekranını açar
+function gostergeCiz() {
+  const p = u.proje(), i = u.secili(), s = p.santraller[i], plan = p.taslak ? null : u.sonPlan(), f = p.taslak ? null : sonFizibilite(i), r = s.rezervuar, mn = (x) => `${sayi(x / 1e6, Math.abs(x) < 1e8 ? 1 : 0)} mn TL`;
+  const sure = plan && (plan.gunler.length === 1 ? "24 saat" : `${plan.gunler.length} gün`), yok = "–";
+  const kutular = p.taslak ? [] : [
+    ["Kurulu güç", `${sayi(guc(s), guc(s) < 10 ? 2 : 1)} MW`, "turbin"],
+    ["Göl", `%${sayi(100 * (plan ? plan.gunler.at(-1).son_hacim_hm3 : r.baslangic_hm3) / r.maks_hm3)} ${plan ? "dönem sonu" : "başta"}`, "kotlar"],
+    [sure ? `Üretim, ${sure}` : "Plan üretimi", plan ? `${sayi(plan.sonuc.ozet.enerji_mwh)} MWh` : yok, "takvim"],
+    [sure ? `Gelir, ${sure}` : "Plan geliri", plan ? mn(plan.sonuc.ozet.gelir_tl) : yok, "takvim"],
+    ["Yıllık üretim", f ? `${sayi(f.enerji_mwh / 1000, 1)} GWh` : yok, "fizibilite"],
+    ["NPV", f ? mn(f.ekonomi.npv_tl) : yok, "fizibilite"],
+  ];
+  $("#gostergeler").replaceChildren(...kutular.map(([ad, deger, ekran]) => h("button", { title: `${EKRANLAR[ekran]} ekranını aç`, "data-gosterge": ad, onclick: () => u.git(ekran) }, h("span", {}, ad), h("b", {}, deger))));
+}
 
 // Görev odaklı kısayollar: mevcut ekranlara gider, proje girdisini veya hesap türünü değiştirmez.
 const IS_AKISLARI = {
@@ -98,8 +116,7 @@ const IS_AKISLARI = {
 let akisImzasi = null;
 function isAkisiCiz() {
   const hedef = $("#is-akisi"), simdi = u.gorunum(), tur = yol();
-  hedef.hidden = simdi === "baslangic";
-  if (hedef.hidden) return;
+  if (simdi === "baslangic") return;
   const adimlar = IS_AKISLARI[tur] ?? IS_AKISLARI.islet;
   const imza = JSON.stringify([tur, simdi, adimlar.map(([ekran]) => acikMi(ekran))]);
   if (imza === akisImzasi) return;

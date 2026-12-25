@@ -56,7 +56,7 @@ function cetvel(liste) {
     svg("rect", { x: 0, y: y(k.olu), width: 150, height: Math.max(0, dere - y(k.olu)), fill: "#a08c66" }),
     svg("path", { d: `M150 ${dere}V${y(k.kret)}h12L${L + 6} ${dere}Z`, fill: "#b9c0c0", stroke: "#7d8888" }), svg("rect", { x: 142, y: y(k.agiz) - 9, width: 14, height: 9, fill: RENK.koyu }),
     svg("path", { d: `M0 ${dere}H${L + 6}L${L + 24} ${y(k.kuyruk)}H250V${BOY}H0Z`, fill: "#8b8066" }), svg("rect", { x: L + 22, y: Math.min(y(k.kuyruk_tam), y(k.kuyruk) - 3), width: 32, height: 5, fill: "#2b7da1" }),
-    ...etiket.flatMap(([x, e]) => [svg("path", { d: `M${["kuyruk", "kuyruk_tam"].includes(x.kod) ? 250 : 162} ${y(x.kot_m)}H262L282 ${e}H290`, fill: "none", stroke: renk[x.kod] ?? "#8a9aa0", "stroke-width": renk[x.kod] ? 2 : 1, "stroke-dasharray": renk[x.kod] ? null : "4 3" }), svg("text", { x: 296, y: e + 4, style: `font-size:13px;fill:#10262e;${renk[x.kod] ? "font-weight:600" : ""}` }, x.ad), svg("text", { x: EN - 2, y: e + 4, "text-anchor": "end", style: "font-size:13px;fill:#10262e;font-weight:600" }, `${sayi(x.kot_m, 1)} m`)]));
+    ...etiket.flatMap(([x, e]) => [svg("path", { d: `M${["kuyruk", "kuyruk_tam"].includes(x.kod) ? 250 : 162} ${y(x.kot_m)}H262L282 ${e}H290`, fill: "none", stroke: renk[x.kod] ?? "#8a9aa0", "stroke-width": renk[x.kod] ? 2 : 1, "stroke-dasharray": renk[x.kod] ? null : "4 3" }), svg("text", { x: 296, y: e + 4, style: `font-size:13px;fill:var(--yazi);${renk[x.kod] ? "font-weight:600" : ""}` }, x.ad), svg("text", { x: EN - 2, y: e + 4, "text-anchor": "end", style: "font-size:13px;fill:var(--yazi);font-weight:600" }, `${sayi(x.kot_m, 1)} m`)]));
 }
 
 // Sabit gelen ve giden debiyle kot

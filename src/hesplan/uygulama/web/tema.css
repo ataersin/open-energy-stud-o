@@ -1,0 +1,21 @@
+/* Bütün renkler buradadır. Ekranlar yalnız bu değişkenleri kullanır. */
+:root {
+  color-scheme: light;
+  --zemin: #eef0f3; --kart: #fff; --yuzey: #f6f7f9; --cubuk: #f3f5f7; --ustune: #e9edf2; --secili: #d7e5f4;
+  --yazi: #1b232c; --soluk: #55616e; --cizgi: #d5dae0; --kenar: #a8b1bc; --koyu: #1f4e80; --vurgu: #1f5a96; --vurgu-u: #17487a;
+  --su: #1c6ca8; --ikinci: #c2510c; --odak: #d9772b; --hata: #b3261e; --hata-r: #b3261e;
+  --iyi-r: #23814a; --iyi-y: #1c5a36; --iyi-z: #e0f0e6; --iyi-k: #a9d2b8; --uyari-r: #b57708; --uyari-y: #6b4705; --uyari-z: #fbf0d9; --uyari-k: #e3c78c;
+  --kotu-y: #8a2318; --kotu-z: #fbeae8; --kotu-k: #e2b1ac; --mavi-y: #1d4a7c; --notr-z: #e6eaef; --notr-r: #667380; --mor-y: #5b2f7d; --mor-z: #f0e8f7; --mor-k: #b79bd0;
+  --g-mavi: #1a78a0; --g-turuncu: #c2510c; --g-koyu: #26323d; --g-yesil: #2f7d3b; --g-mor: #7a4fb0; --g-altin: #a67900; --g-soluk: #87939f; --secim: #1a78a01c;
+}
+:root[data-tema=koyu] {
+  color-scheme: dark;
+  --zemin: #16191d; --kart: #1f2328; --yuzey: #23282e; --cubuk: #262b31; --ustune: #2d343c; --secili: #28435f;
+  --yazi: #e3e7eb; --soluk: #a3aeb9; --cizgi: #353c44; --kenar: #55606c; --koyu: #9cc4ea; --vurgu: #2b6cb0; --vurgu-u: #3a7dc4;
+  --su: #4fa3d9; --ikinci: #ec8544; --odak: #f0954e; --hata: #ff8a80; --hata-r: #c9443a;
+  --iyi-r: #2f8f57; --iyi-y: #a2dcb8; --iyi-z: #1f3a2a; --iyi-k: #3a6b4d; --uyari-r: #ad7d1e; --uyari-y: #f0cf8d; --uyari-z: #3d3219; --uyari-k: #6d5927;
+  --kotu-y: #ffb3ab; --kotu-z: #43221f; --kotu-k: #7a3d37; --mavi-y: #a9d0f5; --notr-z: #323a43; --notr-r: #66727f; --mor-y: #d6bdea; --mor-z: #372a45; --mor-k: #7a5c94;
+  --g-mavi: #4db1dc; --g-turuncu: #f0884a; --g-koyu: #dfe4e9; --g-yesil: #6cc57a; --g-mor: #b99be6; --g-altin: #e0b84a; --g-soluk: #8793a0; --secim: #4db1dc26;
+}
+/* Kendi açık zemini olan çizimler koyu temada da açık renklerle okunur */
+.kesit-kap, .sema, .uc, .uc-alt, .konum, .oynatici, .tuval { color-scheme: light; --kart: #fff; --yazi: #1b232c; --soluk: #55616e; --cizgi: #d5dae0; --su: #1c6ca8; color: var(--yazi); }

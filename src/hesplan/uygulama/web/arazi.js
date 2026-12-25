@@ -126,23 +126,24 @@ function kapaliHavzalar(ag, cikis) {
 // akarsu ağa birden çok kez girer; çıkarma yapılmazsa her girişte bütün havzası yeniden sayılır.
 export function suYolu(ag, ust = null) {
   if (!ust) { const akis = akisYonu(ag, kapaliHavzalar(ag, null)); return { ag, akis, alan: birikenAlan(ag, akis) }; }
-  const s = sinirdan(ag, ust), akis = akisYonu(ag, kapaliHavzalar(ag, s.cikis)), U = ust.ag, k = 2 ** (U.zoom - ag.zoom), giris = new Map(s.giren), kabaKm2 = new Float64Array(U.boy);
+  const s = sinirdan(ag, ust), akis = akisYonu(ag, kapaliHavzalar(ag, s.cikis)), U = ust.ag, k = 2 ** (U.zoom - ag.zoom), girisi = new Int32Array(U.en * U.boy).fill(-1), kabaKm2 = new Float64Array(U.boy);
   for (let y = 0; y < U.boy; y++) kabaKm2[y] = (satirBoyu(U, y) / 1000) ** 2;
+  for (const [u, c] of s.giren) girisi[u] = c;
   const kaba = (c) => Math.floor((ag.y0 + Math.floor(c / ag.en) + 0.5) * k - U.y0) * U.en + Math.floor((ag.x0 + c % ag.en + 0.5) * k - U.x0);
   const icinde = Uint8Array.from({ length: U.en * U.boy }, (_, c) => s.derinlik(c) >= 0 ? 1 : 0), cikislar = [];
   s.cikis.forEach((v, c) => { if (v && akis.alici[c] < 0) cikislar.push([c, kaba(c)]); });
   let ek = [], alan = null;
   for (let tur = 0; tur < 6; tur++) {
     alan = birikenAlan(ag, akis, ek);
-    if (tur && !giris.size) break;
-    const cikan = new Map(), su = new Float64Array(U.en * U.boy), yeni = [];
-    if (tur) for (const [c, u] of cikislar) cikan.set(u, (cikan.get(u) ?? 0) + alan[c]);
+    if (tur && !s.giren.length) break;
+    const cikan = new Float64Array(U.en * U.boy), su = new Float64Array(U.en * U.boy), yeni = [];
+    if (tur) for (const [c, u] of cikislar) cikan[u] += alan[c];
     for (let i = ust.akis.sira.length - 1; i >= 0; i--) {
       const u = ust.akis.sira[i], h = ust.akis.alici[u];
-      if (icinde[u]) su[u] += kabaKm2[Math.floor(u / U.en)];
-      const c = giris.get(u);
-      if (c !== undefined && ust.alan[u] > su[u]) { yeni.push([c, ust.alan[u] - su[u]]); su[u] = ust.alan[u]; }
-      if (h >= 0) su[h] += Math.max(0, su[u] - (cikan.get(u) ?? 0));
+      if (icinde[u]) su[u] += kabaKm2[(u / U.en) | 0];
+      const c = girisi[u];
+      if (c >= 0 && ust.alan[u] > su[u]) { yeni.push([c, ust.alan[u] - su[u]]); su[u] = ust.alan[u]; }
+      if (h >= 0) su[h] += Math.max(0, su[u] - cikan[u]);
     }
     const fark = yeni.reduce((t, [, v], i) => t + Math.abs(v - (ek[i]?.[1] ?? 0)), 0), toplam = yeni.reduce((t, [, v]) => t + v, 0);
     ek = yeni;

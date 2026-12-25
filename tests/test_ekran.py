@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
+import openpyxl
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 from test_yagis_akis import veri as yagis_akis_verisi
@@ -711,10 +712,15 @@ def test_eski_girdiye_donunce_guncel_sonuc_gosterilir(sayfa):
     expect(sayfa.get_by_label("Çalışma adı")).to_have_value("Simülasyon 2")
 
 
+def model_raporu(p):
+    p.evaluate("document.querySelector('[data-is=rapor], #rapor').click()")
+    p.get_by_role("button", name="Yalnız saatlik model raporu").click()
+
+
 def rapor_al(p):
     """Rapor düğmesine basar; yeniden çözülen kaydı, künyeyi, formül CSV'sini ve klasörü verir."""
     with p.expect_response(lambda c: c.url.endswith("/api/calistir"), timeout=30_000) as cevap:
-        p.evaluate("document.querySelector('[data-is=rapor], #rapor').click()")
+        model_raporu(p)
     expect(p.locator("footer")).to_contain_text("Rapor ve Excel dosyaları yazıldı", timeout=30_000)
     klasor = Path(p.locator("#durum").inner_text().split(": ", 1)[1])
     metin = (klasor / "rapor.html").read_text(encoding="utf-8")
@@ -997,7 +1003,7 @@ def test_formul_kartlari_plandaki_sayilari_gosterir(sayfa):
     sayfa.get_by_role("tab", name="Denetim").click()
     expect(sayfa.locator("#kunye")).to_contain_text("Hesap motoru")
     # Rapor: aynı formüller, künye ve Excel dosyası; yazdırırken kartlar açılır
-    sayfa.evaluate("document.querySelector('[data-is=rapor], #rapor')?.click()")
+    model_raporu(sayfa)
     expect(sayfa.locator("footer")).to_contain_text(
         "Rapor ve Excel dosyaları yazıldı", timeout=30_000
     )
@@ -2318,3 +2324,382 @@ def test_elle_yazilan_yagista_yukseklik_duzeltmesi_kullanicinindir(sayfa, monkey
     expect(sayfa.locator("#h-hucre")).to_be_checked()
     kadar(sayfa, "() => !document.querySelector('#h-hucre').disabled")
     assert istenen == [pytest.approx(eski * 1.6487, rel=1e-3)]
+
+
+def test_menu_araclar_ve_gecmis(sayfa):
+    """Menü, araç çubuğu ve kısayollar aynı komutu çalıştırır; geri alınan değişiklik yinelenir."""
+    geri, yinele = sayfa.locator("[data-is=geri]"), sayfa.locator("[data-is=yinele]")
+    expect(geri).to_be_disabled()
+    ekrana_git(sayfa, "model", "turbin")
+    kutu = sayfa.locator("main").get_by_label("En yüksek verim")
+    ilk = kutu.input_value()
+    kutu.fill("50")
+    sayfa.keyboard.press("Control+z")  # bitmemiş yazı kutuda geri alınır, modele dokunulmaz
+    expect(kutu).to_have_value(ilk)
+    expect(geri).to_be_disabled()
+    kutu.fill("50")
+    kutu.press("Tab")
+    expect(geri).to_be_enabled()
+    sayfa.locator("main").focus()
+    sayfa.keyboard.press("Control+z")
+    expect(kutu).to_have_value(ilk)
+    expect(yinele).to_be_enabled()
+    sayfa.get_by_role("menuitem", name="Düzen").click()
+    sayfa.locator("[data-komut=yinele]").click()
+    expect(sayfa.locator("#acik-menu")).to_have_count(0)
+    expect(kutu).to_have_value("50")
+    expect(yinele).to_be_disabled()
+    # Yeni bir değişiklik yinelenecekleri siler
+    sayfa.keyboard.press("Control+z")
+    kutu.fill("60")
+    kutu.press("Tab")
+    expect(yinele).to_be_disabled()
+
+
+def test_menu_klavyeyle_gezilir_ve_her_ekrani_acar(sayfa):
+    sayfa.get_by_role("menuitem", name="Dosya").focus()
+    sayfa.keyboard.press("ArrowRight")
+    sayfa.keyboard.press("ArrowDown")
+    expect(sayfa.locator("#acik-menu")).to_have_attribute("aria-label", "Düzen")
+    sayfa.keyboard.press("Escape")
+    expect(sayfa.locator("#acik-menu")).to_have_count(0)
+    kodlar = set()
+    for ad in ("Dosya", "Düzen", "Görünüm", "Model", "Çalıştır", "Sonuçlar", "Araçlar", "Yardım"):
+        sayfa.locator("#menuler > button", has_text=ad).click()
+        kodlar |= set(
+            sayfa.locator("#acik-menu [data-komut]").evaluate_all(
+                "l => l.map(x => x.dataset.komut)"
+            )
+        )
+        sayfa.keyboard.press("Escape")
+    ekranlar = {k[2:] for k in kodlar if k.startswith("e-")}
+    assert ekranlar == set(ekran_kodlari(sayfa)) - {"baslangic"}
+
+
+def test_komut_arama_ekrani_bulur(sayfa):
+    sayfa.keyboard.press("Control+k")
+    kutu = sayfa.get_by_label("Komut ara")
+    kutu.fill("denge bac")
+    kutu.press("Enter")
+    expect(yaprak(sayfa, "denge")).to_have_attribute("aria-current", "page")
+    sayfa.keyboard.press("Control+k")
+    kutu.fill("govde hesabi")  # Türkçe harf yazmadan da bulunur
+    kutu.press("Enter")
+    expect(yaprak(sayfa, "govde")).to_have_attribute("aria-current", "page")
+
+
+def test_f5_hesaplar_gostergeler_ve_gunluk(sayfa):
+    with sayfa.expect_response("**/api/takvim", timeout=30_000) as yanit:
+        sayfa.keyboard.press("F5")
+    expect(yaprak(sayfa, "takvim")).to_have_attribute("aria-current", "page")
+    ozet = yanit.value.json()["sonuc"]["ozet"]
+    deger = sayfa.locator("[data-gosterge^='Üretim'] b")
+    expect(deger).to_have_text(f"{ozet['enerji_mwh']:,.0f} MWh".replace(",", "."))
+    gunluk = sayfa.locator("#gunluk")
+    expect(gunluk).to_contain_text("Simülasyon hazır.")
+    sayfa.keyboard.press("Control+j")
+    expect(gunluk).to_be_hidden()
+    # Tercih bu bilgisayarda saklanır
+    sayfa.wait_for_timeout(300)
+    assert sunucu_modulu.ISLEMLER["tercihler"]({})["gunluk"] is False
+    # Girdi değişince eski üretim gösterge olarak kalmaz
+    ekrana_git(sayfa, "model", "turbin")
+    kutu = sayfa.locator("main").get_by_label("En yüksek verim")
+    kutu.fill("70")
+    kutu.press("Tab")
+    expect(sayfa.locator("[data-gosterge='Plan üretimi'] b")).to_have_text("–")
+
+
+def test_plan_hesabi_durdurulur(sayfa, monkeypatch):
+    birak = threading.Event()
+
+    def yavas(istek):
+        birak.wait(10)
+        raise SenaryoHatasi("geciken yanıt")
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "takvim", yavas)
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.keyboard.press("F5")
+    expect(sayfa.locator("#ilerleme")).to_contain_text("Üretim planı")
+    sayfa.keyboard.press("Shift+F5")
+    expect(sayfa.locator("main .bilgi.hata")).to_contain_text("Hesap durduruldu")
+    expect(sayfa.locator("#gunluk")).to_contain_text("Hesap durduruldu")
+    expect(sayfa.locator("#ilerleme")).to_be_hidden()
+    birak.set()
+    sayfa.wait_for_timeout(300)
+    expect(sayfa.locator("main")).not_to_contain_text("geciken yanıt")
+
+
+@pytest.mark.parametrize("tema", ["Açık tema", "Koyu tema"])
+def test_temada_yazi_okunur(sayfa, tema):
+    """Her ekranda yazı ile zemininin karşıtlığı en az 3; tarayıcı renkleri çözülmüş verir."""
+    sayfa.locator("#menuler > button", has_text="Görünüm").click()
+    sayfa.get_by_role("menuitemcheckbox", name=tema).click()
+    olc = """() => {
+      const r = (c) => { const m = c.match(/[\\d.]+/g).map(Number); return m.length < 4 ? [...m, 1] : m; };
+      const p = (c) => { const [a, b, d] = c.map((x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * a + 0.7152 * b + 0.0722 * d; };
+      const zemin = (e) => { for (; e; e = e.parentElement) { const c = r(getComputedStyle(e).backgroundColor); if (c[3] > 0.9) return c; } return [255, 255, 255, 1]; };
+      const kotu = [];
+      for (const e of document.querySelectorAll("body *")) {
+        if (e.closest("svg, canvas, dialog, .harita-kap, .gun") || e.disabled || e.closest(":disabled") || !e.checkVisibility({ opacityProperty: true })) continue;
+        if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+        const a = p(r(getComputedStyle(e).color)), b = p(zemin(e)), k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (k < 3) kotu.push(`${e.tagName}.${e.className}: ${e.textContent.trim().slice(0, 30)} ${k.toFixed(1)}`);
+      }
+      return kotu;
+    }"""
+    for grup, ekran in [
+        ("proje", "genel"),
+        ("su", "hidroloji"),
+        ("model", "turbin"),
+        ("model", "taskin"),
+        ("piyasa", "piyasa"),
+        ("ekonomi", "izin"),
+        ("plan", "takvim"),
+        ("plan", "veri"),
+    ]:
+        ekrana_git(sayfa, grup, ekran)
+        sayfa.wait_for_timeout(200)
+        assert sayfa.evaluate(olc) == [], ekran
+
+
+def test_sekmeler_ve_yan_yana_ekran(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "plan", "takvim")
+    ekrana_git(sayfa, "su", "hidroloji")
+    sekme = sayfa.locator("#sekmeler [role=tab]")
+    assert sekme.evaluate_all("l => l.map((e) => e.dataset.sekme)") == [
+        "genel",
+        "takvim",
+        "hidroloji",
+    ]
+    sayfa.keyboard.press("F6")
+    yan = sayfa.locator("#yan")
+    expect(yan).to_have_attribute("data-ekran", "takvim")
+    # Yandaki ekranın etiketleri kendi kutusunu gösterir, sayfada aynı kimlik iki kez geçmez
+    yan.get_by_label("Yandaki ekran", exact=True).select_option("turbin")
+    expect(yan).to_have_attribute("data-ekran", "turbin")
+    kopya = "() => { const l = [...document.querySelectorAll('[id]')].map((e) => e.id); return l.filter((x, i) => l.indexOf(x) !== i); }"
+    assert sayfa.evaluate(kopya) == []
+    # Yandaki ekran ana ekrana alınınca eskisi yana geçer; harita yana açılmaz
+    ekrana_git(sayfa, "model", "turbin")
+    expect(yan).to_have_attribute("data-ekran", "hidroloji")
+    assert "harita" not in yan.locator("select").first.evaluate(
+        "e => [...e.options].map((o) => o.value)"
+    )
+    sayfa.keyboard.press("F6")
+    expect(yan).to_have_count(0)
+    sayfa.get_by_role("button", name="sekmesini kapat").last.click()
+    expect(sekme).to_have_count(3)
+
+
+def test_calistirma_gecmisi_girdilere_doner(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "plan", "takvim")
+
+    def kos():
+        with sayfa.expect_response("**/api/takvim"):
+            sayfa.get_by_role("button", name="Hesabı başlat").click()
+
+    tesis = "async () => (await import('./ekranlar.js')).tesis().can_orani"
+    kos()
+    once = sayfa.evaluate(tesis)
+    ekrana_git(sayfa, "su", "hidroloji")
+    can = sayfa.locator("main").get_by_label("Can suyu, ortalamanın")
+    can.fill("30")
+    can.press("Tab")
+    assert sayfa.evaluate(tesis) == pytest.approx(0.3)
+    ekrana_git(sayfa, "plan", "takvim")
+    kos()
+    ekrana_git(sayfa, "senaryo", "kosular")
+    satir = sayfa.locator("#kosular tbody tr")
+    expect(satir).to_have_count(2)
+    for k in range(2):
+        satir.nth(k).get_by_role("checkbox").check()
+    sayfa.get_by_role("button", name="Seçilen ikisini karşılaştır").click()
+    expect(sayfa.locator("#kosu-kiyas")).to_contain_text("Farklı girdiler")
+    satir.last.get_by_role("button", name="Girdilerine dön").click()
+    kadar(sayfa, f"async () => await ({tesis})() === {once}")
+    expect(satir).to_have_count(2)  # geçmiş geri alınmaz
+    sayfa.keyboard.press("Control+z")
+    kadar(sayfa, f"async () => await ({tesis})() === 0.3")
+    expect(satir).to_have_count(2)
+
+
+def test_sablondan_baslanir(sayfa):
+    sayfa.get_by_role("button", name="HES Planlayıcı").click()
+    sayfa.get_by_role("button", name="Yüksek düşü").click()
+    devam = sayfa.get_by_role("button", name="Kaydetmeden devam et")
+    if devam.is_visible():
+        devam.click()
+    expect(sayfa.locator("main").get_by_label("Düşü", exact=True)).to_have_value("420")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(sayfa.locator("#durum")).to_contain_text("kuruldu")
+    expect(sayfa.locator("#gostergeler")).to_contain_text("25,0 MW")
+
+
+def test_paylasilan_dosya_suruklenince_acilir(sayfa, tmp_path, monkeypatch):
+    monkeypatch.setattr(depo, "klasoru_goster", lambda k: None)
+    ornegi_ac(sayfa)
+    sayfa.get_by_role("menuitem", name="Dosya").click()
+    sayfa.get_by_role("menuitem", name="Projeyi tek dosya olarak paylaş").click()
+    sayfa.get_by_role("button", name="Dosyayı yaz").click()
+    expect(sayfa.locator("#durum")).to_contain_text("Paylaşılacak dosya yazıldı")
+    [yol] = (tmp_path / "p" / depo.PAYLASILAN).iterdir()
+    metin = json.dumps(json.loads(yol.read_text(encoding="utf-8")) | {"ad": "Gelen proje"})
+    birak = """(metin) => { const d = new DataTransfer(); d.items.add(new File([metin], 'a.hes.json'));
+      document.querySelector('main').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d })); }"""
+    sayfa.evaluate(birak, metin)
+    devam = sayfa.get_by_role("button", name="Kaydetmeden devam et")
+    sayfa.wait_for_timeout(300)
+    if devam.is_visible():
+        devam.click()
+    expect(sayfa.locator("#proje-adi")).to_have_value("Gelen proje")
+
+
+def test_rapor_bolumleri_pdf_ve_excele_yazilir(sayfa, tmp_path, monkeypatch):
+    monkeypatch.setattr(depo, "klasoru_goster", lambda k: None)
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "turbin")
+    dusu = sayfa.locator("main").get_by_label("Düşü (boru kaybından önce)").input_value()
+    sayfa.keyboard.press("Control+p")
+    pencere_ = sayfa.locator("dialog")
+    for kutu in pencere_.locator("fieldset input").all():
+        kutu.uncheck()
+    pencere_.get_by_role("button", name="Raporu yaz").click()
+    expect(sayfa.locator("#durum")).to_contain_text("en az bir bölüm")
+    sayfa.keyboard.press("Control+p")
+    for kutu in pencere_.locator("fieldset input").all():
+        kutu.uncheck()
+    pencere_.get_by_label("Türbin ve jeneratör").check()
+    pencere_.get_by_label("Hazırlayan (isteğe bağlı)").fill("Deneme Kişisi")
+    pencere_.get_by_role("button", name="Raporu yaz").click()
+    expect(sayfa.locator("#durum")).to_contain_text("Rapor yazıldı", timeout=40_000)
+    expect(sayfa.locator(".rapor-kap")).to_have_count(0)  # geçici sayfa silinir
+    [xlsx], [pdf] = list(tmp_path.rglob("Rapor.xlsx")), list(tmp_path.rglob("Rapor.pdf"))
+    assert pdf.read_bytes().startswith(b"%PDF")
+    kitap = openpyxl.load_workbook(xlsx)
+    satirlar = [r for s in kitap for r in s.iter_rows(values_only=True)]
+    [okunan] = [r for r in satirlar if "Düşü (boru kaybından önce)" in r]
+    assert float(dusu.replace(",", ".")) in okunan  # metin değil sayı
+    assert any("Deneme Kişisi" in r for r in satirlar)
+    assert any(s._charts for s in kitap)  # grafikler Excel'in kendi grafiği
+
+
+def test_grafik_yakinlasir_ve_disa_aktarilir(sayfa, tmp_path, monkeypatch):
+    monkeypatch.setattr(depo, "klasoru_goster", lambda k: None)
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "su", "hidroloji")
+    grafik = sayfa.locator("main .grafik").filter(has_text="Debi süreklilik eğrisi")
+    grafik.scroll_into_view_if_needed()
+    eksen = lambda: grafik.locator("svg text").all_text_contents()
+    once, k = eksen(), grafik.locator("svg").bounding_box()
+    sayfa.mouse.move(k["x"] + k["width"] * 0.4, k["y"] + k["height"] * 0.5)
+    sayfa.mouse.down()
+    sayfa.mouse.move(k["x"] + k["width"] * 0.6, k["y"] + k["height"] * 0.5, steps=5)
+    sayfa.mouse.up()
+    expect(grafik.locator("svg")).not_to_contain_text("100")
+    assert eksen() != once
+    grafik.locator("svg").dblclick()
+    expect(grafik.locator("svg text")).to_have_text(once)
+    for ad, bas in (
+        ("Resim olarak kaydet (PNG)", b"\x89PNG"),
+        ("Çizim olarak kaydet (SVG)", b"<svg"),
+    ):
+        grafik.get_by_role("button", name="Grafik araçları").click()
+        sayfa.get_by_role("button", name=ad).click()
+        expect(sayfa.locator("#durum")).to_contain_text(f".{ad[-4:-1].lower()}")
+        [yol] = tmp_path.rglob(f"*.{ad[-4:-1].lower()}")
+        assert yol.read_bytes().startswith(bas)
+    svg = yol.read_text(encoding="utf-8")
+    assert "var(--" not in svg and "class=" not in svg  # uygulama dışında da aynı görünür
+    grafik.get_by_role("button", name="Grafik araçları").click()
+    sayfa.get_by_role("button", name="Büyüt").click()
+    expect(sayfa.locator("dialog .buyuk-grafik svg")).to_be_visible()
+    sayfa.keyboard.press("Escape")
+    expect(grafik).to_have_count(1)
+
+
+def test_sonuc_grafikleri_iki_eksen(sayfa):
+    ornegi_ac(sayfa)
+    planlar = []
+    sayfa.on("response", lambda c: c.url.endswith("/api/takvim") and planlar.append(c))
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.get_by_role("button", name="Hesabı başlat").click()
+    ekrana_git(sayfa, "plan", "grafikler")
+    satir = sayfa.locator("#cizelge-okuma tbody tr").filter(has_text="Güç (MW)")
+    expect(satir).to_have_count(1, timeout=30_000)
+    guc = planlar[-1].json()["sonuc"]["santraller"][0]["guc"]
+    yaz = lambda x: f"{x:.2f}".replace(".", ",")
+    expect(satir.locator("td").nth(2)).to_have_text(yaz(min(guc)))
+    expect(satir.locator("td").nth(3)).to_have_text(yaz(sum(guc) / len(guc)))
+    expect(satir.locator("td").nth(4)).to_have_text(yaz(max(guc)))
+    # Sağ eksende tek birim durur: gelir (bin TL) gelince güç (MW) çıkar
+    sayfa.get_by_label("Gelir ekseni", exact=True).select_option("sag")
+    expect(sayfa.get_by_label("Güç ekseni")).to_have_value("")
+    expect(satir).to_have_count(0)
+
+
+def test_excelden_aylik_akis_alinir(sayfa, tmp_path):
+    kitap = openpyxl.Workbook()
+    kitap.active.append(["Ay", "Akış (L/s)"])
+    for k in range(12):
+        kitap.active.append([f"{k + 1}. ay", 1000 * (k + 1)])
+    dosya = tmp_path / "akis.xlsx"
+    kitap.save(dosya)
+    ornegi_ac(sayfa)
+    sayfa.get_by_role("menuitem", name="Dosya").click()
+    sayfa.get_by_role("menuitem", name="Excel veya CSV'den veri al").click()
+    sayfa.locator("#v-dosya").set_input_files(dosya)
+    expect(sayfa.locator(".onizleme tr")).to_have_count(8)
+    sayfa.get_by_label("Akış birimi").select_option(label="L/s")
+    sayfa.locator("dialog").get_by_role("button", name="Al", exact=True).click()
+    akis = "async () => (await import('./ekranlar.js')).tesis().akis_m3s"
+    kadar(sayfa, f"async () => (await ({akis})())[11] === 12")
+    assert sayfa.evaluate(akis) == pytest.approx(list(range(1, 13)))
+    sayfa.keyboard.press("Control+z")
+    kadar(sayfa, f"async () => (await ({akis})())[11] !== 12")
+    # Eksik ay: dosya kapanmaz, nedeni yazar, model değişmez
+    kitap.active.delete_rows(13)
+    kitap.save(dosya)
+    sayfa.get_by_role("menuitem", name="Dosya").click()
+    sayfa.get_by_role("menuitem", name="Excel veya CSV'den veri al").click()
+    sayfa.locator("#v-dosya").set_input_files(dosya)
+    sayfa.locator("dialog").get_by_role("button", name="Al", exact=True).click()
+    expect(sayfa.locator("dialog")).to_contain_text("dosyada 11 sayı var")
+
+
+def test_verim_egrisi_tablosuna_yapistirilir(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "turbin")
+    sayfa.locator("main").get_by_label("Türbin tipi").select_option("ozel")
+    kutu = sayfa.get_by_label("1. satır Yük")
+    yapistir = """(e, m) => { const d = new DataTransfer(); d.setData('text/plain', m);
+      e.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); }"""
+    satir = sayfa.locator(".izgara-tablo tbody tr").count()
+    metin = "\n".join(f"{20 + 10 * k}\t{70 + k},5" for k in range(satir + 1))
+    kutu.evaluate(yapistir, metin)
+    expect(sayfa.locator(".izgara-tablo tbody tr")).to_have_count(satir + 1)
+    expect(sayfa.get_by_label(f"{satir + 1}. satır Verim")).to_have_value(f"{70 + satir},5")
+    kutu.evaluate(yapistir, "10\tabc")
+    expect(sayfa.locator("#durum")).to_contain_text("bir sayı değil")
+    expect(kutu).to_have_value("20")
+
+
+def test_tablo_siralanir_ve_suzulur(sayfa):
+    ornegi_ac(sayfa)
+    sayfa.evaluate("""() => { const t = document.createElement('div'); t.className = 'tablo';
+      t.innerHTML = '<table id=dene><thead><tr><th>Ad</th><th>MWh</th></tr></thead><tbody>' + [['Çay', '1.234'], ['Ada', '95,5'], ['Bor', '-'], ['Dik', '1.200,5'], ['Eğe', '-3'], ['Toplam', '2.527']].map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('') + '</tbody></table>';
+      document.querySelector('main').append(t); }""")
+    tablo = sayfa.locator("#dene")
+    adlar = tablo.locator("tbody tr:visible td:first-child")
+    tablo.get_by_role("button", name="MWh").click()
+    expect(adlar).to_have_text(["Eğe", "Ada", "Dik", "Çay", "Bor", "Toplam"])
+    tablo.get_by_role("button", name="MWh").click()
+    expect(adlar).to_have_text(["Çay", "Dik", "Ada", "Eğe", "Bor", "Toplam"])
+    tablo.get_by_role("button", name="MWh").click()
+    expect(adlar).to_have_text(["Çay", "Ada", "Bor", "Dik", "Eğe", "Toplam"])
+    sayfa.get_by_role("button", name="Tablo araçları").last.click()
+    sayfa.get_by_role("button", name="Süz", exact=True).click()
+    sayfa.get_by_label("Tabloyu süz").last.fill("bor")
+    expect(adlar).to_have_text(["Bor"])

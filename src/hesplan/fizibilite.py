@@ -12,7 +12,7 @@ import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog
 
-from hesplan import fiyat, su_yolu
+from hesplan import fiyat, iptal, su_yolu
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.ekonomi import Proje, degerlendir, karlilik
 from hesplan.gunluk_akis import AY, AY_SON, ay_ici_degisim, gunlere_dagit, yil_paylari
@@ -257,6 +257,7 @@ def _yil_plani(
         ust = np.clip(tavan - taban, 0, genislik).ravel()
         ust_savak = np.full(n, np.inf if savak_maks is None else savak_maks)
         for yontem in ("highs-ds", "highs-ipm"):  # çok büyük gölde ilki sayısal zorluğa takılabilir
+            iptal.denetle()
             r = linprog(
                 -np.r_[(egim * fiyat).ravel(), np.zeros(n), hacim_degeri],
                 A_eq=esitlik,
@@ -840,7 +841,9 @@ def tasarim(g: dict) -> dict:
             p = normal if kat == 1 and h is egri_dusu else plan(kat, h)
             return [float(x.sum()) for x in _aylik(p, egri.uret(p))]
 
-        return normal | {"carpan": _yil_carpani(yillar, uretim)}
+        carpan = _yil_carpani(yillar, uretim)
+        iptal.ilerle()
+        return normal | {"carpan": carpan}
 
     def npv(debi, cap, plan, o2, g2):
         egri = _guc(o2, debi, cap, g2)
@@ -869,12 +872,15 @@ def tasarim(g: dict) -> dict:
     ort = float(akis.mean())
     if g.get("yer"):  # yalnız yere göre öneri: yükseklik ve güç birlikte
         debiler = sorted({_yuvarla(ort * x) for x in (0.7, 1, 1.6, 2.5)})
+        iptal.basla(len(debiler) * (5 if (g.get("baraj") or {}).get("egri") else 7))
         return {"yer": _yer_tara(g, o, planla, npv, debiler), "ortalama_m3s": ort}
     debiler = {_yuvarla(ort * x) for x in (0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4)}
     debiler = sorted({d for d in debiler if abs(d / o["debi"] - 1) > 0.05} | {o["debi"]})
     # Kayıp her debide şimdiki boruda olduğu kadar alınır; güç sonra gerçek çapla hesaplanır
     kayip, dusu = _kayip(o, o["debi"], o["cap"]), g.get("dusu_egrisi")
     planlar = {}
+    kesin_yil = len(yillar) > 1  # kurak ve sulu yıl da adayın kendi eğrisi ve düşüsüyle çözülür
+    iptal.basla(len(debiler) + TAM_ADAY + kesin_yil + 8 * bool((g.get("baraj") or {}).get("egri")))
     for d in debiler:
         # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
         cap = o["cap"] and o["cap"] * math.sqrt(d / o["debi"])
@@ -903,7 +909,6 @@ def tasarim(g: dict) -> dict:
         ]
     if not noktalar:
         raise SenaryoHatasi("Denenen hiçbir boyutta üretim çıkmadı")
-    kesin_yil = len(yillar) > 1  # kurak ve sulu yıl da adayın kendi eğrisi ve düşüsüyle çözülür
 
     def tam_coz(d, c):
         plan = planla(d, _guc(o, d, c, g), _kayip(o, d, c), g["rezervuar"], dusu, tam=True)

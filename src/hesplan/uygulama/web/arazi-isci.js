@@ -6,9 +6,17 @@ let orta = null, sinir = null;   // ayrıntılı ağa sığmayan göl için geni
 const golu = (k, seviye) => { const eksen = A.eksen(k.yatak, k.c, seviye); return { ...A.gol(k.yatak, k.akis, k.havza.maske, k.c, seviye, eksen), eksen }; };
 
 // Ağlar kabadan inceye verilir; her biri suyun giriş çıkışını bir üsttekinden öğrenir.
+// Akarsu çizimi ile baraj hesabı çoğu zaman aynı ağları ister; son hesaplananlar saklanır.
+const hazir = new Map(), EN_COK_AG = 4;
 function akislar(aglar) {
-  let ust = null;
-  return aglar.map((ag) => (ust = A.suYolu(ag, ust)));
+  let ust = null, ad = "";
+  return aglar.map((ag) => {
+    ad += `/${ag.zoom} ${ag.x0} ${ag.y0} ${ag.en} ${ag.boy}`;
+    ust = hazir.get(ad) ?? A.suYolu(ag, ust);
+    hazir.delete(ad); hazir.set(ad, ust);
+    if (hazir.size > EN_COK_AG) hazir.delete(hazir.keys().next().value);
+    return ust;
+  });
 }
 
 const isler = {

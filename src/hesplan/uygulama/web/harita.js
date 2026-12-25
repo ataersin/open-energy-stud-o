@@ -27,6 +27,8 @@ const isle = (is, veri) => new Promise((ok, olmaz) => {
   if (!isci) {
     isci = new Worker("arazi-isci.js", { type: "module" });
     isci.onmessage = ({ data }) => { const b = bekleyen.get(data.no); bekleyen.delete(data.no); if (data.hata) b?.[1](new Error("Arazi hesabı yapılamadı: " + data.hata)); else b?.[0](data.sonuc); };
+    // İş parçacığı çökerse (bellek yetmezliği gibi) bekleyen hesap sonsuza kadar beklemesin
+    isci.onerror = () => { isci.terminate(); isci = null; for (const [no, [, hata]] of bekleyen) { bekleyen.delete(no); hata(new Error("Arazi hesabı yarıda kaldı, yeniden deneyin.")); } };
   }
   bekleyen.set(++isNo, [ok, olmaz]); isci.postMessage({ no: isNo, is, ...veri });
 });
@@ -249,6 +251,7 @@ function nehirleriIste() {
   clearTimeout(nehirSayac);
   if (gorunum.zoom < dereYakinligi()) return;
   nehirSayac = setTimeout(async () => {
+    if (mesgul) return nehirleriIste();  // baraj hesabı önce biter, akarsular onu bekletmez
     const zoom = Math.min(12, gorunum.zoom - 1), x = Math.floor(pikselX(gorunum.boylam, zoom) / 256), y = Math.floor(pikselY(gorunum.enlem, zoom) / 256), anahtar = `${zoom}/${x}/${y}`;
     if (nehirler?.anahtar === anahtar) return;
     try {
@@ -277,9 +280,18 @@ async function mesgulken(metin, is) {
   try { u.bildir(await is(u.bekci()) || "Hazır."); } catch (e) { u.bildir(e.message, true); } finally { mesgul = ""; zeminEski = true; panelCiz(); cizdir(); }
 }
 // Seçili barajın çevresini üç ölçekte yükler ve yağış alanını bulur.
-async function hazirla(enlem, boylam, oturtma) {
-  const anahtar = anahtarOf(enlem, boylam);
+// Aynı yer için süren hesap varsa ikincisi başlatılmaz
+let hazirlanan = null;
+function hazirla(enlem, boylam, oturtma) {
+  const anahtar = anahtarOf(enlem, boylam), is = `${anahtar} ${oturtma}`;
   if (gecici.anahtar === anahtar) return gecici;
+  if (hazirlanan?.is !== is) {
+    const soz = havzaBul(enlem, boylam, oturtma).finally(() => { if (hazirlanan?.soz === soz) hazirlanan = null; });
+    hazirlanan = { is, soz };
+  }
+  return hazirlanan.soz;
+}
+async function havzaBul(enlem, boylam, oturtma) {
   const aglar = await Promise.all(DUZEYLER.map(([zoom, r]) => agYukle(enlem, boylam, zoom, r))), ag = aglar.at(-1), [x, y] = agPiksel(ag, enlem, boylam);
   const b = await isle("baraj", { aglar, x, y, yaricap: oturtma }), genisAg = aglar[b.sira], [e, l] = agYer(ag, b.x, b.y);
   gecici = { anahtar: anahtarOf(e, l), enlem: e, boylam: l, baraj: b, yakinAg: ag, genisAg, havzaResmi: maskeResmi(genisAg, b.maske, [240, 180, 41, 80]) };

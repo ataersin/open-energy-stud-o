@@ -2,6 +2,14 @@
 import { s } from "./grafik.js";
 
 const YOL = {
+  yeni: "M6 3h8l4 4v14H6zM13 3v5h5",
+  ac: "M3 19V6h6l2 2h8v3M3 19l3-8h15l-3 8z",
+  kaydet: "M4 4h13l3 3v13H4zM8 4v5h7V4M7 20v-7h10v7",
+  geri: "M9 7L4 12l5 5M4 12h10a5 5 0 010 10h-2",
+  yinele: "M15 7l5 5-5 5M20 12H10a5 5 0 000 10h2",
+  calistir: "M7 4l12 8-12 8z",
+  durdur: "M6 6h12v12H6z",
+  rapor: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 15h7M9 18h4",
   enerji: "M13 3L5 14h6l-1 7 8-11h-6z",
   gol: "M4 5v13a2 2 0 002 2h12a2 2 0 002-2V5M4 11c2-2 4-2 6 0s4 2 6 0 3-1.500 4 0M7 15h10",
   damla: "M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11z",

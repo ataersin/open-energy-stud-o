@@ -1,6 +1,7 @@
 // Mühendislik ekranları: özet, hidroloji, baraj, su yolu, türbin, şebeke, izin, fizibilite, tasarım.
 // Santralin hesapta kullanılan değerleri proje.santraller'de, buradaki ek bilgiler proje.tesisler'de durur.
 // Kurallar ve kaynaklar: docs/kararlar/0008-fizibilite.md
+import { izgaraTablo } from "./izgara.js";
 import { aylar, birikim, cubuk, egri, h, isi, paylar, RENK, s as svg, sayi, tornado } from "./grafik.js";
 import { aylikSeri } from "./harita.js";
 import { ikon } from "./ikon.js";
@@ -198,8 +199,17 @@ export function secim(ad, deger, secenekler, yaz) {
   const id = "s-" + ad.replace(/[^\p{L}\p{N}]+/gu, "-"), el = h("select", { id, onchange: () => { u.degistir(() => yaz(secenekler[el.selectedIndex][0])); u.ciz(); } }, secenekler.map(([k, a]) => h("option", { selected: k === deger }, a)));
   return h("div", { class: "alan genis" }, h("label", { for: id }, ad), el);
 }
+// Excel'den kopyalanan 12 değer ilk kutuya yapıştırılabilir
 export function aylikAlan(ad, dizi, sonra, eksi = false) {
-  return h("div", { class: "aylik" }, dizi.map((x, k) => {
+  const yapistir = u.dene((o) => {
+    const m = o.clipboardData.getData("text/plain").trim().split(/[\t\r\n]+/);
+    if (m.length < 2) return;
+    o.preventDefault();
+    const x = m.map(u.sayiOku), k = x.findIndex((v) => !(v >= (eksi ? -60 : 0)));
+    if (x.length !== 12 || k >= 0) throw new Error(`Yapıştırılmadı: ${x.length !== 12 ? `12 ay gerekir, ${x.length} değer var` : `"${m[k]}" uygun bir sayı değil`}.`);
+    u.degistir(() => { x.forEach((v, a) => { dizi[a] = v; }); sonra(); }); u.ciz();
+  });
+  return h("div", { class: "aylik", onpaste: yapistir }, dizi.map((x, k) => {
     const e = h("input", { id: `ay-${ad}-${k}`, value: String(r4(x)).replace(".", ","), inputmode: "decimal", "aria-label": `${aylar[k]} ${ad}` });
     e.addEventListener("change", () => { const v = u.sayiOku(e.value); if (!(v >= (eksi ? -60 : 0))) { const uyari = sayiUyarisi(e.value, `${eksi ? "Geçerli" : "Sıfır veya daha büyük"} bir sayı yazın.`); e.value = String(r4(dizi[k])).replace(".", ","); return u.bildir(`Değer değişmedi. ${uyari}`, true); } u.degistir(() => { dizi[k] = v; sonra(); }); u.ciz(); });
     return h("label", {}, aylar[k], e);
@@ -224,7 +234,7 @@ function barajAlanlari(i) {
   const t = tesis(i), b = t.baraj, r = p().santraller[i].rezervuar, ustSinir = b.egri ? r4(b.egri.at(-1)[0] - b.dere_kotu_m) : 350;
   const a = (ek, deger, yaz) => u.sayiAlani({ ...ek, deger, yaz: (x) => { yaz(x); setTimeout(u.ciz, 0); } });
   return [secim("Gövde tipi", b.tip, [["beton", "Beton ağırlık"], ["dolgu", "Toprak veya kaya dolgu"]], (v) => { b.tip = v; }),
-    a({ ad: "Baraj yüksekliği", birim: "m", alt: 1, ust: ustSinir, ipucu: b.egri ? "Haritada bulunan göl eğrisiyle sınırlıdır. Daha yükseği için haritadaki sürgüyü kullanıp yeniden aktarın." : "" }, b.yukseklik_m, (x) => { yazildi(i, "baraj_m"); boyutla(i, { yukseklik: x }); }),
+    a({ ad: "Baraj yüksekliği", birim: "m", alt: 1, ust: ustSinir, ipucu: b.egri_kaynagi ? "Göl eğrisinin en yüksek kotuyla sınırlıdır." : b.egri ? "Haritada bulunan göl eğrisiyle sınırlıdır. Daha yükseği için haritadaki sürgüyü kullanıp yeniden aktarın." : "" }, b.yukseklik_m, (x) => { yazildi(i, "baraj_m"); boyutla(i, { yukseklik: x }); }),
     a({ ad: "Tepe uzunluğu", birim: "m", alt: 1 }, b.tepe_boyu_m, (x) => { b.tepe_boyu_m = x; }),
     !b.egri && a({ ad: "Göl hacmi (dolu)", birim: "hm³", alt: 0.0001 }, r.maks_hm3, (x) => { yazildi(i, "hacim_hm3"); boyutla(i, { maks: x }); }),
     a({ ad: "En az işletme seviyesi", birim: "%", carpan: 0.01, alt: 1, ust: 99, ipucu: "Baraj yüksekliğine oranı. Altındaki su türbine verilmez." }, b.en_az_oran, (x) => boyutla(i, { oran: x })),
@@ -303,7 +313,18 @@ export function hidrolojiEkrani() {
 // ---- Baraj ve rezervuar ----
 function kotHacim(i) {
   const s = p().santraller[i], b = tesis(i).baraj, d = depo(i), n = Array.from({ length: 41 }, (_, k) => b.yukseklik_m * k / 40);
-  return egri({ baslik: "Seviyeye göre göl hacmi", birim: "hm³", xBirim: "m", basamak: s.rezervuar.maks_hm3 < 10 ? 2 : 1, seriler: [{ ad: "Hacim", renk: RENK.mavi, alan: true, noktalar: n.map((z) => [z, d.hacim(z)]) }], dikey: [["en az seviye", b.yukseklik_m * b.en_az_oran]], not: b.egri ? "Haritadaki araziden ölçüldü." : "V biçimli vadi kabulü. Haritadan aktarınca gerçek arazi kullanılır." });
+  return egri({ baslik: "Seviyeye göre göl hacmi", birim: "hm³", xBirim: "m", basamak: s.rezervuar.maks_hm3 < 10 ? 2 : 1, seriler: [{ ad: "Hacim", renk: RENK.mavi, alan: true, noktalar: n.map((z) => [z, d.hacim(z)]) }], dikey: [["en az seviye", b.yukseklik_m * b.en_az_oran]], not: b.egri_kaynagi === "dosya" ? "Dosyadan alınan kot, hacim ve alan eğrisi." : b.egri_kaynagi === "elle" ? "Elle düzeltilen kot, hacim ve alan eğrisi." : b.egri ? "Haritadaki araziden ölçüldü." : "V biçimli vadi kabulü. Haritadan aktarınca gerçek arazi kullanılır." });
+}
+// Kot, hacim ve alan tablosu: elle düzeltilir, Excel'den yapıştırılır. İlk satır boş göldür.
+function egriKarti(i) {
+  const b = tesis(i).baraj, al = h("button", { onclick: u.dene(() => u.veriAl("gol")) }, "Excel'den al");
+  if (!b.egri) return h("div", { class: "ust", style: "margin-top:8px" }, al, h("button", { onclick: () => { u.degistir(() => { const d = depo(i), z = Array.from({ length: 6 }, (_, k) => b.yukseklik_m * (k + 1) / 5); b.dere_kotu_m ??= 0; b.egri = z.map((x) => [r4(b.dere_kotu_m + x), r4(d.hacim(x)), r4((d.hacim(x * 1.01) - d.hacim(x * 0.99)) / (0.02 * x))]); b.egri_kaynagi = "elle"; }); u.ciz(); } }, "Eğriyi kendim yazarım"));
+  return h("details", { class: "egri-tablo" }, h("summary", {}, "Kot, hacim ve alan tablosu"), izgaraTablo({ ad: "Kot, hacim ve alan", dene: u.dene, enAz: 3, sutunlar: [{ ad: "Kot", birim: "m" }, { ad: "Hacim", birim: "hm³" }, { ad: "Alan", birim: "km²" }], satirlar: [[b.dere_kotu_m, 0, 0], ...b.egri],
+    yaz: (n) => {
+      if (n[0][1] !== 0) throw new Error("Eğri değişmedi: ilk satır boş gölün kotudur, hacmi 0 olmalı.");
+      if (n.some((r, k) => k && !(r[0] > n[k - 1][0] && r[1] > n[k - 1][1])) || n.some((r) => r[2] < 0)) throw new Error("Eğri değişmedi: kot ve hacim her satırda artmalı, alan negatif olmamalı.");
+      u.degistir(() => { b.dere_kotu_m = n[0][0]; b.egri = n.slice(1); b.egri_kaynagi = "elle"; boyutla(i, { yukseklik: Math.min(b.yukseklik_m, n.at(-1)[0] - n[0][0]) }); }); setTimeout(u.ciz, 0);
+    } }), al);
 }
 export const govdeHacmi = (b) => b.tepe_boyu_m * (b.tip === "beton" ? (b.taban_orani || 0.8) / 2 * b.yukseklik_m ** 2 / 3 + 3 * b.yukseklik_m : ((b.memba_egimi || 1.9) + (b.mansap_egimi || 1.6)) / 2 * b.yukseklik_m ** 2 / 3 + 4 * b.yukseklik_m);
 export function barajEkrani() {
@@ -314,7 +335,7 @@ export function barajEkrani() {
       kart("Rezervuar", alan(r, "min_hm3", { ad: "En az hacim", birim: "hm³", alt: 0 }), alan(r, "maks_hm3", { ad: "En çok hacim", birim: "hm³", alt: 0 }), alan(r, "baslangic_hm3", { ad: "Başlangıç hacmi", birim: "hm³", alt: 0 }), alan(r, "son_min_hm3", { ad: "Plan bitince gölde kalacak en az su", birim: "hm³", alt: 0, bos: true, ipucu: "Dönem, planın kapsadığı süredir: 24 saat, hafta veya ay." }), not("Bu değer olmazsa plan, sonrasını düşünmeden bütün suyu harcar. Boş bırakılırsa plan, gölü başladığı kadar dolu bırakır.")),
       kart("Savak ve can suyu", alan(st, "savak_maks_m3s", { ad: "Savak kapasitesi", birim: "m³/s", alt: 0, bos: true }), not("Boş bırakılırsa savak sınırsız sayılır. Gerçek projede savak, en büyük taşkına göre boyutlanır."), h("button", { onclick: () => u.git("taskin") }, "Taşkınla dene"),
         secim("Can suyu", st.can_suyu_yolu ?? "baypas", [["baypas", "Türbinden geçmez"], ["turbin", "Türbinden geçebilir"]], (v) => { st.can_suyu_yolu = v; })), u.ustSantral?.()),
-    h("div", { class: "ikili" }, kart(null, kotHacim(i)), kart(null, egri({ baslik: "Yüksekliğe göre gövde maliyeti", birim: "milyon USD", xBirim: "m", seriler: [{ ad: "Beton ağırlık", renk: RENK.mavi, noktalar: para("beton") }, { ad: "Dolgu", renk: RENK.turuncu, noktalar: para("dolgu") }], dikey: [["şimdiki yükseklik", b.yukseklik_m]], not: "Yalnız gövde; dolusavak, batardo ve temel iyileştirme ayrıdır. Dolguda dolusavak ayrı bir yapı olduğu için fark göründüğünden azdır." })))];
+    h("div", { class: "ikili" }, kart(null, kotHacim(i), egriKarti(i)), kart(null, egri({ baslik: "Yüksekliğe göre gövde maliyeti", birim: "milyon USD", xBirim: "m", seriler: [{ ad: "Beton ağırlık", renk: RENK.mavi, noktalar: para("beton") }, { ad: "Dolgu", renk: RENK.turuncu, noktalar: para("dolgu") }], dikey: [["şimdiki yükseklik", b.yukseklik_m]], not: "Yalnız gövde; dolusavak, batardo ve temel iyileştirme ayrıdır. Dolguda dolusavak ayrı bir yapı olduğu için fark göründüğünden azdır." })))];
 }
 
 // ---- Türbin ----
@@ -322,7 +343,7 @@ function turbinSecimi(dusu) {
   const liste = u.acilis().turbinler, EN = 520, sol = 170, x = (v) => sol + Math.log10(v) / Math.log10(2000) * (EN - sol - 20), boy = 48 + 28 * liste.length;
   return h("div", { class: "grafik" }, h("div", { class: "baslik" }, h("b", {}, "Düşüye uygun türbinler"), h("span", { class: "not", style: "margin:0" }, "m")),
     svg("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": "Türbin tiplerinin düşü aralıkları" }, [2, 5, 10, 50, 100, 500, 1000].map((v) => [svg("line", { class: "cizgi", x1: x(v), x2: x(v), y1: 20, y2: boy - 22 }), svg("text", { x: x(v), y: boy - 6, "text-anchor": "middle" }, sayi(v))]).flat(),
-      liste.map(([ad, a, b], k) => { const uygun = dusu >= a && dusu <= b; return [svg("text", { x: sol - 10, y: 38 + 28 * k, "text-anchor": "end", style: `font-size:13px;fill:#10262e;${uygun ? "font-weight:600" : ""}` }, ad), svg("rect", { x: x(a), y: 25 + 28 * k, width: x(b) - x(a), height: 18, rx: 3, fill: uygun ? RENK.mavi : "#c3d0d5" })]; }).flat(),
+      liste.map(([ad, a, b], k) => { const uygun = dusu >= a && dusu <= b; return [svg("text", { x: sol - 10, y: 38 + 28 * k, "text-anchor": "end", style: `font-size:13px;fill:var(--yazi);${uygun ? "font-weight:600" : ""}` }, ad), svg("rect", { x: x(a), y: 25 + 28 * k, width: x(b) - x(a), height: 18, rx: 3, fill: uygun ? RENK.mavi : "#c3d0d5" })]; }).flat(),
       svg("line", { x1: x(dusu), x2: x(dusu), y1: 16, y2: boy - 22, stroke: RENK.turuncu, "stroke-width": 2 }), svg("text", { x: x(dusu), y: 12, "text-anchor": dusu > 900 ? "end" : "middle", class: "kalin" }, `düşü ${sayi(dusu)} m`)));
 }
 export function turbinEkrani() {
@@ -403,7 +424,7 @@ export function izinEkrani() {
   return [baslik("izin", "İzin ve çevre", h("button", { onclick: () => { u.degistir(() => { for (const x2 of hepsi) t.izin[x2.id] = tumu ? "" : "tamam"; }); u.ciz(); } }, tumu ? "Bütün işaretleri kaldır" : "Bütün izinler onaylandı")),
     h("div", { class: "olculer" }, olcu("Tamam", `${say("tamam")} / ${hepsi.length}`), olcu("Sürüyor", String(say("suruyor"))), olcu("Sorunlu", String(say("sorun"))), yat && olcu("Önlisans teminatı en çok", sayi(0.05 * yat / MN), "milyon TL"), yat && olcu("Lisans sermayesi", sayi(0.2 * yat / MN), "milyon TL")),
     kart("Yaklaşık takvim, ay", svg("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": "Yaklaşık proje takvimi" }, Array.from({ length: son / 12 + 1 }, (_, k) => [svg("line", { class: "cizgi", x1: x(12 * k), x2: x(12 * k), y1: 4, y2: boy - 20 }), svg("text", { x: x(12 * k), y: boy - 5, "text-anchor": k * 12 === son ? "end" : "middle" }, `${12 * k}`)]).flat(),
-      isler.map(([ad, bas, sure], k) => [svg("text", { x: sol - 10, y: 21 + 26 * k, "text-anchor": "end", style: "font-size:13px;fill:#10262e" }, ad), svg("rect", { x: x(bas), y: 8 + 26 * k, width: x(bas + sure) - x(bas), height: 17, rx: 3, fill: k >= 8 ? RENK.turuncu : RENK.mavi })]).flat()), not("Süreler tipik kabuldür. Mavi: izin ve proje. Turuncu: inşaat ve kabul.")),
+      isler.map(([ad, bas, sure], k) => [svg("text", { x: sol - 10, y: 21 + 26 * k, "text-anchor": "end", style: "font-size:13px;fill:var(--yazi)" }, ad), svg("rect", { x: x(bas), y: 8 + 26 * k, width: x(bas + sure) - x(bas), height: 17, rx: 3, fill: k >= 8 ? RENK.turuncu : RENK.mavi })]).flat()), not("Süreler tipik kabuldür. Mavi: izin ve proje. Turuncu: inşaat ve kabul.")),
     kart("ÇED ön kontrolü", ...ced.map((c) => h("p", {}, c)), not("Eşikler 2022 yönetmeliğinin eklerinden alındı; sonraki değişiklikler doğrulanmadı. Başvurudan önce güncel metni ve kurulu güç eşiğini kontrol edin.")),
     ...IZINLER.map((g) => kart(null, h("div", { class: "ust" }, h("h2", {}, g.ad), h("button", { class: "sag", "aria-label": `${g.ad}: ${tamMi(g) ? "işaretleri kaldır" : "hepsi onaylandı"}`, onclick: () => { const d = tamMi(g) ? "" : "tamam"; u.degistir(() => { for (const x2 of g.isler) t.izin[x2.id] = d; }); u.ciz(); } }, tamMi(g) ? "İşaretleri kaldır" : "Hepsi onaylandı")), ...g.isler.map((x2) => {
       const el = h("select", { "aria-label": `${x2.ad} durumu`, onchange: () => { u.degistir(() => { t.izin[x2.id] = durum[el.selectedIndex][0]; }); u.ciz(); } }, durum.map(([k, a]) => h("option", { selected: k === (t.izin[x2.id] ?? "") }, a)));
@@ -458,7 +479,7 @@ function fizibiliteSonucu(r, t) {
     ...konular("karlilik", [
       ["Para", [h("div", { class: "ikili" }, kart(null, cubuk({ baslik: "Aylık gelir", birim: "milyon TL", basamak: 1, seriler: [{ ad: "Gelir", renk: RENK.mavi, veri: a.gelir_tl.map((x) => x / MN) }] })), kart("Birikimli nakit akışı, milyon TL", birikim(birikimli), not(`Yatırım ${fiz().ekonomi.insaat_yil} yılda harcanır, sonra ${fiz().ekonomi.omur_yil} yıl gelir gelir. Değerler bugünün parasıyladır.`)),
         kart(null, paylar({ baslik: "Yatırım kalemleri", birim: "milyon TL", satirlar: r.maliyet.map(([ad, x]) => [ad, x / MN]) }), t.yatirim_tl != null && not("Hesapta bu kalemler yerine yazdığınız teklif kullanıldı.")), ...karlilikKartlari(r))]],
-      ["Risk", [kart("Ne ters giderse proje batar? NPV, milyon TL", h("p", { class: "not aciklama" }, h("i", { style: "background:#c2510c" }), "kötüye giderse  ", h("i", { style: "background:#1a78a0" }), "iyiye giderse"), tornado(r.tornado, e.npv_tl), not("Akış satırı, işletme süresindeki bütün yıllar %40 daha az veya daha çok su getirirse ne olacağını gösterir.")), riskKarti()]],
+      ["Risk", [kart("Ne ters giderse proje batar? NPV, milyon TL", h("p", { class: "not aciklama" }, h("i", { style: "background:var(--g-turuncu)" }), "kötüye giderse  ", h("i", { style: "background:var(--g-mavi)" }), "iyiye giderse"), tornado(r.tornado, e.npv_tl), not("Akış satırı, işletme süresindeki bütün yıllar %40 daha az veya daha çok su getirirse ne olacağını gösterir.")), riskKarti()]],
       ["Su ve üretim", [h("div", { class: "ikili" }, kart(null, cubuk({ baslik: "Aylık üretim", birim: "GWh", basamak: 1, seriler: [{ ad: "Üretim", renk: RENK.mavi, veri: a.enerji_mwh.map((x) => x / 1000) }] })), kart(null, cubuk({ baslik: "Aylık gelen ve savaklanan su", birim: "hm³", basamak: 1, seriler: [{ ad: "Gelen", renk: RENK.mavi, veri: a.gelen_hm3 }, { ad: "Savaklanan", renk: RENK.turuncu, veri: a.savak_hm3 }] })),
         kart(null, egri({ baslik: "Normal bir yılda göl hacmi", birim: "hm³", xBirim: "gün", xBasamak: 0, seriler: [{ ad: "Hacim", renk: RENK.mavi, alan: true, noktalar: gun.map((v, n) => [n + 1, v]) }], yatay: [["en çok", s.rezervuar.maks_hm3], ["en az", s.rezervuar.min_hm3]] })), kart(null, sureklilik(r.sureklilik_m3s, s.santral.turbin_maks_m3s, t.sureklilik_m3s ? "GloFAS günlük debilerinden." : "Aylık akışa bölgenin olağan taşkın ve kurak günleri eklenerek hesaplandı.")),
         kart(null, egri({ baslik: "Ortalama bir günde güç", birim: "MW", xBirim: "saat", xBasamak: 0, boy: 180, seriler: [{ ad: "Güç", renk: RENK.mavi, alan: true, noktalar: r.saatlik_guc_mw.map((v, n) => [n, v]) }] }), egri({ baslik: "Aynı günde fiyat", birim: "TL/MWh", xBirim: "saat", xBasamak: 0, basamak: 0, boy: 180, seriler: [{ ad: "Fiyat", renk: RENK.koyu, noktalar: r.saatlik_fiyat.map((v, n) => [n, v]) }] })),

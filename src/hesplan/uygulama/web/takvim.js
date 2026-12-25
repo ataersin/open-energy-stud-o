@@ -83,7 +83,7 @@ async function hesapla(k) {
   hesapliyor = true; denenen.add(k); u.bildir("Simülasyon sürüyor");
   const kaynaklar = veriKaynaklari();  // hesap anındaki kaynaklar sonuçla saklanır
   try { sonuclar.set(k, { ...await u.istek("takvim", girdi()), kaynaklar }); secili = 0; hata = null; u.bildir("Simülasyon hazır."); }
-  catch (e) { hata = { k, metin: e.message }; u.bildir(e.message, true); }
+  catch (e) { hata = { k, metin: e.message }; u.bildir(e.message, !e.durduruldu); }
   finally { hesapliyor = false; }
   if (["takvim", "teklif"].includes(u.gorunum())) u.ciz(); else u.agac();
 }
