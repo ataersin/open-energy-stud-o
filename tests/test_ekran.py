@@ -2295,6 +2295,17 @@ def test_elle_yazilan_yagista_yukseklik_duzeltmesi_kullanicinindir(sayfa, monkey
     istek |= {"havza_noktalari": noktalar, "hucre_yagisi": False}
     akis = sunucu_modulu.ISLEMLER["akis"](istek | iklim)
     baraj |= {"iklim": iklim, "havza_noktalari": noktalar, "ortalama_kot_m": kot, "akis": akis}
+    # Eski hesaba göre seçilmiş GloFAS hücresi: düzeltmeyle hesap 1,3 kattan çok değişince yeniden seçilir
+    eski = akis["ortalama_m3s"]
+    hucre = {"debi_m3s": [eski] * 12, "ortalama_m3s": eski, "yillar": "2015-2024"}
+    hucre["hucre"] = {"enlem": 39.0, "boylam": 35.0, "tasindi": False}
+    baraj["glofas"] = hucre | {"dayanak_m3s": eski}
+    istenen = []
+    monkeypatch.setitem(
+        sunucu_modulu.ISLEMLER,
+        "model_debisi",
+        lambda i: istenen.append(i["beklenen_m3s"]) or hucre,
+    )
     p = proje() | {"harita": {"barajlar": [baraj]}}
     monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: p)
     ornegi_ac(sayfa)
@@ -2305,3 +2316,5 @@ def test_elle_yazilan_yagista_yukseklik_duzeltmesi_kullanicinindir(sayfa, monkey
     kutu.check()
     expect(sayfa.locator("main")).to_contain_text("500 m yüksek; bunun için 1,65 ile çarpıldı")
     expect(sayfa.locator("#h-hucre")).to_be_checked()
+    kadar(sayfa, "() => !document.querySelector('#h-hucre').disabled")
+    assert istenen == [pytest.approx(eski * 1.6487, rel=1e-3)]
