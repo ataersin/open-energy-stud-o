@@ -40,6 +40,7 @@ const SAYFA = 48;
 
 let proje, acilis;
 let gorunum = "genel", secili = 0, calisma = null, kiyas = null, saat = 0, veriSayfasi = 0;
+let gecisNo = 0;  // proje, senaryo değişince ve geri alınca artar; aynı yere dönülse de eski işler devam etmez
 let projeNo = 0, kayitli = "", kayitliAd = null, hesapliyor = false;
 const gecmis = [], gecmisler = new Map(), hataliAlanlar = new Map();
 
@@ -57,10 +58,10 @@ function bildir(metin, hata = false) { $("#durum").textContent = metin; $("foote
 const beklerken = (soz) => bekci()(soz);
 // Birkaç bekleyişli iş için: hepsi, bekçinin alındığı proje ve senaryoya göre denetlenir
 function bekci() {
-  const yer = yerNo();
+  const yer = gecisNo;
   return async (soz) => {
     const r = await soz;
-    if (yer !== yerNo()) throw new Error("Başka bir proje veya senaryo açıldı. İşlem bırakıldı, hiçbir şey değişmedi.");
+    if (yer !== gecisNo) throw new Error("Bu sırada başka bir proje veya senaryo açıldı ya da geri alındı. İşlem bırakıldı, hiçbir şey değişmedi.");
     return r;
   };
 }
@@ -121,6 +122,7 @@ function degisti() {
 function geriAl() {
   if (!gecmis.length) return;
   const { calismalar, senaryolar, senaryo: acik } = proje;
+  gecisNo++;
   proje = { ...JSON.parse(gecmis.pop()), calismalar, senaryolar, senaryo: acik };
   secili = Math.min(secili, proje.santraller.length - 1);
   ciz(); degisti();
@@ -137,6 +139,7 @@ function durumYaz() {
 function senaryoyaGec(id) {
   if (id === proje.senaryo) return;
   if (hataliAlanlar.size) { agac(); throw new Error("Önce kırmızı kutulardaki değerleri düzeltin."); }
+  gecisNo++;
   gecmisler.set(proje.senaryo, gecmis.splice(0));
   senaryo.yerDegistir(id);
   gecmis.push(...(gecmisler.get(id) ?? []));
@@ -678,7 +681,7 @@ function ekonomiSonucu(r, c) {
 
 // ---- Proje dosyaları ----
 function projeyiAc(p, ad = null, yeni = false) {
-  projeNo++; proje = p; kayitliAd = ad; gecmis.length = 0; gecmisler.clear(); hatalar.clear();
+  projeNo++; gecisNo++; proje = p; kayitliAd = ad; gecmis.length = 0; gecmisler.clear(); hatalar.clear();
   for (const c of p.calismalar) { senaryo.dondur(c.model); senaryo.dondur(c.sonuc); }
   p.senaryolar[0].zaman ??= yeni ? new Date().toISOString() : null;
   secili = 0; veriSayfasi = 0; kiyas = null; calisma = senaryo.gosterilen()?.id ?? null; saat = calisma ? enKazancli(seciliCalisma().sonuc) : 0;

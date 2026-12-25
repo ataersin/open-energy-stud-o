@@ -1,7 +1,7 @@
 // Üç panelli kabuk: solda proje ağacı, üstte proje ve hesap çubuğu, sağda model denetimi.
 // Ekranların içini çizmez, sonuç üretmez. Kurallar: docs/kararlar/0028-uc-panelli-arayuz.md
 import { YOLLAR, EKRANLAR, OZETLER, yol } from "./baslangic.js";
-import { akisiYaz, bilgi, guc, netGuc, not, tesis } from "./ekranlar.js";
+import { akisiYaz, bilgi, guc, netGuc, not, tesis, yazildi } from "./ekranlar.js";
 import { formulSekmesi } from "./formul.js";
 import { h, sayi } from "./grafik.js";
 import { ikon } from "./ikon.js";
@@ -124,7 +124,7 @@ function ozellikSekmesi() {
   const alan = (o, k, ek, sonra) => u.sayiAlani({ alt: 0, onEk: "p", ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; sonra?.(); setTimeout(u.ciz, 0); } });
   const oku = (ad, deger, ekran) => h("div", { class: "alan oku" }, h("span", {}, ad), h("b", {}, deger), h("button", { class: "sade", onclick: () => u.git(ekran) }, "Ekranı aç"));
   return [h("h2", {}, s.ad), not("Değer burada değişince modelde ve kendi ekranında da değişir."),
-    ...(m?.uniteler ? [kaynagi(st)] : [alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })]),
+    ...(m?.uniteler ? [kaynagi(st)] : [alan(st, "turbin_maks_m3s", { ad: "En büyük türbin debisi", birim: "m³/s", alt: 0.001 }, () => yazildi(i, "debi_m3s")), alan(st, "verim", { ad: "En yüksek verim", birim: "%", carpan: 0.01, alt: 0.1, ust: 100 })]),
     alan(r, "min_hm3", { ad: "En az göl hacmi", birim: "hm³", ust: r.maks_hm3 }), alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, ust: 100 }, () => akisiYaz(i)),
     ...(!m || m.uniteler ? [] : [alan(m, "unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }), alan(m, "start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", bos: true })]),
     h("h2", {}, "Hesaplanan"), oku("Hesaplanan en büyük güç", `${sayi(guc(s), 1)} MW`, "turbin"), oku("Hesaplanan en büyük net güç", `${sayi(netGuc(s), 1)} MW`, "sebeke"), t.etiket_mw && oku("Etiket gücü", `${sayi(t.etiket_mw, 1)} MW`, "turbin"), oku("Düşü", `${sayi(st.net_dusu_m, 1)} m`, "baraj"), oku("Dolu göl", `${sayi(r.maks_hm3, 2)} hm³`, "baraj"), oku("Boru", m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap` : "yazılmadı", "suyolu")];

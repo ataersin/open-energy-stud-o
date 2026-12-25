@@ -61,6 +61,9 @@ export const DEGER = {
   baraj_m: (i) => tesis(i).baraj.yukseklik_m, hacim_hm3: (i) => p().santraller[i].rezervuar.maks_hm3,
 };
 const DEGER_ADI = { dusu_m: "düşü", debi_m3s: "türbin debisi", akis_m3s: "ortalama akış", baraj_m: "baraj yüksekliği", hacim_hm3: "göl hacmi" };
+// Elle yazılan alan, eski değerin aynısı veya yakını da olsa artık tahmin sayılmaz
+export const yazildi = (i, k) => { delete tesis(i).tahmin?.[k]; };
+const MODEL_ALANI = { net_dusu_m: "dusu_m", turbin_maks_m3s: "debi_m3s", maks_hm3: "hacim_hm3" };
 export const bulunan = (i, k) => { const x = tesis(i).tahmin?.[k]; return x && Math.abs(DEGER[k](i) - x.deger) <= 0.002 * Math.abs(x.deger) ? x : null; };
 // Dayanak: hesaba giren alanlardan tahmin olanlar; bunlardan çıkan değer de tahmindir
 export const dayanak = (i, ...alanlar) => { const l = alanlar.filter((k) => bulunan(i, k)?.kaynak === "tahmin").map((k) => DEGER_ADI[k]); return { tahmin: l.length > 0, metin: l.length ? ` Dayandığı ${l.join(" ve ")} tahmindir.` : "" }; };
@@ -138,7 +141,7 @@ export function golEgrisi(i = sira()) { tesis(i); const v = p().santraller[i].re
 export const seviye = (i, hacim) => { tesis(i); return depo(i).seviye(hacim); };
 
 // ---- Ortak giriş parçaları ----
-const alan = (o, k, ek, sonra = () => u.ciz()) => u.sayiAlani({ ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; setTimeout(sonra, 0); } });
+const alan = (o, k, ek, sonra = () => u.ciz()) => u.sayiAlani({ ...ek, deger: o[k], yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; if (MODEL_ALANI[k]) yazildi(sira(), MODEL_ALANI[k]); setTimeout(sonra, 0); } });
 export function secim(ad, deger, secenekler, yaz) {
   const id = "s-" + ad.replace(/[^\p{L}\p{N}]+/gu, "-"), el = h("select", { id, onchange: () => { u.degistir(() => yaz(secenekler[el.selectedIndex][0])); u.ciz(); } }, secenekler.map(([k, a]) => h("option", { selected: k === deger }, a)));
   return h("div", { class: "alan genis" }, h("label", { for: id }, ad), el);
@@ -160,18 +163,18 @@ export const REJIM = {
 function akisAlani(i) {
   const t = tesis(i), rejim = h("select", { id: "rejim" }, h("option", { value: "", selected: !REJIM[t.rejim] }, "Bölge seçin"), Object.entries(REJIM).map(([k, [a]]) => h("option", { value: k, selected: k === t.rejim }, a))), kutu = h("input", { id: "yil-ort", inputmode: "decimal", value: String(r4(ort(t.akis_m3s))).replace(".", ",") });
   // Bölge veya ortalama değişince aylar hemen yenilenir; bölge seçili değilse ayların şimdiki biçimi korunur
-  const uygula = () => { const x = u.sayiOku(kutu.value); if (!(x > 0)) return u.bildir(sayiUyarisi(kutu.value, "Yıllık ortalama akışı pozitif bir sayı olarak yazın."), true); const k = rejim.value; u.degistir(() => { if (k) t.rejim = k; t.akis_m3s = olcekle(k ? REJIM[k][1] : t.akis_m3s, x); delete t.sureklilik_m3s; akisiYaz(i); }); u.ciz(); if (k) u.bildir(`Aylık akış yenilendi: ${REJIM[k][0]}, ortalama ${debiYaz(x)} m³/s.`); };
-  rejim.addEventListener("change", () => { if (rejim.value) uygula(); }); kutu.addEventListener("change", uygula);
+  const uygula = (elle) => { const x = u.sayiOku(kutu.value); if (!(x > 0)) return u.bildir(sayiUyarisi(kutu.value, "Yıllık ortalama akışı pozitif bir sayı olarak yazın."), true); const k = rejim.value; u.degistir(() => { if (k) t.rejim = k; t.akis_m3s = olcekle(k ? REJIM[k][1] : t.akis_m3s, x); delete t.sureklilik_m3s; if (elle) yazildi(i, "akis_m3s"); akisiYaz(i); }); u.ciz(); if (k) u.bildir(`Aylık akış yenilendi: ${REJIM[k][0]}, ortalama ${debiYaz(x)} m³/s.`); };
+  rejim.addEventListener("change", () => { if (rejim.value) uygula(false); }); kutu.addEventListener("change", () => uygula(true));
   return [h("div", { class: "alan" }, h("label", { for: "yil-ort" }, "Yıllık ortalama akış"), kutu, h("span", { class: "birim" }, "m³/s")), h("div", { class: "alan genis" }, h("label", { for: "rejim" }, "Aylara dağılım"), rejim),
-    not("Bölge seçince yıllık ortalama, o bölgenin tipik yılına göre aylara dağılır. Ölçülmüş aylık akım varsa aşağıya doğrudan yazın, m³/s:"), aylikAlan("akış", t.akis_m3s, () => { delete t.sureklilik_m3s; delete t.rejim; akisiYaz(i); })];
+    not("Bölge seçince yıllık ortalama, o bölgenin tipik yılına göre aylara dağılır. Ölçülmüş aylık akım varsa aşağıya doğrudan yazın, m³/s:"), aylikAlan("akış", t.akis_m3s, () => { delete t.sureklilik_m3s; delete t.rejim; yazildi(i, "akis_m3s"); akisiYaz(i); })];
 }
 function barajAlanlari(i) {
   const t = tesis(i), b = t.baraj, r = p().santraller[i].rezervuar, ustSinir = b.egri ? r4(b.egri.at(-1)[0] - b.dere_kotu_m) : 350;
   const a = (ek, deger, yaz) => u.sayiAlani({ ...ek, deger, yaz: (x) => { yaz(x); setTimeout(u.ciz, 0); } });
   return [secim("Gövde tipi", b.tip, [["beton", "Beton ağırlık"], ["dolgu", "Toprak veya kaya dolgu"]], (v) => { b.tip = v; }),
-    a({ ad: "Baraj yüksekliği", birim: "m", alt: 1, ust: ustSinir, ipucu: b.egri ? "Haritada bulunan göl eğrisiyle sınırlıdır. Daha yükseği için haritadaki sürgüyü kullanıp yeniden aktarın." : "" }, b.yukseklik_m, (x) => boyutla(i, { yukseklik: x })),
+    a({ ad: "Baraj yüksekliği", birim: "m", alt: 1, ust: ustSinir, ipucu: b.egri ? "Haritada bulunan göl eğrisiyle sınırlıdır. Daha yükseği için haritadaki sürgüyü kullanıp yeniden aktarın." : "" }, b.yukseklik_m, (x) => { yazildi(i, "baraj_m"); boyutla(i, { yukseklik: x }); }),
     a({ ad: "Tepe uzunluğu", birim: "m", alt: 1 }, b.tepe_boyu_m, (x) => { b.tepe_boyu_m = x; }),
-    !b.egri && a({ ad: "Göl hacmi (dolu)", birim: "hm³", alt: 0.0001 }, r.maks_hm3, (x) => boyutla(i, { maks: x })),
+    !b.egri && a({ ad: "Göl hacmi (dolu)", birim: "hm³", alt: 0.0001 }, r.maks_hm3, (x) => { yazildi(i, "hacim_hm3"); boyutla(i, { maks: x }); }),
     a({ ad: "En az işletme seviyesi", birim: "%", carpan: 0.01, alt: 1, ust: 99, ipucu: "Baraj yüksekliğine oranı. Altındaki su türbine verilmez." }, b.en_az_oran, (x) => boyutla(i, { oran: x })),
     a({ ad: "Santral dereden ne kadar aşağıda", birim: "m", alt: 0, ipucu: "Baraj yerindeki dere yatağı ile santral kuyruk suyu arasındaki kot farkı. Santral baraj dibindeyse sıfır yazın." }, Math.max(0, b.ek_dusu_m), (x) => { b.ek_dusu_m = x; boyutla(i); })];
 }

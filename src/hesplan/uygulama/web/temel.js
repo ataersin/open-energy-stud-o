@@ -2,7 +2,7 @@
 // Kurallar: docs/kararlar/0037-adim-adim-veri-girisi.md
 import { h, sayi } from "./grafik.js";
 import { BICIM, santralKur, yol } from "./baslangic.js";
-import { akisiYaz, baslik, bilgi, boruOner, boyutla, bulunan, dayanak, debiYaz, DEGER, guc, gucAl, hatKaybiOner, IZINLER, kart, not, olcu, olcekle, ort, ortaSeviye, REJIM, tesis, turetildi } from "./ekranlar.js";
+import { akisiYaz, baslik, bilgi, boruOner, boyutla, bulunan, dayanak, debiYaz, DEGER, guc, gucAl, hatKaybiOner, IZINLER, kart, not, olcu, olcekle, ort, ortaSeviye, REJIM, tesis, turetildi, yazildi } from "./ekranlar.js";
 import { kaynagi } from "./uniteler.js";
 
 let u;
@@ -194,9 +194,10 @@ async function modeliKur(t, v, bekle) {
   u.sifirla();
   if (yeni) await bekle(boruOner());
   if (yeni && t.mw && !t.debi_m3s) for (let n = 0; n < 2; n++) {  // istenen güç, boru kaybından sonra da çıksın
-    const s = santral(0), q = s.santral.turbin_maks_m3s, mw = await bekle(gucAl(s));
-    if (santral(0) !== s || s.santral.turbin_maks_m3s !== q) break;  // bu sırada elle değiştirildi veya geri alındı
-    if (mw > 0) { s.santral.turbin_maks_m3s = r4(q * t.mw / mw); const x = tesis(0).tahmin?.debi_m3s; if (x) x.deger = s.santral.turbin_maks_m3s; }
+    const s = santral(0), kayit = tesis(0).tahmin?.debi_m3s, girdi = JSON.stringify(s.santral), mw = await bekle(gucAl(s));
+    // Güç eski girdiyle hesaplandı: bu sırada santralin herhangi bir değeri yazıldıysa debiye dokunulmaz
+    if (santral(0) !== s || JSON.stringify(s.santral) !== girdi || !kayit || tesis(0).tahmin?.debi_m3s !== kayit) break;
+    if (mw > 0) kayit.deger = s.santral.turbin_maks_m3s = r4(s.santral.turbin_maks_m3s * t.mw / mw);
   }
   await hatKaybiOner(u.secili());
   await u.ciz();
@@ -214,7 +215,7 @@ function modelEkrani() {
   const gizli = [...(farkli ? ["mw", "debi_m3s"] : []), ...(t.baraj.egri ? ["hacim_hm3"] : []), "alan_km2"];
   const satirlar = ALANLAR.filter(([k]) => !gizli.includes(k)).map((a) => {
     const k = a[0], x = k === "mw" ? guc(s) : DEGER[k](i), th = k === "mw" ? gucKaynagi(i) : bulunan(i, k), ust = k === "baraj_m" && t.baraj.egri ? r4(t.baraj.egri.at(-1)[0] - t.baraj.dere_kotu_m) : Infinity;
-    const el = u.sayiAlani({ ad: a[1], birim: a[2], alt: 0.0001, ust, ipucu: a[3], onEk: "tb", deger: r4(x), yaz: (y) => { delete t.tahmin?.[k]; yaz[k](y); ciz(); } });
+    const el = u.sayiAlani({ ad: a[1], birim: a[2], alt: 0.0001, ust, ipucu: a[3], onEk: "tb", deger: r4(x), yaz: (y) => { yazildi(i, k); yaz[k](y); ciz(); } });
     return h("div", { class: "temel-satir", "data-alan": k }, el, h("span", { class: `etiket ${th?.kaynak ?? "siz"}` }, th ? { tahmin: "Tahmin", hesap: "Hesaplandı" }[th.kaynak] : "Yazıldı"), h("small", {}, th?.neden ?? a[3]));
   });
   const onayli = t.onay?.temel;

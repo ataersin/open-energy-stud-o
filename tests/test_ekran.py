@@ -1449,6 +1449,115 @@ def test_tahminden_tureyen_deger_tahmin_kalir(sayfa):
     expect(etiket("mw")).to_have_text("Hesaplandı")
 
 
+def geciken(monkeypatch, islem, tut=lambda istek: True):
+    """İşlemin cevabını `birak` verilene kadar bekletir."""
+    birak, bekleyen, asil = threading.Event(), threading.Event(), sunucu_modulu.ISLEMLER[islem]
+
+    def yavas(istek):
+        if tut(istek):
+            bekleyen.set()
+            birak.wait(20)
+        return asil(istek)
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, islem, yavas)
+    return birak, bekleyen
+
+
+def guc_yaz(sayfa, mw):
+    kutu = sayfa.locator("main").get_by_label("Kurulu güç")
+    kutu.fill(mw)
+    with sayfa.expect_response("**/api/tamamla"):
+        kutu.press("Tab")
+    return kutu
+
+
+def test_kurulum_surerken_geri_alinan_taslak_korunur(sayfa, monkeypatch):
+    degerlerle_basla(sayfa)
+    guc_yaz(sayfa, "12")
+    guc = guc_yaz(sayfa, "24")
+    birak, bekleyen = geciken(monkeypatch, "tamamla", lambda i: i["yazilan"]["mw"] == 24)
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    assert bekleyen.wait(10)
+    sayfa.locator("[data-is=geri]").click()
+    expect(guc).to_have_value("12")
+    birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("hiçbir şey değişmedi")
+    expect(guc).to_have_value("12")
+    expect(yaprak(sayfa, "turbin")).to_be_disabled()
+
+
+def test_senaryoya_geri_donunce_eski_is_surmez(sayfa, monkeypatch):
+    senaryo_kopyala(sayfa, "Öbür")
+    ekrana_git(sayfa, "model", "turbin")
+    tip = sayfa.locator("#turbin-tipi")
+    tip.select_option("")
+    birak, bekleyen = geciken(monkeypatch, "tamamla")
+    sayfa.get_by_role("button", name="Türbini öner").click()
+    assert bekleyen.wait(10)
+    for ad in ("Baz senaryo", "Öbür"):
+        sayfa.locator("#senaryo-sec").select_option(label=ad)
+    birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("hiçbir şey değişmedi")
+    expect(tip).to_have_value("")
+
+
+def test_kurulum_surerken_yazilan_dusu_debiyi_degistirmez(sayfa, monkeypatch):
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Düşü").fill("50")
+    guc_yaz(sayfa, "12")
+    # Boru kaybı yüzünden debi 27,18'den büyütülür; ikinci güç isteği bekletilir
+    istenen = []
+
+    def ikinci(istek):
+        s = istek["santral"]
+        if s["net_dusu_m"] != 50 or s["turbin_maks_m3s"] < 27.2:
+            return False
+        istenen.append(s["turbin_maks_m3s"])
+        return True
+
+    birak, bekleyen = geciken(monkeypatch, "kurulu_guc", ikinci)
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    assert bekleyen.wait(10)
+    expect(yaprak(sayfa, "turbin")).to_be_enabled()  # model ekranı çizildi, güç isteği sürüyor
+    dusu = main.get_by_label("Düşü")
+    dusu.fill("100")
+    dusu.press("Tab")
+    birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("kuruldu")
+    expect(dusu).to_have_value("100")
+    expect(main.get_by_label("Türbin debisi")).to_have_value(f"{istenen[0]:g}".replace(".", ","))
+    expect(main.locator("[data-alan=dusu_m] .etiket")).to_have_text("Yazıldı")
+    expect(main.locator("[data-alan=debi_m3s] .etiket")).not_to_have_text("Yazıldı")
+
+
+def test_baska_ekranda_yazilan_deger_tahmin_kalmaz(sayfa):
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Kurulu güç").fill("5")
+    sayfa.keyboard.press("Tab")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(yaprak(sayfa, "turbin")).to_be_enabled()
+    etiket = lambda alan: main.locator(f"[data-alan={alan}] .etiket")
+    alanlar = {
+        "akis_m3s": ("hidroloji", "Yıllık ortalama akış"),
+        "hacim_hm3": ("baraj", "Göl hacmi (dolu)"),
+        "debi_m3s": ("turbin", "En büyük türbin debisi"),
+        "baraj_m": ("baraj", "Baraj yüksekliği"),
+    }
+    for alan in alanlar:
+        expect(etiket(alan)).not_to_have_text("Yazıldı")
+    for alan, (ekran, ad) in alanlar.items():
+        ekrana_git(sayfa, "model", ekran)
+        kutu = main.get_by_label(ad)
+        eski = kutu.input_value()
+        for x in (f"{2 * float(eski.replace(',', '.')):g}".replace(".", ","), eski):
+            kutu.fill(x)
+            kutu.press("Tab")
+            expect(kutu).to_have_value(x)
+        ekrana_git(sayfa, "model", "temel")
+        expect(etiket(alan)).to_have_text("Yazıldı")
+        expect(etiket("dusu_m")).to_have_text("Tahmin")
+
+
 def test_paket_denemesinin_komutlari_calisir(sayfa):
     """Kurulum dosyasının kendini denemesi menüde olmayan bir ekranı aramasın."""
     sayfa.evaluate(pencere.BAS)
