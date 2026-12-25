@@ -9,6 +9,7 @@ from functools import lru_cache
 
 from hesplan.denetim import SenaryoHatasi, _alanlar, _sayi
 from hesplan.fizik import guc_mw
+from hesplan.kuyruksuyu import Dere
 from hesplan.su_yolu import kayiplar
 from hesplan.uniteler import (
     Unite,
@@ -52,6 +53,10 @@ class Makine:
     uniteler: tuple[Unite, ...] | None = (
         None  # farklı üniteler; varsa yukarıdaki ünite alanlarının yerine
     )
+    dere: Dere | None = None  # santral çıkışı; varsa kuyruksuyunun yükselmesi düşüden iner
+    rampa_m3s_saat: float | None = (
+        None  # çalışan ünitelerin en az debisinin üstündeki suyun saatte en çok değişimi
+    )
 
     @classmethod
     def sozlukten(cls, veri: dict) -> "Makine":
@@ -64,6 +69,12 @@ class Makine:
             object.__setattr__(self, "unite_sayisi", len(self.uniteler))
             baslayan = sum(u.baslangicta_calisiyor for u in self.uniteler)
             object.__setattr__(self, "bastaki_unite", baslayan)
+        if isinstance(self.dere, dict):
+            object.__setattr__(self, "dere", Dere.sozlukten(self.dere))
+        if self.rampa_m3s_saat is not None:
+            _sayi("rampa_m3s_saat", self.rampa_m3s_saat)
+            if self.rampa_m3s_saat <= 0:
+                raise SenaryoHatasi(f"rampa_m3s_saat pozitif olmalı: {self.rampa_m3s_saat}")
         if self.turbin_tipi not in TIPLER:
             raise SenaryoHatasi(
                 f"turbin_tipi şunlardan biri olmalı: {', '.join(TIPLER)}. "
@@ -131,6 +142,25 @@ class Makine:
             self.su_sicakligi_c,
         )
 
+    def kuyruk_yukselmesi(self, debi_m3s: float) -> float:
+        """Türbinden geçen su dereyi yükseltince azalan düşü, m. Savaklanan su sayılmaz."""
+        if self.dere is None or kuyruksuyundan_bagimsiz(self):
+            return 0.0
+        return self.dere.yukselme(debi_m3s)
+
+    def dusu_kaybi(self, debi_m3s: float, tam_debi_m3s: float | None = None) -> float:
+        """Boru kaybı ve kuyruksuyunun yükselmesi, m."""
+        return self.boru_kaybi(debi_m3s, tam_debi_m3s) + self.kuyruk_yukselmesi(debi_m3s)
+
+    def en_az_ustu(self, turbin_m3s: float, tam_debi_m3s: float, unite) -> float:
+        """Çalışan ünitelerin en az debilerinin toplamının üstünde akan su, m3/s. `unite`: eş ünitede
+        sayı, farklı ünitelerde ünitelerin debisi."""
+        if self.uniteler:
+            en_az = sum(u.debi_min_m3s for u, q in zip(self.uniteler, unite, strict=True) if q > 0)
+        else:
+            en_az = unite * self.en_az_debi_orani * tam_debi_m3s / self.unite_sayisi
+        return turbin_m3s - en_az
+
     def goreli_verim(self, oran: float, dusu_m: float) -> float:
         """Ünite debisinin tam debiye oranı için verimin en yüksek verime oranı."""
         oran = min(1.0, oran)
@@ -147,6 +177,15 @@ FARKLI_UNITE_MESAJI = (
     "Bu güç denklemi yalnız eş ünitelerle çalışır; farklı ünitelerde ünite debileri gerekir "
     "(uniteler.unite_gucleri_mw)"
 )
+
+
+def kuyruksuyundan_bagimsiz(makine) -> bool:
+    """Bütün üniteler Pelton ise çark kuyruksuyunun üstündedir. `makine`: Makine veya sözlüğü."""
+
+    def oku(x, ad):
+        return x.get(ad) if isinstance(x, dict) else getattr(x, ad)
+
+    return all(oku(x, "turbin_tipi") == "pelton" for x in oku(makine, "uniteler") or [makine])
 
 
 def boru_kaybi_m(
@@ -250,7 +289,7 @@ def dusu_ve_verim(
     if makine is None:
         return brut, santral.satis_verimi
     tam = santral.turbin_maks_m3s
-    dusu = brut - (makine.boru_kaybi(debi_m3s, tam) if debi_m3s > 0 else 0.0)
+    dusu = brut - (makine.dusu_kaybi(debi_m3s, tam) if debi_m3s > 0 else 0.0)
     oran = debi_m3s / unite / (tam / makine.unite_sayisi)
     verim = santral.satis_verimi * makine.goreli_verim(oran, santral.net_dusu_m)
     return dusu, min(1.0, verim * makine.su_agirligi_orani)

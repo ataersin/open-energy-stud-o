@@ -11,7 +11,12 @@ from itertools import pairwise
 
 from hesplan.fizik import SU_YOGUNLUGU, YERCEKIMI, guc_mw
 from hesplan.kaskat import Kaskat
-from hesplan.makine import dusu_ve_verim, guc_siniri_mw, santral_gucu_mw
+from hesplan.makine import (
+    dusu_ve_verim,
+    guc_siniri_mw,
+    kuyruksuyundan_bagimsiz,
+    santral_gucu_mw,
+)
 from hesplan.su_yolu import LAMINER, TURBULANSLI, kayiplar, surtunme_katsayisi
 from hesplan.uniteler import net_dusu, unite_satirlari
 
@@ -75,16 +80,17 @@ KAYITLAR = (
     Formul(
         "HES-DUSU-01",
         "Net düşü",
-        "H = H₀ − h",
+        "H = H₀ − h − Δ",
         ("H", "Net düşü", "m"),
         (
             ("H₀", "Boru kaybından önceki düşü", "m", GIRDI),
             ("h", "Boru kaybı", "m", HESAP),
+            ("Δ", "Kuyruksuyunun yükselmesi", "m", HESAP),
         ),
         ("makine.dusu_ve_verim",),
         "Enerji denkleminde düşü kaybı",
         "0005-makine.md",
-        "Türbin girişindeki hız yükü ve kuyruksuyunun debiyle yükselmesi sayılmaz.",
+        "Türbin girişindeki hız yükü sayılmaz. Dere yazılmadıysa ve Pelton türbinde Δ sıfırdır.",
         (
             "tests/test_makine.py::test_guc_boru_kaybini_dusurur",
             *_kiyas("Ünite verimi, 2 üniteden 1'i %60 yükte"),
@@ -105,11 +111,30 @@ KAYITLAR = (
         ("senaryo.Rezervuar.dusu", "simulator.simule_et"),
         "Kot-hacim eğrisinde doğrusal ara değer",
         "0010-degisken-dusu.md",
-        "Eğrinin dışında uç değer kullanılır. Kuyruksuyu seviyesi sabit kabul edilir.",
+        "Eğrinin dışında uç değer kullanılır. Kuyruksuyu bu adımda ortalama akıştaki yerindedir.",
         (
             "tests/test_degisken_dusu.py::test_guc_adim_ortasindaki_seviyeden",
             *_kiyas("Değişken düşü, 24 saat 10 m³/s"),
         ),
+    ),
+    Formul(
+        "HES-KUYRUK-01",
+        "Kuyruksuyunun yükselmesi (Manning)",
+        "Δ = y(Q) − y(Q₀),  Q = B·y · (B·y / (B + 2y))^(2/3) · √S / n",
+        ("Δ", "Kuyruksuyunun yükselmesi", "m"),
+        (
+            ("Q", "Türbinden geçen su", "m³/s", HESAP),
+            ("Q₀", "Ortalama akış", "m³/s", GIRDI),
+            ("B", "Dere genişliği", "m", GIRDI),
+            ("S", "Dere eğimi", "", GIRDI),
+            ("n", "Manning pürüzlülüğü", "", GIRDI),
+        ),
+        ("kuyruksuyu.Dere.yukselme", "makine.Makine.kuyruk_yukselmesi"),
+        "Dikdörtgen kesitte düzgün akım, Manning denklemi",
+        "0038-kuyruksuyu-ve-rampa.md",
+        "Dere uzun ve düzgündür; aşağıdaki barajın kabartması, savaklanan su ve yayılma süresi sayılmaz. "
+        "Ortalamanın altındaki akışta Δ sıfırdır.",
+        ("tests/test_kuyruksuyu.py::test_derinlik_manning_denklemini_saglar",),
     ),
     Formul(
         "HES-KAYIP-01",
@@ -428,7 +453,8 @@ def iz(
         )
         h0 = s.net_dusu_m if brut is None else brut
         kayip = m.boru_kaybi(q, s.turbin_maks_m3s) if m else 0.0
-        ekle("HES-DUSU-01", dusu, h0 - kayip, h0=h0, h=kayip)
+        kuyruk = _kuyruk(ekle, m, q)
+        ekle("HES-DUSU-01", dusu, h0 - kayip - kuyruk, h0=h0, h=kayip, d=kuyruk)
         if brut is not None:
             _egri(ekle, senaryo.rezervuar.dusu_egrisi, orta, brut)
         if m:
@@ -532,7 +558,8 @@ def _farkli_uniteler(ekle, senaryo, r: dict, t: int, orta: float, brut: float | 
     )
     h0 = s.net_dusu_m if brut is None else brut
     kayip = m.boru_kaybi(q, s.turbin_maks_m3s)
-    ekle("HES-DUSU-01", dusu, h0 - kayip, h0=h0, h=kayip)
+    kuyruk = _kuyruk(ekle, m, q)
+    ekle("HES-DUSU-01", dusu, h0 - kayip - kuyruk, h0=h0, h=kayip, d=kuyruk)
     if brut is not None:
         _egri(ekle, senaryo.rezervuar.dusu_egrisi, orta, brut)
     _kayip(ekle, m, q, s.turbin_maks_m3s)
@@ -564,6 +591,34 @@ def _egri(ekle, egri, orta: float, dusu: float) -> None:
     (va, a), (vb, b) = ic[0]
     yerine = a + (b - a) * (orta - va) / (vb - va)
     ekle("HES-DUSU-02", dusu, yerine, v=orta, va=va, a=a, vb=vb, b=b)
+
+
+def _kuyruk(ekle, m, q: float) -> float:
+    """Kuyruksuyunun yükselmesini hesap izine yazar ve verir; dere yoksa ve Pelton'da sıfır."""
+    if m is None or m.dere is None or kuyruksuyundan_bagimsiz(m):
+        return 0.0
+    d, sonuc = m.dere, m.kuyruk_yukselmesi(q)
+
+    def derinlik(debi):  # motordan ayrı çözüm: y = (Qn / B√S)^(3/5) (1 + 2y/B)^(2/5)
+        y = taban = (debi * d.manning / (d.genislik_m * math.sqrt(d.egim))) ** 0.6
+        for _ in range(200):
+            y = taban * (1 + 2 * y / d.genislik_m) ** 0.4
+        return y
+
+    yerine = max(0.0, derinlik(q) - derinlik(d.ortalama_m3s))
+    ekle(
+        "HES-KUYRUK-01",
+        sonuc,
+        yerine,
+        None if yerine else "Türbin debisi ortalama akışı geçmiyor.",
+        olcek=d.derinlik(q),
+        q=q,
+        q0=d.ortalama_m3s,
+        b=d.genislik_m,
+        s=d.egim,
+        n=d.manning,
+    )
+    return sonuc
 
 
 def _kayip(ekle, m, q: float, tam: float) -> None:

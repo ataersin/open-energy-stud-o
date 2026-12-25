@@ -16,7 +16,8 @@ from hesplan import fiyat, su_yolu
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.ekonomi import Proje, degerlendir, karlilik
 from hesplan.havza import hat_kaybi
-from hesplan.makine import boru_kaybi_m, santral_gucu_mw
+from hesplan.kuyruksuyu import dere_denetle, dere_derinligi
+from hesplan.makine import boru_kaybi_m, kuyruksuyundan_bagimsiz, santral_gucu_mw
 from hesplan.senaryo import Santral, _dusu_egrisi
 from hesplan.uniteler import (
     guc_egrileri,
@@ -139,15 +140,9 @@ def _dere(g: dict) -> dict | None:
     d = g.get("dere")
     if not d:
         return None
-    for k, ad, alt, ust in (
-        ("genislik_m", "Dere genişliği", 0.5, 5000),
-        ("egim", "Dere eğimi", 1e-5, 0.5),
-        ("manning", "Pürüzlülük", 0.01, 0.2),
-    ):
-        _sayi(ad, d.get(k))
-        if not alt <= d[k] <= ust:
-            raise SenaryoHatasi(f"{ad} {alt:g} ile {ust:g} arasında olmalı")
-    return d
+    dere_denetle(d)
+    # Pelton çarkı kuyruksuyunun üstünde döner: su yükselince düşü değişmez
+    return None if kuyruksuyundan_bagimsiz(g["santral"].get("makine") or {}) else d
 
 
 def _oku(g: dict) -> dict:
@@ -177,14 +172,6 @@ def _boru_kaybi(o: dict, debi: float, cap: float | None) -> float:
     if cap and o["boy"]:
         return boru_kaybi_m(debi, cap, o["boy"], o["puruz"], o["yerel_k"], o["sicaklik"])
     return o["kayip"] * (debi / o["debi"]) ** 2
-
-
-def dere_derinligi(debi, genislik_m: float, egim: float, manning: float):
-    """Dikdörtgen kesitte düzgün akım derinliği (Manning), m."""
-    y = np.r_[0, np.geomspace(1e-3, 60, 1500)]
-    alan = genislik_m * y
-    q = alan * (alan / (genislik_m + 2 * y)) ** (2 / 3) * math.sqrt(egim) / manning
-    return np.interp(debi, q, y)
 
 
 def _kayip(o: dict, debi: float, cap: float | None) -> float:
@@ -548,8 +535,11 @@ def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
 
 def _boru(o, debi, cap) -> dict:
     if cap and o["boy"]:
-        return {"boru_capi_m": cap, "boru_boyu_m": o["boy"], "boru_kaybi_m": 0.0}
-    return {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": _boru_kaybi(o, debi, cap)}
+        boru = {"boru_capi_m": cap, "boru_boyu_m": o["boy"], "boru_kaybi_m": 0.0}
+    else:
+        kayip = _boru_kaybi(o, debi, cap)
+        boru = {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": kayip}
+    return boru | {"dere": None, "rampa_m3s_saat": None}  # kuyruksuyu ayrıca düşülür
 
 
 def _farkli_egri(o, debi, cap, makine, iletim, bakimda=None):

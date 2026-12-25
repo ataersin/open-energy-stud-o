@@ -34,6 +34,12 @@ SINIRLAR = {
         "m³/s",
         1.0,
     ),
+    "Debi değişim hızı": (
+        ("debi izin verilenden hızlı değişti",),
+        DEBI_TOLERANSI_M3S,
+        "m³/s",
+        1.0,
+    ),
     "Savak kapasitesi": (("savak kapasitesi aşıldı",), DEBI_TOLERANSI_M3S, "m³/s", 1.0),
     "Can suyu": (("can suyu eksik",), DEBI_TOLERANSI_M3S, "m³/s", 1.0),
     "Ünite düşü sınırları": (
@@ -66,6 +72,10 @@ def denetle(kaskat: Kaskat, plan: KaskatSonucu) -> dict:
     santraller = [s.santral for s in kaskat.santraller]
     for ad, (turler, tolerans, birim, carpan) in SINIRLAR.items():
         if ad == "Ünite süreleri" and all(s.makine is None for s in santraller):
+            continue
+        if ad == "Debi değişim hızı" and not any(
+            s.makine and s.makine.rampa_m3s_saat is not None for s in santraller
+        ):
             continue
         if ad == "Ünite düşü sınırları" and not any(
             s.makine and s.makine.uniteler for s in santraller

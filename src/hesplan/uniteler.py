@@ -283,11 +283,11 @@ def _iletim(santral, u: Unite) -> float:
 
 
 def net_dusu(santral, toplam_debi: float, brut: float | None) -> float:
-    """Ortak borunun kaybı düşülmüş düşü, m."""
+    """Ortak borunun kaybı ve kuyruksuyunun yükselmesi düşülmüş düşü, m."""
     brut = santral.net_dusu_m if brut is None else brut
     if toplam_debi <= 0:
         return brut
-    return brut - santral.makine.boru_kaybi(toplam_debi, santral.turbin_maks_m3s)
+    return brut - santral.makine.dusu_kaybi(toplam_debi, santral.turbin_maks_m3s)
 
 
 def en_buyuk_guc(guc, en_az: float, koseler=()) -> float:
