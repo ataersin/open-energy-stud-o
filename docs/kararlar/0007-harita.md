@@ -13,6 +13,7 @@ tasarım verisi değildir. Ölçülmüş akım, harita paftası ve bağlantı g�
 | Yer adları | GeoNames (cities.json) | CC BY 4.0 |
 | İl ve ülke sınırı, büyük nehirler | Natural Earth | Kamu malı |
 | Yağış, sıcaklık | NASA POWER, uzun yıllar aylık ortalama | Açık; hücre yaklaşık 50 km |
+| Akarsular, göller, baraj gölü alanı | Overture Maps (OpenStreetMap) | ODbL; kurulum hazırlanırken alınır, depoda durmaz |
 | Karşılaştırma akışı | GloFAS, Open-Meteo üzerinden | CC BY 4.0; ücretsiz erişim ticari olmayan kullanım içindir |
 | İletim hatları | OpenStreetMap, Overpass üzerinden | ODbL |
 
@@ -38,11 +39,22 @@ dışındaki bölümleri internetsiz çalışır.
 1. Sıcaklık havza ortalama yüksekliğine 6,5 derece/km ile taşınır. Yağış taşınmaz.
 2. Yıllık buharlaşma Turc: `E = P / sqrt(0,9 + (P/L)^2)`, `L = 300 + 25T + 0,05T^3`. Akış `P - E`.
 3. Aylara dağılım: beş sıcaklık kuşağında (-4 ile +4 derece) kar birikimi ve erimesi, 120 mm zemin nemi,
-   Thornthwaite olası buharlaşması. Taşan suyun %60'ı hızlı akar (ayda yarısı), %40'ı yeraltına iner
-   (ayda %15'i boşalır). Bu katsayılar kabuldür, bir havzaya göre ayarlanmadı.
+   Thornthwaite olası buharlaşması. Yağışın, zeminin doluluk oranı kadarı ve zeminden taşanı dereye gider:
+   %60'ı hızlı akar (o ay %70'i), %40'ı yeraltına iner (ayda %15'i boşalır). Zemin nemi ay içinde on dilimde izlenir.
+   Bu katsayılar kabuldür, bir havzaya göre ayarlanmadı. 2026-12-25'e kadar yağışın tamamı önce zemini dolduruyordu;
+   bu yüzden Ege ve Akdeniz'de ekim ve kasım akışı eylülden bile az çıkıyordu. Türkiye'nin 15 yerinde aylık biçim
+   GloFAS ile karşılaştırıldı: ortalama karesel fark 0,61'den 0,54'e indi (1 = yıl ortalaması). GloFAS da ölçüm
+   değildir, bu yüzden katsayılar ona göre ince ayarlanmadı.
 4. Yıllık belirsizlik %40 kabul edilir ve ekranda aralık olarak yazılır. Bu da bir kabuldür.
 
 GloFAS bağımsız bir modeldir ve karşılaştırma için gösterilir. İki sonuç üç kattan çok ayrılırsa uyarılır.
+
+## Yeni barajın ilk yüksekliği
+
+Akarsuya tıklanınca arazinin hacim eğrisi 60 m'ye kadar çıkarılır. İlk yükseklik, göl hacmi bir yılda gelen suyun
+onda birini geçmeyecek en büyük değerdir (en az 5 m). Bu anda akış bilinmediği için yılda 230 mm akış kabul edilir.
+Vadi kapanmıyorsa veya göl hesaplanan alandan taşıyorsa yükseklik azaltılır. Eskiden her barajın ilk yüksekliği 60 m idi,
+geniş vadide göl gerçek dışı büyüyordu. Kullanıcı sürgüyle değiştirir.
 
 ## Modele aktarma
 

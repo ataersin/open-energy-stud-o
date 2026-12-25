@@ -46,6 +46,7 @@ jobs:
           Start-Process dist\HES-Planlayici-Kurulum.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
           $exe = "$env:LOCALAPPDATA\Programs\HES Planlayici\HES-Planlayici.exe"
           if (-not (Get-ChildItem (Split-Path $exe) -Recurse -Filter barajlar.json)) { Write-Error "Baraj listesi pakete girmedi"; exit 1 }
+          if (-not (Get-ChildItem (Split-Path $exe) -Recurse -Filter akarsular.json)) { Write-Error "Akarsular pakete girmedi"; exit 1 }
           $env:HESPLAN_KLASOR = "$PWD\deneme"
           $sonuc = "$PWD\sonuc.txt"
           $p = Start-Process $exe -ArgumentList "--kendini-dene","`"$sonuc`"" -PassThru

@@ -17,7 +17,7 @@ export function ayarlarEkrani() {
   return [baslik("ayarlar", "Hesap ayarları"), not("Hesabı değiştiren ince ayarlar burada toplanır. Boş bırakılan kutu başlangıç değerini kullanır. Aynı değerler kendi ekranlarında da görünür."),
     h("div", { class: "izgara ayarlar" },
       kart("Göl seviyesi ve düşü", kutu("Düşü göl seviyesine göre değişsin", "Göl dolunca aynı sudan daha çok enerji çıkar. Kapatılırsa düşü hep modeldeki değerde kalır ve hesap hızlanır.", !p.ayar?.sabit_dusu, (x) => { p.ayar = { ...p.ayar, sabit_dusu: !x }; }),
-        alan(s.rezervuar, "son_min_hm3", "Dönem sonunda en az hacim", "hm³", s.rezervuar.baslangic_hm3), don(() => { delete p.ayar?.sabit_dusu; }, sil(s.rezervuar, "son_min_hm3"))),
+        alan(s.rezervuar, "son_min_hm3", "Plan bitince gölde kalacak en az su", "hm³", s.rezervuar.baslangic_hm3), don(() => { delete p.ayar?.sabit_dusu; }, sil(s.rezervuar, "son_min_hm3"))),
       m?.uniteler ? kart("Ünite açma kapama", kaynagi(st)) : m ? kart("Ünite açma kapama", alan(m, "en_az_calisma_saat", "Açılınca en az çalışma", "saat", 3), alan(m, "en_az_durus_saat", "Durunca en az bekleme", "saat", 1), alan(m, "start_gideri_tl", "Bir açılışın gideri", "TL", 0),
         alan(m, "en_az_debi_orani", "En az yük", "%", null, { ...yuzde, ipucu: "Boş bırakılırsa türbin tipinin değeri kullanılır." }), alan(m, "bastaki_unite", "Dönem başında çalışan", "ünite", null, { ust: m.unite_sayisi ?? 1, tam: true }), don(sil(m, "en_az_calisma_saat", "en_az_durus_saat", "start_gideri_tl", "en_az_debi_orani", "bastaki_unite")))
         : kart("Ünite açma kapama", not("Türbin tipi seçilince açılır."), h("button", { onclick: () => u.git("turbin") }, "Türbin seç")),

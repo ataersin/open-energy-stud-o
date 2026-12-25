@@ -131,13 +131,20 @@ export function aylikAlan(ad, dizi, sonra, eksi = false) {
     return h("label", {}, aylar[k], e);
   }));
 }
-// Uydurma ama tipik yıl biçimleri; ortalaması 1
-const REJIM = { kar: ["Kar erimesi (Doğu Anadolu gibi)", [0.45, 0.5, 1.1, 2.5, 2.9, 1.6, 0.7, 0.4, 0.35, 0.45, 0.5, 0.55]], kis: ["Kış yağışı (Ege, Akdeniz gibi)", [1.9, 2, 1.7, 1.3, 0.9, 0.5, 0.3, 0.2, 0.25, 0.45, 0.9, 1.6]], yayik: ["Her mevsim yağış (Doğu Karadeniz gibi)", [0.7, 0.7, 1, 1.6, 1.9, 1.5, 0.9, 0.65, 0.65, 0.8, 0.8, 0.8]], duz: ["Yıl boyunca aynı", Array(12).fill(1)] };
+// Bölgelerin uydurma ama tipik yıl biçimleri; her birinin ortalaması 1. Ölçüm değildir.
+export const REJIM = {
+  ege: ["Ege ve Akdeniz kıyısı", [2, 2.1, 1.7, 1.3, 0.9, 0.6, 0.4, 0.3, 0.3, 0.4, 0.6, 1.4]], toros: ["Toroslar, karlı Akdeniz", [1.5, 1.6, 1.8, 1.8, 1.4, 0.9, 0.6, 0.4, 0.4, 0.4, 0.5, 0.7]],
+  marmara: ["Marmara", [1.8, 1.9, 1.7, 1.3, 0.9, 0.6, 0.4, 0.3, 0.3, 0.5, 0.8, 1.5]], ic: ["İç Anadolu", [0.9, 1.2, 2, 2.4, 1.7, 0.9, 0.5, 0.3, 0.3, 0.4, 0.6, 0.8]],
+  batikara: ["Batı ve Orta Karadeniz", [1.3, 1.4, 1.8, 1.7, 1.1, 0.8, 0.5, 0.4, 0.5, 0.7, 0.8, 1]], dogukara: ["Doğu Karadeniz", [0.6, 0.6, 1, 1.7, 2.1, 1.7, 1, 0.6, 0.6, 0.7, 0.7, 0.7]],
+  dogu: ["Doğu Anadolu, kar erimesi", [0.45, 0.5, 1.1, 2.5, 2.9, 1.6, 0.7, 0.4, 0.35, 0.45, 0.5, 0.55]], guneydogu: ["Güneydoğu Anadolu", [1.1, 1.4, 2.1, 2.4, 1.8, 0.8, 0.4, 0.3, 0.3, 0.3, 0.4, 0.7]], duz: ["Yıl boyunca aynı", Array(12).fill(1)],
+};
 function akisAlani(i) {
-  const t = tesis(i), rejim = h("select", { id: "rejim" }, Object.entries(REJIM).map(([k, [a]]) => h("option", { value: k }, a))), kutu = h("input", { id: "yil-ort", inputmode: "decimal", value: String(r4(ort(t.akis_m3s))).replace(".", ",") });
-  const uygula = () => { const x = u.sayiOku(kutu.value); if (!(x > 0)) return u.bildir(sayiUyarisi(kutu.value, "Yıllık ortalama akışı pozitif bir sayı olarak yazın."), true); const b = REJIM[rejim.value][1], o = ort(b); u.degistir(() => { t.akis_m3s = b.map((v) => r4(v / o * x)); delete t.sureklilik_m3s; akisiYaz(i); }); u.ciz(); };
-  return [h("div", { class: "alan" }, h("label", { for: "yil-ort" }, "Yıllık ortalama akış"), kutu, h("span", { class: "birim" }, "m³/s")), h("div", { class: "alan genis" }, h("label", { for: "rejim" }, "Akış hangi mevsimde gelir?"), rejim),
-    h("button", { onclick: uygula }, "Aylara dağıt"), h("p", { class: "not", style: "margin-top:12px" }, "Ölçülmüş aylık akım varsa doğrudan yazın, m³/s:"), aylikAlan("akış", t.akis_m3s, () => { delete t.sureklilik_m3s; akisiYaz(i); })];
+  const t = tesis(i), rejim = h("select", { id: "rejim" }, h("option", { value: "", selected: !REJIM[t.rejim] }, "Bölge seçin"), Object.entries(REJIM).map(([k, [a]]) => h("option", { value: k, selected: k === t.rejim }, a))), kutu = h("input", { id: "yil-ort", inputmode: "decimal", value: String(r4(ort(t.akis_m3s))).replace(".", ",") });
+  // Bölge veya ortalama değişince aylar hemen yenilenir; bölge seçili değilse ayların şimdiki biçimi korunur
+  const uygula = () => { const x = u.sayiOku(kutu.value); if (!(x > 0)) return u.bildir(sayiUyarisi(kutu.value, "Yıllık ortalama akışı pozitif bir sayı olarak yazın."), true); const k = rejim.value, b = k ? REJIM[k][1] : t.akis_m3s, o = ort(b); u.degistir(() => { if (k) t.rejim = k; t.akis_m3s = b.map((v) => r4(v / o * x)); delete t.sureklilik_m3s; akisiYaz(i); }); u.ciz(); if (k) u.bildir(`Aylık akış yenilendi: ${REJIM[k][0]}, ortalama ${debiYaz(x)} m³/s.`); };
+  rejim.addEventListener("change", () => { if (rejim.value) uygula(); }); kutu.addEventListener("change", uygula);
+  return [h("div", { class: "alan" }, h("label", { for: "yil-ort" }, "Yıllık ortalama akış"), kutu, h("span", { class: "birim" }, "m³/s")), h("div", { class: "alan genis" }, h("label", { for: "rejim" }, "Aylara dağılım"), rejim),
+    not("Bölge seçince yıllık ortalama, o bölgenin tipik yılına göre aylara dağılır. Ölçülmüş aylık akım varsa aşağıya doğrudan yazın, m³/s:"), aylikAlan("akış", t.akis_m3s, () => { delete t.sureklilik_m3s; delete t.rejim; akisiYaz(i); })];
 }
 function barajAlanlari(i) {
   const t = tesis(i), b = t.baraj, r = p().santraller[i].rezervuar, ustSinir = b.egri ? r4(b.egri.at(-1)[0] - b.dere_kotu_m) : 350;
@@ -210,8 +217,8 @@ export function sihirbazEkrani() {
 // ---- Hidroloji ----
 const akisGrafigi = (t) => cubuk({ baslik: "Aylık ortalama akış", birim: "m³/s", basamak: ort(t.akis_m3s) < 10 ? 2 : 1, seriler: [{ ad: "Akış", renk: RENK.mavi, veri: t.akis_m3s }], cizgi: ["yıl ortalaması", ort(t.akis_m3s)] });
 function sureklilik(dizi, debi, not2) {
-  const n = dizi.length - 1;
-  return egri({ baslik: "Debi süreklilik eğrisi", birim: "m³/s", xBirim: "% zaman", xBasamak: 0, basamak: dizi[Math.round(n / 2)] < 10 ? 2 : 1, seriler: [{ ad: "Debi", renk: RENK.mavi, alan: true, noktalar: dizi.map((q, k) => [100 * k / n, q]) }], yatay: debi ? [["türbin debisi", debi]] : [], dikey: [["%95 güvenilir", 95]], not: not2 });
+  const n = dizi.length - 1, oran = (x) => dizi[Math.round(x * n)];
+  return egri({ baslik: "Debi süreklilik eğrisi", birim: "m³/s", xBirim: "% zaman", xBasamak: 0, basamak: dizi[Math.round(n / 2)] < 10 ? 2 : 1, seriler: [{ ad: "Debi", renk: RENK.mavi, alan: true, noktalar: dizi.map((q, k) => [100 * k / n, q]) }], yatay: debi ? [["türbin debisi", debi]] : [], dikey: [["%95 güvenilir", 95]], not: `Bu eğri, derede en az şu kadar suyun yılın yüzde kaçında aktığını gösterir. Burada yılın yarısında en az ${debiYaz(oran(0.5))}, onda dokuzunda en az ${debiYaz(oran(0.9))} m³/s akar.${debi ? ` Türbin debisi ${debiYaz(debi)} m³/s; gelen su yılın yaklaşık %${sayi(100 * dizi.filter((q) => q >= debi).length / dizi.length)} kadarında buna yeter.` : ""} ${not2}` });
 }
 const aylikSureklilik = (t) => t.sureklilik_m3s ?? t.akis_m3s.toSorted((a, b) => b - a);
 export function hidrolojiEkrani() {
@@ -237,7 +244,7 @@ export function barajEkrani() {
   const para = (tip) => Array.from({ length: 20 }, (_, k) => { const H = b.yukseklik_m * (0.3 + 0.7 * k / 19 * 1.3); return [H, govdeHacmi({ ...b, tip, yukseklik_m: H, tepe_boyu_m: b.tepe_boyu_m * H / b.yukseklik_m }) * birim[tip + "_usd_m3"] / MN]; });
   return [baslik("baraj", "Baraj ve göl", h("button", { onclick: () => u.git("govde") }, "Gövde sağlam mı?"), h("button", { onclick: () => u.git("harita") }, "Haritada göster")), h("div", { style: "margin-top:12px" }, kesit(kesitVerisi()).el),
     h("div", { class: "izgara" }, kart("Gövde", ...barajAlanlari(i), not(`Gövde hacmi yaklaşık ${sayi(govdeHacmi(b) / 1000)} bin m³. ${depoYorumu(r, t)}`)),
-      kart("Rezervuar", alan(r, "min_hm3", { ad: "En az hacim", birim: "hm³", alt: 0 }), alan(r, "maks_hm3", { ad: "En çok hacim", birim: "hm³", alt: 0 }), alan(r, "baslangic_hm3", { ad: "Başlangıç hacmi", birim: "hm³", alt: 0 }), alan(r, "son_min_hm3", { ad: "Dönem sonunda en az", birim: "hm³", alt: 0, bos: true }), not("Dönem sonu boş bırakılırsa başlangıç hacmi kadar su istenir.")),
+      kart("Rezervuar", alan(r, "min_hm3", { ad: "En az hacim", birim: "hm³", alt: 0 }), alan(r, "maks_hm3", { ad: "En çok hacim", birim: "hm³", alt: 0 }), alan(r, "baslangic_hm3", { ad: "Başlangıç hacmi", birim: "hm³", alt: 0 }), alan(r, "son_min_hm3", { ad: "Plan bitince gölde kalacak en az su", birim: "hm³", alt: 0, bos: true, ipucu: "Dönem, planın kapsadığı süredir: 24 saat, hafta veya ay." }), not("Bu değer olmazsa plan, sonrasını düşünmeden bütün suyu harcar. Boş bırakılırsa plan, gölü başladığı kadar dolu bırakır.")),
       kart("Savak ve can suyu", alan(st, "savak_maks_m3s", { ad: "Savak kapasitesi", birim: "m³/s", alt: 0, bos: true }), not("Boş bırakılırsa savak sınırsız sayılır. Gerçek projede savak, en büyük taşkına göre boyutlanır."), h("button", { onclick: () => u.git("taskin") }, "Taşkınla dene"),
         secim("Can suyu", st.can_suyu_yolu ?? "baypas", [["baypas", "Türbinden geçmez"], ["turbin", "Türbinden geçebilir"]], (v) => { st.can_suyu_yolu = v; })), u.ustSantral?.()),
     h("div", { class: "ikili" }, kart(null, kotHacim(i)), kart(null, egri({ baslik: "Yüksekliğe göre gövde maliyeti", birim: "milyon USD", xBirim: "m", seriler: [{ ad: "Beton ağırlık", renk: RENK.mavi, noktalar: para("beton") }, { ad: "Dolgu", renk: RENK.turuncu, noktalar: para("dolgu") }], dikey: [["şimdiki yükseklik", b.yukseklik_m]], not: "Yalnız gövde; dolusavak, batardo ve temel iyileştirme ayrıdır. Dolguda dolusavak ayrı bir yapı olduğu için fark göründüğünden azdır." })))];
@@ -317,15 +324,16 @@ export function izinEkrani() {
   const t = tesis(), s = santral(), r = s.rezervuar, f = sonFizibilite(sira()), yat = f?.yatirim_tl, durum = [["", "Başlamadı"], ["suruyor", "Sürüyor"], ["tamam", "Tamam"], ["sorun", "Sorun var"]], hepsi = IZINLER.flatMap((g) => g.isler), say = (d) => hepsi.filter((x) => (t.izin[x.id] ?? "") === d).length;
   const insaat = 12 * (fiz().ekonomi.insaat_yil ?? 3), isler = [["Şirket, ön etüt, DSİ başvurusu", 0, 8], ["Önlisans", 8, 24], ["Hidroloji ve jeoloji", 8, 12], ["Fizibilite ve ön proje", 14, 10], ["ÇED", 10, 12], ["Arazi ve imar", 14, 18], ["Bağlantı anlaşması", 16, 12], ["Üretim lisansı ve finansman", 30, 6], ["İnşaat", 36, insaat], ["Test ve kabul", 36 + insaat - 2, 4]];
   const son = Math.ceil((38 + insaat) / 12) * 12, EN = 900, sol = 230, x = (a) => sol + a / son * (EN - sol - 10), boy = 26 * isler.length + 30;
-  const ced = [];
+  const ced = [], tamMi = (g) => g.isler.every((x2) => t.izin[x2.id] === "tamam");
   if (r.maks_hm3 >= 10) ced.push("Göl hacmi 10 hm³ ve üzeri: ÇED raporu gerekir (Ek-1)."); else if (r.maks_hm3 >= 1) ced.push("Göl hacmi 1 ile 10 hm³ arasında: ön inceleme listesindedir (Ek-2)."); else ced.push("Göl hacmi 1 hm³'ün altında: depolama eşiği aşılmıyor.");
   if (t.hat.kv >= 154 && t.hat.km >= 15) ced.push("154 kV ve 15 km üzeri hat: hat için de ÇED raporu gerekir (Ek-1)."); else if (t.hat.kv >= 154 && t.hat.km >= 5) ced.push("154 kV ve 5 km üzeri hat: ön inceleme listesindedir (Ek-2).");
-  return [baslik("izin", "İzin ve çevre"),
+  const tumu = say("tamam") === hepsi.length;
+  return [baslik("izin", "İzin ve çevre", h("button", { onclick: () => { u.degistir(() => { for (const x2 of hepsi) t.izin[x2.id] = tumu ? "" : "tamam"; }); u.ciz(); } }, tumu ? "Bütün işaretleri kaldır" : "Bütün izinler onaylandı")),
     h("div", { class: "olculer" }, olcu("Tamam", `${say("tamam")} / ${hepsi.length}`), olcu("Sürüyor", String(say("suruyor"))), olcu("Sorunlu", String(say("sorun"))), yat && olcu("Önlisans teminatı en çok", sayi(0.05 * yat / MN), "milyon TL"), yat && olcu("Lisans sermayesi", sayi(0.2 * yat / MN), "milyon TL")),
     kart("Yaklaşık takvim, ay", svg("svg", { viewBox: `0 0 ${EN} ${boy}`, role: "img", "aria-label": "Yaklaşık proje takvimi" }, Array.from({ length: son / 12 + 1 }, (_, k) => [svg("line", { class: "cizgi", x1: x(12 * k), x2: x(12 * k), y1: 4, y2: boy - 20 }), svg("text", { x: x(12 * k), y: boy - 5, "text-anchor": k * 12 === son ? "end" : "middle" }, `${12 * k}`)]).flat(),
       isler.map(([ad, bas, sure], k) => [svg("text", { x: sol - 10, y: 21 + 26 * k, "text-anchor": "end", style: "font-size:13px;fill:#10262e" }, ad), svg("rect", { x: x(bas), y: 8 + 26 * k, width: x(bas + sure) - x(bas), height: 17, rx: 3, fill: k >= 8 ? RENK.turuncu : RENK.mavi })]).flat()), not("Süreler tipik kabuldür. Mavi: izin ve proje. Turuncu: inşaat ve kabul.")),
     kart("ÇED ön kontrolü", ...ced.map((c) => h("p", {}, c)), not("Eşikler 2022 yönetmeliğinin eklerinden alındı; sonraki değişiklikler doğrulanmadı. Başvurudan önce güncel metni ve kurulu güç eşiğini kontrol edin.")),
-    ...IZINLER.map((g) => kart(g.ad, ...g.isler.map((x2) => {
+    ...IZINLER.map((g) => kart(null, h("div", { class: "ust" }, h("h2", {}, g.ad), h("button", { class: "sag", "aria-label": `${g.ad}: ${tamMi(g) ? "işaretleri kaldır" : "hepsi onaylandı"}`, onclick: () => { const d = tamMi(g) ? "" : "tamam"; u.degistir(() => { for (const x2 of g.isler) t.izin[x2.id] = d; }); u.ciz(); } }, tamMi(g) ? "İşaretleri kaldır" : "Hepsi onaylandı")), ...g.isler.map((x2) => {
       const el = h("select", { "aria-label": `${x2.ad} durumu`, onchange: () => { u.degistir(() => { t.izin[x2.id] = durum[el.selectedIndex][0]; }); u.ciz(); } }, durum.map(([k, a]) => h("option", { selected: k === (t.izin[x2.id] ?? "") }, a)));
       return h("div", { class: "izin" }, h("div", {}, h("b", {}, x2.ad), h("small", {}, x2.not)), el);
     }))), not("Bu liste yol göstericidir, hukuki görüş değildir. Kaynaklar uygulamanın karar belgelerinde yazılıdır.")];

@@ -234,7 +234,7 @@ export function eksen(ag, baraj, seviye, enCok = 3000) {
 // Kabartma görüntüsü: RGBA
 export function kabartma(ag, abarti = 1.3) {
   const { z, en, boy } = ag, p = new Uint8ClampedArray(en * boy * 4);
-  const renkler = [[-1, 150, 186, 200], [0, 176, 200, 160], [300, 205, 213, 170], [900, 226, 217, 180], [1600, 208, 186, 152], [2400, 186, 168, 150], [3200, 226, 224, 222], [5200, 250, 250, 250]];
+  const renkler = [[0, 150, 186, 200], [1, 176, 200, 160], [300, 205, 213, 170], [900, 226, 217, 180], [1600, 208, 186, 152], [2400, 186, 168, 150], [3200, 226, 224, 222], [5200, 250, 250, 250]];
   for (let y = 0; y < boy; y++) {
     const olcek = abarti / (2 * satirBoyu(ag, y)), ust = Math.max(0, y - 1) * en, alt = Math.min(boy - 1, y + 1) * en;
     for (let x = 0; x < en; x++) {
@@ -243,7 +243,7 @@ export function kabartma(ag, abarti = 1.3) {
       const isik = (0.55 * gx + 0.55 * gy + 0.63) / Math.sqrt(1 + gx * gx + gy * gy) / 0.63;  // kuzeybatıdan
       let i = 0;
       while (i < renkler.length - 2 && v > renkler[i + 1][0]) i++;
-      const [h0, ...a] = renkler[i], [h1, ...b] = renkler[i + 1], t = Math.min(1, Math.max(0, (v - h0) / (h1 - h0))), g = v < 0 ? 1 : 0.52 + 0.48 * Math.min(1.35, Math.max(0, isik));
+      const [h0, ...a] = renkler[i], [h1, ...b] = renkler[i + 1], t = Math.min(1, Math.max(0, (v - h0) / (h1 - h0))), g = v <= 0 ? 1 : 0.52 + 0.48 * Math.min(1.35, Math.max(0, isik));
       for (let k = 0; k < 3; k++) p[4 * c + k] = (a[k] + (b[k] - a[k]) * t) * g;
       p[4 * c + 3] = 255;
     }

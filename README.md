@@ -132,6 +132,7 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Türbin ve ünite kuralları](docs/kararlar/0005-makine.md)
 - [Fiyat tahmini](docs/kararlar/0006-fiyat-tahmini.md)
 - [Harita ve akış tahmini](docs/kararlar/0007-harita.md)
+- [Eksik değerlerin hesabı ve tahmini](docs/kararlar/0036-eksik-deger-onerileri.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme
