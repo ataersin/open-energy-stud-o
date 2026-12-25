@@ -7,7 +7,7 @@ import pytest
 
 from hesplan import havza, havza_verimi
 from hesplan.denetim import SenaryoHatasi
-from hesplan.uygulama import cevrim_ici
+from hesplan.uygulama import cevrim_ici, sunucu
 
 
 def test_havza_toplami_yayimlanan_toplamdir():
@@ -121,3 +121,50 @@ def test_glofasta_akarsu_yoksa(monkeypatch):
     _sahte_glofas(monkeypatch, {})
     with pytest.raises(SenaryoHatasi, match="akarsu debisi yok"):
         cevrim_ici.akarsu_hucresi(38.0, 40.0, 10.0)
+
+
+def test_buyuk_havzada_cikis_noktasi_degil_butun_alan_kullanilir():
+    # Biri Kızılırmak'ın (79,1 mm), biri Meriç'in (1,6 km3 / 14.486 km2 = 110,5 mm) örnek noktası
+    noktalar = [(39.2, 36.2), (41.3, 26.7)]
+    kot = sum(havza_verimi.hucre_kotu(*n) for n in noktalar) / 2
+    r = havza_verimi.havza_akisi(noktalar, 94, kot)
+    assert r["havza_mm"] == pytest.approx((79.1 + 110.5) / 2, rel=0.01)
+    assert r["kot_kat"] == pytest.approx(1) and r["kot_farki_m"] == pytest.approx(0)
+    # Yurt dışındaki nokta ortalamaya girmez; hepsi dışarıdaysa DSİ değeri yoktur
+    assert havza_verimi.havza_akisi([(39.2, 36.2), (48, 11)], 94, 0)["havza_mm"] == pytest.approx(
+        79.1, rel=0.01
+    )
+    assert havza_verimi.havza_akisi([(48.0, 11.0)], 94, 500) is None
+
+
+@pytest.mark.parametrize("fark, kat", [(500, 1.6487), (-250, 0.7788), (3000, 2), (-3000, 0.5)])
+def test_hucresinden_yuksek_havza_daha_cok_akar(fark, kat):
+    nokta = (39.2, 36.2)
+    duz = havza_verimi.akis_derinligi(*nokta, 94)["akis_mm"]
+    r = havza_verimi.havza_akisi([nokta], 94, havza_verimi.hucre_kotu(*nokta) + fark)
+    assert r["akis_mm"] / duz == pytest.approx(kat, rel=1e-3)
+
+
+def test_hucre_kotu_nasanin_verdigidir():
+    # NASA POWER yanıtlarından: 37,5 K 26,875 D 47 m; 37,5 K 27,5 D 204 m; tablo dışı yer en yakınını alır
+    assert havza_verimi.hucre_kotu(37.5, 26.875) == 47
+    assert havza_verimi.hucre_kotu(37.6, 27.4) == 204
+    assert havza_verimi.hucre_kotu(37.5, 26.3) == 47
+
+
+def test_sunucu_havza_noktalarini_kullanir_ve_denetler():
+    ortak = {
+        "yagis_mm": [50.0] * 12,
+        "sicaklik": [0, 1, 5, 10, 14, 18, 22, 22, 17, 12, 6, 2],
+        "enlem": 39.2,
+        "boylam": 36.2,
+        "alan_km2": 100.0,
+        "olcum_kotu": 1200.0,
+        "hedef_kot": havza_verimi.hucre_kotu(39.2, 36.2) + 500,
+    }
+    akis = sunucu.ISLEMLER["akis"]
+    tek, alan = akis(ortak), akis(ortak | {"havza_noktalari": [[39.2, 36.2]]})
+    assert alan["ortalama_m3s"] / tek["ortalama_m3s"] == pytest.approx(1.6487, rel=1e-3)
+    for bozuk in ("x", [[39.2]], [[39.2, "a"]], [[39.2, 36.2]] * 201):
+        with pytest.raises(SenaryoHatasi):
+            akis(ortak | {"havza_noktalari": bozuk})

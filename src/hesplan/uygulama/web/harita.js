@@ -1,6 +1,6 @@
 // Harita ekranı: araziyi gösterir, baraj kurdurur, bulunanları santral modeline çevirir.
 // Kurallar: docs/kararlar/0007-harita.md
-import { boylamOf, enlemOf, kabartma, pikselBoyu, pikselX, pikselY } from "./arazi.js";
+import { alanOrnekleri, boylamOf, enlemOf, kabartma, pikselBoyu, pikselX, pikselY } from "./arazi.js";
 import { h, sayi } from "./grafik.js";
 import { golKarti, dolumGirdisi } from "./gol.js";
 import { ucBoyut } from "./uc_boyut.js";
@@ -314,6 +314,10 @@ export function kayitliBaraj(barajlar, secili, enlem, boylam) {
   const yakin = (liste, km) => liste.filter((b) => b?.[5]).map((b) => [uzaklik(b[1], b[2], enlem, boylam), b]).filter(([x]) => x < km).sort((a, b) => a[0] - b[0])[0]?.[1];
   return yakin(secili ?? [], seciliYer) ?? yakin(barajlar.filter((b) => b[3] === "baraj"), ayniYer);
 }
+// Yağış alanının içine yayılmış yerler, [enlem, boylam]: akış tek noktadan değil bütün alandan bulunur (0045)
+const havzaNoktalari = (g) => alanOrnekleri(g.genisAg, g.baraj.maske).map(([x, y]) => agYer(g.genisAg, x, y).map((a) => +a.toFixed(3)));
+const havzaOrtasi = (d) => d.havza_noktalari?.length ? { enlem: ort2(d.havza_noktalari, 0), boylam: ort2(d.havza_noktalari, 1) } : { enlem: d.enlem, boylam: d.boylam };
+const ort2 = (n, k) => n.reduce((a, x) => a + x[k], 0) / n.length;
 const barajKoy = async (enlem, boylam) => { await mesgulken("Yağış alanı ve göl hesaplanıyor", async (bekle) => {
   gecici = {};
   const g = await bekle(hazirla(enlem, boylam, Math.round(Math.min(48, Math.max(8, 9 * 2 ** (13 - gorunum.zoom)))))), no = harita().barajlar.length + 1;
@@ -323,7 +327,7 @@ const barajKoy = async (enlem, boylam) => { await mesgulken("Yağış alanı ve 
   const kayitli = kayitliBaraj(mevcut?.barajlar ?? [], mevcutSecili && [mevcutSecili, esi(mevcutSecili)], g.enlem, g.boylam);
   if (kayitli) { m = Math.max(5, Math.round(KAYITTAN_SU * kayitli[5])); gol = await bekle(golHesapla(m)); }
   while (!kayitli && (!gol.kret_m || gol.gol_tasti) && m > 5) { m = Math.max(5, Math.round(0.7 * m)); gol = await bekle(golHesapla(m, false)); }
-  yaz((p) => p.barajlar.push({ ad: `Baraj ${no}`, enlem: g.enlem, boylam: g.boylam, dere_kotu_m: g.baraj.kot, alan_km2: g.baraj.alan_km2, ortalama_kot_m: g.baraj.ortalama_m, alan_eksik: g.baraj.kenarda, ...(g.baraj.yatakGizli ? { yatak_gizli: true } : {}), cozunurluk_m: pikselBoyu(g.enlem, g.genisAg.zoom), en_az_oran: 0.6, santral: null, ...gol }));
+  yaz((p) => p.barajlar.push({ ad: `Baraj ${no}`, enlem: g.enlem, boylam: g.boylam, dere_kotu_m: g.baraj.kot, alan_km2: g.baraj.alan_km2, ortalama_kot_m: g.baraj.ortalama_m, havza_noktalari: havzaNoktalari(g), alan_eksik: g.baraj.kenarda, ...(g.baraj.yatakGizli ? { yatak_gizli: true } : {}), cozunurluk_m: pikselBoyu(g.enlem, g.genisAg.zoom), en_az_oran: 0.6, santral: null, ...gol }));
   secili = harita().barajlar.length - 1; kip = "gez"; yeni = true; mevcutSecili = null;
   if (kayitli && (!gol.kret_m || gol.gol_tasti)) kayitUyarisi = `Kayıttaki ${sayi(kayitli[5])} m yükseklik (su derinliği yaklaşık ${sayi(m)} m) bu noktada araziye uymuyor: ${golSorunu(gol)} Yüksekliği azaltın veya baraj yerini kaydırın.`;
 }); if (yeni) { yeni = false; await iklimAl(); if (kayitUyarisi) { u.bildir(kayitUyarisi, true); kayitUyarisi = ""; } } };
@@ -353,11 +357,11 @@ const boruCapi = (q, boy, dusu) => Math.ceil(10 * Math.max(0.2, Math.sqrt(q / Ma
 const tipSec = (dusu) => dusu > 300 ? "pelton" : dusu > 35 ? "francis" : "kaplan";
 async function akisHesapla(d, bekle = u.bekci()) {
   const { yagis_mm, sicaklik, kot_m } = d.iklim;
-  const akis = await bekle(u.istek("akis", { yagis_mm, sicaklik, olcum_kotu: kot_m, hedef_kot: d.ortalama_kot_m, enlem: d.enlem, boylam: d.boylam, alan_km2: d.alan_km2 }));
+  const akis = await bekle(u.istek("akis", { yagis_mm, sicaklik, olcum_kotu: kot_m, hedef_kot: d.ortalama_kot_m, enlem: d.enlem, boylam: d.boylam, alan_km2: d.alan_km2, ...(d.havza_noktalari?.length ? { havza_noktalari: d.havza_noktalari } : {}) }));
   yaz(() => { d.akis = akis; });
 }
 const iklimAl = () => mesgulken("Uzun yıllar yağış ve sıcaklığı alınıyor", async (bekle) => {
-  const d = baraj(), iklim = await bekle(u.istek("iklim", { enlem: d.enlem, boylam: d.boylam }));
+  const d = baraj(), iklim = await bekle(u.istek("iklim", havzaOrtasi(d)));
   yaz(() => { d.iklim = { ...iklim, kaynak: "NASA POWER" }; });
   await akisHesapla(d, bekle);
   await glofasAl(d, bekle);
@@ -550,7 +554,7 @@ function akisBolumu(d, b) {
   const sec = h("select", { id: "h-kaynak", onchange: () => { yaz(() => { d.akis_kaynagi = sec.value; }); panelCiz(); } }, h("option", { value: "yagis" }, a.havza ? "DSİ havza akışından" : "Yağıştan tahmin"), h("option", { value: "glofas", selected: d.akis_kaynagi === "glofas" }, "GloFAS modeli"));
   return [
     h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Ortalama akış"), h("b", {}, debiYaz(b.ort)), " m³/s"), h("div", {}, h("span", {}, d.akis_kaynagi === "glofas" && d.glofas ? `${a.havza ? "DSİ" : "Turc"} hesabının aralığı` : "Olabileceği aralık"), h("b", {}, `${debiYaz(alt)}-${debiYaz(ust)}`), " m³/s")),
-    a.havza ? h("p", { class: "not" }, `Yağış alanı ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km² x yılda ${sayi(a.akis_mm)} mm akış. DSİ'nin yayımladığı havza ortalamalarından buraya ${sayi(a.havza.havza_mm)} mm düşüyor (en yakın dört örnek noktanın ağırlıklı ortalaması, en yakını ${a.havza.havza}); bu yerin yağışı ve sıcaklığına göre ${sayi(a.havza.yerel_kat, 2)} ile çarpıldı. Yalnız yağıştan hesap ${sayi(a.turc_mm)} mm verirdi. Aylara dağılım yağış ve kardan (${i.kaynak}).`) : h("p", { class: "not" }, `Yıllık yağış ${sayi(a.yagis_mm)} mm, bunun %${sayi(100 * a.akis_orani)} kadarı akışa geçiyor. Kaynak: ${i.kaynak}.`),
+    a.havza ? h("p", { class: "not" }, `Yağış alanı ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km² x yılda ${sayi(a.akis_mm)} mm akış. DSİ'nin yayımladığı havza ortalamalarından buraya ${sayi(a.havza.havza_mm)} mm düşüyor (en yakını ${a.havza.havza}); yağış ve sıcaklığa göre ${sayi(a.havza.yerel_kat, 2)} ile çarpıldı.${a.havza.kot_kat ? ` Yağış alanı, yağışın alındığı 50 km'lik hücrelerden ${sayi(Math.abs(a.havza.kot_farki_m))} m ${a.havza.kot_farki_m >= 0 ? "yüksek" : "alçak"}; bunun için ${sayi(a.havza.kot_kat, 2)} ile çarpıldı.` : ""} Yalnız yağıştan hesap ${sayi(a.turc_mm)} mm verirdi. Aylara dağılım yağış ve kardan (${i.kaynak}).`) : h("p", { class: "not" }, `Yıllık yağış ${sayi(a.yagis_mm)} mm, bunun %${sayi(100 * a.akis_orani)} kadarı akışa geçiyor. Kaynak: ${i.kaynak}.`),
     a.yagistan_cok && h("p", { class: "bilgi" }, `Hesaplanan akış (${sayi(a.akis_mm)} mm) yıllık yağıştan (${sayi(a.yagis_mm)} mm) çok. Ya yağış düşük, ya da dere dışarıdan besleniyor. Yağışı denetleyin veya akışı elle yazın.`),
     h("p", { class: "not" }, "Ölçülmüş akım varsa her zaman onu kullanın. Büyük kaynakların beslediği kireçtaşı vadilerinde (Toroslar, Munzur) gerçek akış bu aralığın çok üstünde olabilir."),
     d.glofas && h("p", { class: oran > 3 || oran < 1 / 3 ? "bilgi" : "not" }, `Karşılaştırma: GloFAS modeli ${sayi(d.glofas.ortalama_m3s, 2)} m³/s veriyor (${d.glofas.yillar}).${d.glofas.hucre?.tasindi ? " Çevredeki dokuz hücreden, debisi bu hesaba en yakın komşu seçildi; aynı akarsu olduğu kesin değildir ve yakınlık kısmen bu seçimden gelir." : ""}` + (oran > 3 || oran < 1 / 3 ? " İkisi çok farklı; 5 km'lik hücre başka bir akarsuya denk gelmiş olabilir." : "")),

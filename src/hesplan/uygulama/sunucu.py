@@ -41,6 +41,7 @@ from hesplan import (
     yagis_akis,
     yagmur_kar,
 )
+from hesplan.denetim import _sayi
 from hesplan.iptal import Iptal, izle
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
@@ -208,7 +209,24 @@ def _belge_yaz(istek):
 
 def _akis(i):
     sicaklik = havza.sicaklik_tasi(i["sicaklik"], i["olcum_kotu"], i["hedef_kot"])
-    return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"], i.get("boylam"))
+    noktalar = i.get("havza_noktalari")
+    if noktalar is not None:
+        if not isinstance(noktalar, list) or len(noktalar) > havza_verimi.EN_COK_NOKTA:
+            raise SenaryoHatasi("Yağış alanının noktaları okunamadı")
+        for n in noktalar:
+            if not isinstance(n, list) or len(n) != 2:
+                raise SenaryoHatasi("Yağış alanının noktaları okunamadı")
+            for x in n:
+                _sayi("Yağış alanının noktası", x)
+    return havza.aylik_akis(
+        i["yagis_mm"],
+        sicaklik,
+        i["enlem"],
+        i["alan_km2"],
+        i.get("boylam"),
+        noktalar,
+        i["hedef_kot"],
+    )
 
 
 def _havza_akisi(i: dict) -> float:

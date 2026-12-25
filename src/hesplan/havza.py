@@ -79,11 +79,15 @@ def aylik_akis(
     enlem: float,
     alan_km2: float,
     boylam: float | None = None,
+    noktalar: list[tuple[float, float]] | None = None,
+    ortalama_kot_m: float | None = None,
 ) -> dict:
     """Aylık ortalama debi (m3/s). Aylara dağılım, kar ve zemin nemini izleyen aylık su bütçesinden gelir.
 
     Boylam verilirse yıllık toplam, havzanın DSİ'ce yayımlanan ortalama akışından bulunur (0042);
-    verilmezse veya yer Türkiye dışındaysa yağıştan (Turc). Hiç yağış yoksa akış da yoktur. Havza
+    verilmezse veya yer Türkiye dışındaysa yağıştan (Turc). Hiç yağış yoksa akış da yoktur.
+    Yağış alanına yayılmış noktalar ve alanın ortalama kotu da verilirse tek yer yerine bütün alan
+    kullanılır (0045). Havza
     ortalaması yazılan yağıştan çok akış verirse `yagistan_cok` doğrudur: ya yağış düşük yazılmıştır
     ya da havza dışarıdan (kaynak, kar rüzgârı, su aktarımı) besleniyordur."""
     for ad, seri in (("Aylık yağış", yagis_mm), ("Aylık sıcaklık", sicaklik)):
@@ -98,11 +102,12 @@ def aylik_akis(
     yillik = sum(yagis_mm)
     ort = sum(t * g for t, g in zip(sicaklik, AY_GUN, strict=True)) / sum(AY_GUN)
     turc_mm = yillik - turc_buharlasma_mm(yillik, ort)
-    havza = (
-        None
-        if boylam is None or yillik <= 0
-        else havza_verimi.akis_derinligi(enlem, boylam, turc_mm)
-    )
+    havza = None
+    if boylam is not None and yillik > 0:
+        if noktalar and ortalama_kot_m is not None:
+            havza = havza_verimi.havza_akisi(noktalar, turc_mm, ortalama_kot_m)
+        else:
+            havza = havza_verimi.akis_derinligi(enlem, boylam, turc_mm)
     akis_mm = havza["akis_mm"] if havza else turc_mm
     alt, ust = havza_verimi.ARALIK if havza else (1 - BELIRSIZLIK, 1 + BELIRSIZLIK)
 
