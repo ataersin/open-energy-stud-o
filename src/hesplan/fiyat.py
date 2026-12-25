@@ -847,6 +847,20 @@ def _kes(g: Gecmis, n: int) -> Gecmis:
     )
 
 
+def _kullanilan_ek(g: Gecmis, yontem: str, gun: int) -> list[str]:
+    """Seçilen yöntemin bu tahminde gerçekten kullandığı ek veriler; yüklenmiş olması yetmez."""
+    etkenler = list(g.etken) if yontem in ("kapsamli", "birlesim") else []
+    pencereler = {
+        "kapsamli": list(PENCERELER),
+        "butun_saatler": [p + 7 for p, _ in GENIS_PENCERELER],
+    }
+    pencereler["birlesim"] = pencereler["kapsamli"] + pencereler["butun_saatler"]
+    n = len(g.fiyat)
+    if any(_saatlik_dizi(g, min(n, p), gun)[0] is not None for p in pencereler.get(yontem, [])):
+        etkenler += list(g.saatlik)
+    return etkenler
+
+
 def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
     """Yöntemleri geçmişte dener, ortalama hatası en küçük olanla tahmin yapar."""
     n = len(g.fiyat)
@@ -875,11 +889,13 @@ def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
     mae = {ad: float(np.abs(h).mean()) for ad, h in hatalar.items()}
     istenen = g.ayar.get("yontem")
     if istenen in YONTEMLER and istenen in _uygun_yontemler(n, ufuk_gun):
-        secilen = istenen
+        secilen, secim = istenen, "istenen"
     elif ufuk_gun > 62:  # aylar sonrası için son günlerin değil, mevsimin ortalaması anlamlıdır
-        secilen = "profil"
+        secilen, secim = "profil", "uzun_donem"
+    elif mae:
+        secilen, secim = min(mae, key=mae.get), "deneme"
     else:
-        secilen = min(mae, key=mae.get) if mae else "haftalar"
+        secilen, secim = "haftalar", "kisa_gecmis"
     katki = []
     ham = YONTEMLER[secilen][1](g, ufuk_gun)
     if secilen in ("kapsamli", "birlesim"):  # açıklama, kapsamlı modelin katkılarıdır
@@ -895,6 +911,12 @@ def tahmin_et(g: Gecmis, ufuk_gun: int) -> dict:
         "baslangic": g.son.isoformat(timespec="minutes"),
         "tahmin": tahmin.ravel().tolist(),
         "yontem": YONTEMLER[secilen][0],
+        "secim": secim,
+        # Kullanıcının seçtiği ama bu geçmiş ve süreye uymayan yöntem
+        "uymayan_yontem": YONTEMLER[istenen][0]
+        if istenen in YONTEMLER and secim != "istenen"
+        else None,
+        "kullanilan_ek": _kullanilan_ek(g, secilen, ufuk_gun),
         "yontemler": sorted(([YONTEMLER[ad][0], x] for ad, x in mae.items()), key=lambda x: x[1]),
         "deneme_sayisi": len(kesimler) if mae else 0,
         "mae": mae.get(secilen),

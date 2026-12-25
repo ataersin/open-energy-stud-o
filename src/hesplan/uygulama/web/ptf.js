@@ -80,6 +80,8 @@ function fiyatRengi(x, enAz, enCok) {
   const o = enCok > enAz ? 2 * (x - enAz) / (enCok - enAz) - 1 : 0;
   return `background:rgba(${o > 0 ? "194,81,12" : "26,120,160"},${(0.38 * Math.abs(o)).toFixed(2)})`;
 }
+// Aralık kesin sınır değildir; ne kadar tuttuğu yalnız ölçüldüyse yazılır
+const aralikNotu = (r) => !r.p10 ? "Geçmiş, denemeye yetmeyecek kadar kısa; bu yüzden düşük ve yüksek tahmin verilemiyor." : `Düşük ve yüksek tahmin (P10, P90) geçmiş denemelerdeki yanılmalardan bulunur; fiyatın onda sekiz olasılıkla bu arada kalması beklenir, kesin sınır değildir. ${r.kapsama != null ? `${r.deneme_sayisi} denemede saatlerin ${yuzde(r.kapsama)} kadarı aralıkta kaldı.` : `Yalnız ${r.deneme_sayisi} deneme yapılabildi, aralığın ne kadar tuttuğu ölçülemedi.`}`;
 // Tahminin tablosu: 1 günde her saatin aralığı, 3 ve 7 günde saat x gün, daha uzunda gün gün ortalama
 function tahminTablosu(p, r, son) {
   const n = r.tahmin.length / 24, t = r.tahmin, enAz = t.reduce((x, y) => Math.min(x, y)), enCok = t.reduce((x, y) => Math.max(x, y)), gunler = Array.from({ length: n }, (_, i) => gunEkle(son, i)), gecmisi = (g) => p.fiyat_tl_mwh.at(-24 * g) === undefined ? null : p.fiyat_tl_mwh.slice(p.fiyat_tl_mwh.length - 24 * g).slice(0, 24);
@@ -87,10 +89,10 @@ function tahminTablosu(p, r, son) {
   let govde, baslikSatiri, csv, aciklama;
   if (n === 1) {
     const dun = gecmisi(1), hafta = gecmisi(7), pahali = new Set(t.map((x, i) => [x, i]).sort((a, b) => b[0] - a[0]).slice(0, 8).map((x) => x[1]));
-    baslikSatiri = ["Saat", "Tahmin", ...(r.p10 ? ["En az", "En çok"] : []), "Son bilinen gün", "Geçen hafta aynı gün", "Pahalı 8 saat"];
+    baslikSatiri = ["Saat", "Tahmin", ...(r.p10 ? ["Düşük tahmin (P10)", "Yüksek tahmin (P90)"] : []), "Son bilinen gün", "Geçen hafta aynı gün", "Pahalı 8 saat"];
     const satirlar = SAATLER.map((s, i) => [s, t[i], ...(r.p10 ? [r.p10[i], r.p90[i]] : []), dun[i], hafta[i], pahali.has(i) ? "●" : ""]);
     govde = satirlar.map((s) => h("tr", {}, s.map((x, k) => k === 1 ? hucre(x) : h("td", {}, typeof x === "number" ? sayi(x) : x))));
-    csv = satirlar; aciklama = r.p10 ? "En az ve en çok: gerçek fiyat, on denemenin yaklaşık sekizinde bu iki sayının arasında kalır." : "Geçmiş kısa olduğu için en az ve en çok değer verilemiyor.";
+    csv = satirlar; aciklama = aralikNotu(r);
   } else if (n <= 7) {
     const dizi = (f) => gunler.map((_, g) => f(t.slice(24 * g, 24 * g + 24)));
     baslikSatiri = ["Saat", ...gunler.map((g) => `${GUN_ADI(g)} ${g.slice(8)}.${g.slice(5, 7)}`)];
@@ -107,16 +109,21 @@ function tahminTablosu(p, r, son) {
   return kart(`Tahmin tablosu: ${tarihYaz(gunler[0])}${n > 1 ? ` - ${tarihYaz(gunler.at(-1))}` : ` ${GUN_ADI(gunler[0])}`}, TL/MWh`, h("div", { class: `tablo${n > 7 ? " uzun" : ""}`, id: "ptf-tablo" }, h("table", {}, bas(baslikSatiri), h("tbody", {}, govde))), not(aciklama), h("button", { onclick: indir }, "Excel tablosu yaz"));
 }
 const YONTEM_ANLAMI = [["Kapsamlı", "Her saat için ayrı bir denklem kurar. Son günlerin fiyatına, hafta gününe, tatile, mevsime ve verdiyseniz gaz, talep, su, kur, yük, rüzgâr ve güneşe bakar."], ["Bütün saatler", "Bir saatin fiyatını, önceki günlerin 24 saatinin hepsinden öğrenir."], ["Birleşim", "Üç hesabın ağırlıklı ortalamasını alır; biri yanılınca öbürleri dengeler."], ["Regresyon", "Aynı saatin 1, 2, 3 ve 7 gün önceki fiyatından ve dünün özetinden denklem kurar."], ["Benzer gün", "Salı-cuma için dünü, öbür günler için geçen haftanın aynı gününü kopyalar."], ["Son dört hafta", "Son dört haftanın aynı gününün ortalamasını alır."], ["Mevsim", "Yılın aynı ayının hafta içi, cumartesi ve pazar ortalamasını, son sekiz haftanın fiyat düzeyine getirir."]];
+function ekNotu(p, r, ek) {
+  if (!ek.length) return "Yalnız fiyat geçmişi var. Aşağıdan yarının yük, rüzgâr ve güneş tahminini ekleyebilirsiniz; işe yarayıp yaramadığı sınav sonucunda görünür.";
+  const adlar = (l) => l.map((x) => x[1]).join(", "), kullanilan = ek.filter(([k]) => r?.kullanilan_ek.includes(k)), duran = ek.filter((x) => !kullanilan.includes(x));
+  return `${p.sentetik ? "Uydurma ek" : "Ek"} veriler. ${kullanilan.length ? `Bu tahminde kullanılan: ${adlar(kullanilan)}. ` : ""}${duran.length ? `Yüklü ama bu tahminde kullanılmayan: ${adlar(duran)}.` : ""}`;
+}
 function nasil(p, r) {
   const adim = (b, m) => h("li", {}, h("b", {}, b + " "), m), basit = r?.yontemler.find(([ad]) => ad.startsWith("Benzer gün")), anlam = r && YONTEM_ANLAMI.find(([ad]) => r.yontem.startsWith(ad))?.[1];
-  const ek = p && [...SAATLIK.filter(([k]) => p.saatlik?.[k]).map(([, a]) => `${a} tahmini`), ...ETKENLER.filter(([k]) => p.etken?.degerler?.[k]).map(([, a]) => a.toLocaleLowerCase("tr"))];
+  const ek = p && [...SAATLIK.filter(([k]) => p.saatlik?.[k]).map(([k, a]) => [k, `${a} tahmini`]), ...ETKENLER.filter(([k]) => p.etken?.degerler?.[k]).map(([k, a]) => [k, a.toLocaleLowerCase("tr")])];
   return kart("Bu tahmin nasıl yapılıyor?", h("ol", { id: "ptf-nasil" },
     adim("Geçmişe bakar.", p ? `${p.sentetik ? "Uydurma" : p.kaynak === "epias" ? "EPİAŞ'tan alınan" : "Yüklediğiniz"} ${sayi(p.fiyat_tl_mwh.length / 24)} günün saatlik fiyatı okunur.` : "EPİAŞ'ın yayımladığı saatlik fiyat geçmişini siz yüklersiniz."),
-    adim("Kendini sınar.", r?.deneme_sayisi ? `Geçmişten ${r.deneme_sayisi} gün seçer. O günü bilmiyormuş gibi, yalnız öncesine bakarak tahmin eder ve gerçek fiyatla karşılaştırır.` : "Geçmişteki günleri, yalnız öncesine bakarak tahmin eder ve gerçek fiyatla karşılaştırır."),
-    adim("Yöntemi seçer.", r ? `${p.ayar?.yontem ? "Yöntemi siz seçtiniz" : r.tahmin.length > 62 * 24 ? "62 günden uzun tahminde her zaman mevsim ortalaması kullanılır" : "En az yanılan yöntem kullanılır"}: ${r.yontem.replace(/ \(.*/, "")}. ${anlam ?? ""}` : "Yedi yöntemden en az yanılanı kullanır."),
-    adim("Hata payını yazar.", r?.mae != null ? `Denemelerde bir saatte ortalama ${sayi(r.mae)} TL/MWh yanıldı${basit && r.mae < basit[1] ? `; yalnız eski günü kopyalasaydı ${sayi(basit[1])} TL/MWh yanılacaktı` : ""}.` : "Tablodaki en az ve en çok fiyat, bu denemelerdeki yanılmalardan bulunur."),
+    adim("Kendini sınar.", r?.deneme_sayisi ? `Geçmişten ${r.deneme_sayisi} gün seçer. O günü bilmiyormuş gibi, yalnız öncesine bakarak tahmin eder ve gerçek fiyatla karşılaştırır.` : r ? "Geçmiş kısa olduğu için deneme yapılamadı." : "Geçmişteki günleri, yalnız öncesine bakarak tahmin eder ve gerçek fiyatla karşılaştırır."),
+    adim("Yöntemi seçer.", r ? `${r.uymayan_yontem ? `Seçtiğiniz yöntem (${r.uymayan_yontem.replace(/ \(.*/, "")}) bu geçmiş ve süreye uymuyor. ` : ""}${{ istenen: "Yöntemi siz seçtiniz", uzun_donem: "62 günden uzun tahminde mevsim ortalaması kullanılır", deneme: "En az yanılan yöntem kullanılır", kisa_gecmis: "Geçmiş yöntemleri denemeye yetmiyor, deneme yapılmadan basit yöntem kullanılır" }[r.secim]}: ${r.yontem.replace(/ \(.*/, "")}. ${anlam ?? ""}` : "Yedi yöntemden en az yanılanı kullanır."),
+    adim("Hata payını yazar.", r?.mae != null ? `Denemelerde bir saatte ortalama ${sayi(r.mae)} TL/MWh yanıldı${basit && r.mae < basit[1] ? `; yalnız eski günü kopyalasaydı ${sayi(basit[1])} TL/MWh yanılacaktı` : ""}.` : r ? "Bu yöntem denenemediği için hata payı bilinmiyor." : "Denemelerdeki ortalama yanılmayı ve buradan bulunan düşük ve yüksek tahmini yazar."),
     adim("Sınırı uygular.", `Resmî tatiller ayrıca hesaba katılır. Fiyat ${p?.ayar?.tavan_tl_mwh ? `yazılı tavanı (${sayi(p.ayar.tavan_tl_mwh)} TL/MWh)` : "tavanı"} geçemez.`)),
-    p && not(ek.length ? `${p.sentetik ? "Uydurma" : "Yüklediğiniz"} ek veriler: ${ek.join(", ")}.` : "Yalnız fiyat geçmişi var. Aşağıdan yarının yük, rüzgâr ve güneş tahminini eklerseniz tahmin güçlenir; fiyatı en çok bunlar oynatır."),
+    p && not(ekNotu(p, r, ek)),
     r && r.yontemler.length > 1 && h("details", {}, h("summary", {}, "Yöntemlerin sınav sonucu"), tablo(["Yöntem", "Ortalama yanılma, TL/MWh"], r.yontemler.map(([ad, x]) => [ad.replace(/ \(.*/, ""), sayi(x)]))));
 }
 

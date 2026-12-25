@@ -1924,6 +1924,10 @@ def test_ptf_tahmini_tablosu(sayfa):
     pahali = [t[0] for t, s in zip(sayilar, satirlar, strict=True) if "●" in s[-1]]
     assert sorted(pahali) == sorted(t[0] for t in sayilar)[-8:]
     expect(main.locator("#ptf-nasil")).to_contain_text("ortalama")
+    expect(tablo.locator("thead")).to_contain_text("P10")
+    main.get_by_label("Tahmin süresi").select_option("3")
+    expect(tablo.locator("thead th")).to_have_count(4, timeout=30_000)
+    expect(tablo.locator("tbody tr")).to_have_count(27)
     main.get_by_label("Tahmin süresi").select_option("7")
     expect(tablo.locator("thead th")).to_have_count(8, timeout=30_000)
     expect(tablo.locator("tbody tr")).to_have_count(27)  # 24 saat, ortalama, en ucuz, en pahalı
