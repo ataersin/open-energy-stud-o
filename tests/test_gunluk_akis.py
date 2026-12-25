@@ -92,6 +92,7 @@ def test_akis_duyarliligi_butun_yillari_kaydirir(savak_maks):
     g["santral"]["savak_maks_m3s"] = savak_maks
     r, yan = f.fizibilite(g), 0.0625 / 0.32
     orta = 1 - 2 * yan
+    assert r["savak_yetmeyen_kat"] == (savak_maks and pytest.approx(1.96))
     assert r["enerji_mwh"] == pytest.approx(9.21875 * 0.8829 * 8760, rel=1e-6)
     ad, az, cok = r["tornado"][0]
     assert ad == "Akış, %40"
@@ -131,6 +132,20 @@ def test_tasarim_ayni_boyutta_fizibiliteyle_ayni_npvyi_verir(dusu):
     assert len(kesin) >= 4
     assert t["en_iyi"]["debi_m3s"] == max(kesin, key=kesin.get)
     assert t["en_iyi"]["npv_tl"] >= t["simdiki"]["npv_tl"]
+
+
+def test_tasarim_boru_capinda_da_fizibiliteyle_ayni():
+    g = girdi(akis_degisim={"bolge": "ege"})
+    makine = {"turbin_tipi": "francis", "unite_sayisi": 1, "boru_boyu_m": 1500, "boru_capi_m": 2.0}
+    g["santral"] |= {"makine": makine}
+    t, kesin = f.tasarim(g), []
+    for n in (n for n in t["noktalar"] if n["tam"]):
+        boyut = {"turbin_maks_m3s": n["debi_m3s"], "makine": makine | {"boru_capi_m": n["cap_m"]}}
+        npv = f.fizibilite(g | {"santral": g["santral"] | boyut})["ekonomi"]["npv_tl"]
+        assert n["npv_tl"] == pytest.approx(npv, rel=1e-6)
+        kesin.append((npv, n["debi_m3s"], n["cap_m"]))
+    assert len({cap for _, _, cap in kesin}) >= 3
+    assert (t["en_iyi"]["debi_m3s"], t["en_iyi"]["cap_m"]) == max(kesin)[1:]
 
 
 def test_glofas_ay_ici_degisimi():

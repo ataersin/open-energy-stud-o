@@ -32,10 +32,12 @@ sapmasıdır; geçmiş alınmamışsa 0,25'tir. Göl ve suyun değeri grafikleri
 - Risk ekranı aynı günlük seriyi kullanır ve yılları kendisi dağıtır (0011); üç yıl ortalaması orada yeniden
   uygulanmaz.
 - "Akış, %40" duyarlılığı üç yılın hepsini aynı oranda kaydırır: işletme süresi boyunca su %40 az veya çok gelir.
-  Yalnız duyarlılıkta denenen çok sulu yıl (1,96 kat) savağa sığmazsa üretimi 1,4 katlık yılınki sayılır.
+  Yalnız duyarlılıkta denenen çok sulu yıl, 1,4 (1 + d) kat, savağa sığmazsa o yıl işletilemez. Üretimi yerine
+  1 + d katlık yılınki yazılır ve kârlılık ekranı bunu uyarıyla söyler (`savak_yetmeyen_kat`). Temel üç yıldan
+  biri sığmazsa sayı verilmez, nedeni yazılır.
 - Tasarım taramasında kurak ve sulu yılın etkisi sabit düşüyle bulunur ve normal yılın değişken düşülü
-  sonucuna çarpan olarak uygulanır. En iyi dört aday ile şimdiki boyut üç yılda da değişken düşüyle yeniden
-  çözülür, en iyi boyut yalnız bunlar arasından seçilir. Bu sayılar kârlılık ekranıyla aynıdır; taramadaki
+  sonucuna çarpan olarak uygulanır. En iyi dört aday ile şimdiki boyut üç yılda da kendi borusu ve değişken düşüyle
+  yeniden çözülür, en iyi boyut yalnız bunlar arasından seçilir. Bu sayılar kârlılık ekranıyla aynıdır; taramadaki
   öteki noktalar yaklaşıktır, bulunan boyutun bütün boyutların en iyisi olduğu kanıtlanmaz.
 - Bakım haftası normal yılda aranır.
 - İşletme takvimi, göl kotları ve saatlik model mevsim normalini kullanmayı sürdürür.

@@ -715,7 +715,7 @@ def fizibilite(g: dict) -> dict:
         return plan, guc, *_aylik(plan, guc)
 
     yillar = _yillar(g)
-    planlar = {1.0: planla_yil()}
+    planlar, sigmayan = {1.0: planla_yil()}, []
 
     def yil(kat):
         if kat not in planlar:
@@ -726,6 +726,7 @@ def fizibilite(g: dict) -> dict:
                 en_sulu = max(k for k, _ in yillar)
                 if len(yillar) == 1 or kat <= en_sulu:
                     raise
+                sigmayan.append(kat)
                 planlar[kat] = yil(en_sulu)
         return planlar[kat]
 
@@ -785,6 +786,8 @@ def fizibilite(g: dict) -> dict:
         "savak_orani": float(savak.sum()) / gelen if gelen > 0 else 0.0,
         "calisma_saati": ortala(lambda p, *_: p["saat"]),
         "yillar": yillar,
+        # Akış duyarlılığında savağın geçiremediği yılın akış katı; o yılın üretimi vekildir
+        "savak_yetmeyen_kat": min(sigmayan, default=None),
         "aylik": {
             "enerji_mwh": enerji.tolist(),
             "gelir_tl": gelir.tolist(),
@@ -900,7 +903,7 @@ def tasarim(g: dict) -> dict:
         ]
     if not noktalar:
         raise SenaryoHatasi("Denenen hiçbir boyutta üretim çıkmadı")
-    kesin_yil = bool(dusu) and len(yillar) > 1  # kurak ve sulu yıl da değişken düşüyle çözülür
+    kesin_yil = len(yillar) > 1  # kurak ve sulu yıl da adayın kendi eğrisi ve düşüsüyle çözülür
 
     def tam_coz(d, c):
         plan = planla(d, _guc(o, d, c, g), _kayip(o, d, c), g["rezervuar"], dusu, tam=True)

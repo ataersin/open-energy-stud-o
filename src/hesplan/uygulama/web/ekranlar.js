@@ -377,6 +377,7 @@ function sinamalar(r, t) {
   ekle(e.irr !== null && e.irr > isk ? "iyi" : "kotu", e.irr === null ? "İç verim oranı bulunamadı." : `İç verim %${sayi(100 * e.irr, 1)}, istenen en az %${sayi(100 * isk, 1)}.`);
   for (const [ad, a] of r.tornado) ekle(a > 0 ? "iyi" : e.npv_tl > 0 ? "orta" : "kotu", `${ad} kötüye giderse NPV ${sayi(a / MN)} milyon TL.`);
   ekle(r.kapasite_faktoru > 0.3 ? "iyi" : r.kapasite_faktoru > 0.15 ? "orta" : "kotu", `Santral yıl boyunca gücünün ortalama %${sayi(100 * r.kapasite_faktoru)} kadarını üretir. 2024'te açılan santrallerin dünya ortalaması %48.`);
+  if (r.savak_yetmeyen_kat) ekle("orta", `Akışı ortalamanın ${sayi(r.savak_yetmeyen_kat, 2)} katı olan bir yılda savak fazla suyu geçirmeye yetmiyor; bu haliyle o yıl güvenle işletilemez. Akışın iyiye gittiği durumun NPV'si bu yüzden gerçek bir sonuç değil, yaklaşık bir sayıdır.`);
   ekle(r.savak_orani < 0.05 ? "iyi" : r.savak_orani < 0.25 ? "orta" : "kotu", `Gelen suyun %${sayi(100 * r.savak_orani)} kadarı türbine giremeden savaktan akar.`);
   ekle(r.yatirim_usd_kw > 700 && r.yatirim_usd_kw < 4000 ? "iyi" : "orta", `Yatırım ${sayi(r.yatirim_usd_kw)} USD/kW. Dünya ortalaması 2024'te 2.267 USD/kW.`);
   ekle(t.olculmus ? "iyi" : "orta", t.olculmus ? "Akış ölçüme dayanıyor." : "Akış tahmindir. Karar için en az on yıllık akım ölçümü gerekir.");
