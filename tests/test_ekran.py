@@ -2143,3 +2143,13 @@ def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
     t = sayfa.evaluate(tesis)
     assert tahminler[1] is None and t["glofas_hucresi"]["enlem"] == 39
     assert t["gunluk_degisim"] == [0.1] * 12
+    # Hücre kaydı olmayan eski projede yer değişince eski yerin GloFAS verisi kalmaz, aylık akış korunur
+    sayfa.evaluate(
+        "async () => { const t = (await import('./ekranlar.js')).tesis(); delete t.glofas_hucresi;"
+        " t.gunluk_degisim = Array(12).fill(0.5); t.sureklilik_m3s = Array(20).fill(7); }"
+    )
+    main.get_by_label("Enlem").fill("40")
+    main.get_by_label("Enlem").press("Tab")
+    sayfa.wait_for_function(f"async () => !(await ({tesis})()).gunluk_degisim")
+    yeni = sayfa.evaluate(tesis)
+    assert "sureklilik_m3s" not in yeni and yeni["akis_m3s"] == t["akis_m3s"]

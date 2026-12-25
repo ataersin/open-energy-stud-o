@@ -97,7 +97,8 @@ export function glofasHucresi(t) {
 }
 // Geçersiz hücreden gelen her şey (30 günlük tahmin, günlük oynaklık, süreklilik eğrisi) hesaptan çıkar
 export function glofasTemizle(t) {
-  if (!t.glofas_hucresi || glofasHucresi(t)) return;
+  // Eski projelerde hücre kaydı yoktur; o zaman verinin hangi yerden geldiği bilinmez ve ilk değişiklikte bırakılır
+  if (glofasHucresi(t) || !(t.glofas_hucresi || t.gunluk_degisim || t.sureklilik_m3s)) return;
   for (const k of ["glofas_hucresi", "gunluk_degisim", "sureklilik_m3s"]) delete t[k];
   if (t.isletme) delete t.isletme.nehir;
 }
