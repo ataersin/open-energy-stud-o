@@ -140,10 +140,13 @@ export function dereYatagi(i = sira()) {
   const k = tesis(i).kural ?? {}, q = Math.max(p().santraller[i].santral.turbin_maks_m3s, ort(tesis(i).akis_m3s));
   return { genislik_m: k.dere_genisligi_m || Math.max(0.5, +(4.8 * Math.sqrt(q)).toFixed(1)), egim: k.dere_egimi || 0.005, manning: k.manning || 0.035 };
 }
+// Ayları elle yazılmış santralin bölgesi ilk kurulumdan bilinir
+const bolgesi = (t) => t.rejim ?? (t.temel?.rejim === "duz" ? null : t.temel?.rejim) ?? null;
 export function hesapGirdisi(i = sira()) {
   const pr = p(), s = pr.santraller[i], t = tesis(i), f = fiz();
   return {
-    santral: motorSantrali(s), rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, akis_m3s: t.akis_m3s, sureklilik_m3s: t.sureklilik_m3s ?? null, can_suyu_orani: t.can_orani,
+    santral: motorSantrali(s), rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, akis_m3s: t.akis_m3s, sureklilik_m3s: t.sureklilik_m3s ?? null, can_suyu_orani: t.can_orani, yil_katlari: t.gecmis?.katlar ?? null,
+    akis_degisim: t.gunluk_degisim ? { gunluk: t.gunluk_degisim } : { bolge: bolgesi(t) },
     baraj: { ...t.baraj, egri: t.baraj.egri?.filter((n) => n[0] <= t.baraj.dere_kotu_m + t.baraj.yukseklik_m + 1e-6) }, hat: t.hat, kur_tl_usd: f.kur_tl_usd, birim: f.birim, ekonomi: f.ekonomi, gerceklesme_orani: f.gerceklesme_orani, yatirim_tl: t.yatirim_tl ?? null, dusu_egrisi: dusuEgrisi(i), dere: dereYatagi(i),
     ptf: pr.ptf ?? null, ortalama_fiyat_tl_mwh: f.ortalama_fiyat_tl_mwh ?? (pr.ptf ? null : ort(pr.fiyat_tl_mwh)),
   };
@@ -188,7 +191,7 @@ export const REJIM = {
 function akisAlani(i) {
   const t = tesis(i), rejim = h("select", { id: "rejim" }, h("option", { value: "", selected: !REJIM[t.rejim] }, "Bölge seçin"), Object.entries(REJIM).map(([k, [a]]) => h("option", { value: k, selected: k === t.rejim }, a))), kutu = h("input", { id: "yil-ort", inputmode: "decimal", value: String(r4(ort(t.akis_m3s))).replace(".", ",") });
   // Bölge veya ortalama değişince aylar hemen yenilenir; bölge seçili değilse ayların şimdiki biçimi korunur
-  const uygula = (elle) => { const x = u.sayiOku(kutu.value); if (!(x > 0)) return u.bildir(sayiUyarisi(kutu.value, "Yıllık ortalama akışı pozitif bir sayı olarak yazın."), true); const k = rejim.value; u.degistir(() => { if (k) t.rejim = k; t.akis_m3s = olcekle(k ? REJIM[k][1] : t.akis_m3s, x); delete t.sureklilik_m3s; if (elle) yazildi(i, "akis_m3s"); akisiYaz(i); }); u.ciz(); if (k) u.bildir(`Aylık akış yenilendi: ${REJIM[k][0]}, ortalama ${debiYaz(x)} m³/s.`); };
+  const uygula = (elle) => { const x = u.sayiOku(kutu.value); if (!(x > 0)) return u.bildir(sayiUyarisi(kutu.value, "Yıllık ortalama akışı pozitif bir sayı olarak yazın."), true); const k = rejim.value; u.degistir(() => { if (k) { t.rejim = k; delete t.gunluk_degisim; } t.akis_m3s = olcekle(k ? REJIM[k][1] : t.akis_m3s, x); delete t.sureklilik_m3s; if (elle) yazildi(i, "akis_m3s"); akisiYaz(i); }); u.ciz(); if (k) u.bildir(`Aylık akış yenilendi: ${REJIM[k][0]}, ortalama ${debiYaz(x)} m³/s.`); };
   rejim.addEventListener("change", () => { if (rejim.value) uygula(false); }); kutu.addEventListener("change", () => uygula(true));
   return [h("div", { class: "alan" }, h("label", { for: "yil-ort" }, "Yıllık ortalama akış"), kutu, h("span", { class: "birim" }, "m³/s")), h("div", { class: "alan genis" }, h("label", { for: "rejim" }, "Aylara dağılım"), rejim),
     not("Bölge seçince yıllık ortalama, o bölgenin tipik yılına göre aylara dağılır. Ölçülmüş aylık akım varsa aşağıya doğrudan yazın, m³/s:"), aylikAlan("akış", t.akis_m3s, () => { delete t.sureklilik_m3s; delete t.rejim; yazildi(i, "akis_m3s"); akisiYaz(i); })];
@@ -404,10 +407,11 @@ function fizibiliteSonucu(r, t) {
   return [kart(null, h("div", { class: "karar" }, h("div", { class: `damga ${k}`, "aria-hidden": "true" }, KARARLAR[k][0]), h("div", {}, h("h2", {}, KARARLAR[k][1]), h("p", { style: "margin:0" }, neden))),
     h("div", { class: "olculer" }, olcu("Yıllık gelir", sayi(r.gelir_tl / MN), "milyon TL"), olcu("Yıllık üretim", sayi(r.enerji_mwh / 1000, 1), "GWh"), olcu("Yatırım", sayi(r.yatirim_tl / MN), "milyon TL"), olcu("NPV", sayi(e.npv_tl / MN), "milyon TL"), olcu("IRR", e.irr === null ? "yok" : "%" + sayi(100 * e.irr, 1)), olcu("Geri ödeme", e.geri_odeme_yil === null ? "ödemiyor" : sayi(e.geri_odeme_yil, 1), e.geri_odeme_yil === null ? "" : "yıl"), olcu("Üretim maliyeti", e.lcoe_tl_mwh === null ? "yok" : sayi(e.lcoe_tl_mwh), "TL/MWh")),
     h("ul", { class: "sinama" }, sinamalar(r, t).map(([d, m]) => h("li", {}, h("b", { class: d, "aria-label": { iyi: "olumlu", orta: "dikkat", kotu: "olumsuz" }[d] }, simge[d]), h("span", {}, m)))),
-    not(`Fiyat: ${r.fiyat_kaynagi}; yıl ortalaması ${sayi(r.ortalama_fiyat_tl_mwh)} TL/MWh. Bu bir ön değerlendirmedir; yatırım kararı için saha ölçümü ve fizibilite raporu gerekir.`)),
+    not(`Fiyat: ${r.fiyat_kaynagi}; yıl ortalaması ${sayi(r.ortalama_fiyat_tl_mwh)} TL/MWh. Bu bir ön değerlendirmedir; yatırım kararı için saha ölçümü ve fizibilite raporu gerekir.`),
+      not(`Üretim ve gelir; kurak, normal ve sulu yılların ortalamasıdır. ${bolgesi(t) === "duz" && !t.gunluk_degisim ? "Akış yıl boyunca aynı kabul edildi." : `Aylık akış günlere eşit dağılmaz: taşkın günlerinde fazla su savaktan akar, kurak günlerde türbin az çalışır. Bu iniş çıkış ${t.gunluk_degisim ? "GloFAS modelinin bu yerdeki günlük debilerinden" : bolgesi(t) ? "bölgedeki akarsulardan" : "Türkiye'deki akarsuların ortasından; bölgeyi Akış ekranında seçerseniz iyileşir"}.`}`)),
     h("div", { class: "ikili" }, kart(null, cubuk({ baslik: "Aylık gelir", birim: "milyon TL", basamak: 1, seriler: [{ ad: "Gelir", renk: RENK.mavi, veri: a.gelir_tl.map((x) => x / MN) }] })), kart(null, cubuk({ baslik: "Aylık üretim", birim: "GWh", basamak: 1, seriler: [{ ad: "Üretim", renk: RENK.mavi, veri: a.enerji_mwh.map((x) => x / 1000) }] })),
-      kart(null, cubuk({ baslik: "Aylık gelen ve savaklanan su", birim: "hm³", basamak: 1, seriler: [{ ad: "Gelen", renk: RENK.mavi, veri: a.gelen_hm3 }, { ad: "Savaklanan", renk: RENK.turuncu, veri: a.savak_hm3 }] })), kart(null, egri({ baslik: "Yıl boyunca göl hacmi", birim: "hm³", xBirim: "gün", xBasamak: 0, seriler: [{ ad: "Hacim", renk: RENK.mavi, alan: true, noktalar: gun.map((v, n) => [n + 1, v]) }], yatay: [["en çok", s.rezervuar.maks_hm3], ["en az", s.rezervuar.min_hm3]] })),
-      kart(null, sureklilik(r.sureklilik_m3s, s.santral.turbin_maks_m3s, t.sureklilik_m3s ? "GloFAS günlük debilerinden." : "Aylık akıştan üretilen günlük seriden; taşkınlar görünmez.")), kart(null, paylar({ baslik: "Yatırım kalemleri", birim: "milyon TL", satirlar: r.maliyet.map(([ad, x]) => [ad, x / MN]) }), t.yatirim_tl != null && not("Hesapta bu kalemler yerine yazdığınız teklif kullanıldı.")),
+      kart(null, cubuk({ baslik: "Aylık gelen ve savaklanan su", birim: "hm³", basamak: 1, seriler: [{ ad: "Gelen", renk: RENK.mavi, veri: a.gelen_hm3 }, { ad: "Savaklanan", renk: RENK.turuncu, veri: a.savak_hm3 }] })), kart(null, egri({ baslik: "Normal bir yılda göl hacmi", birim: "hm³", xBirim: "gün", xBasamak: 0, seriler: [{ ad: "Hacim", renk: RENK.mavi, alan: true, noktalar: gun.map((v, n) => [n + 1, v]) }], yatay: [["en çok", s.rezervuar.maks_hm3], ["en az", s.rezervuar.min_hm3]] })),
+      kart(null, sureklilik(r.sureklilik_m3s, s.santral.turbin_maks_m3s, t.sureklilik_m3s ? "GloFAS günlük debilerinden." : "Aylık akışa bölgenin olağan taşkın ve kurak günleri eklenerek hesaplandı.")), kart(null, paylar({ baslik: "Yatırım kalemleri", birim: "milyon TL", satirlar: r.maliyet.map(([ad, x]) => [ad, x / MN]) }), t.yatirim_tl != null && not("Hesapta bu kalemler yerine yazdığınız teklif kullanıldı.")),
       kart(null, egri({ baslik: "Ortalama bir günde güç", birim: "MW", xBirim: "saat", xBasamak: 0, boy: 180, seriler: [{ ad: "Güç", renk: RENK.mavi, alan: true, noktalar: r.saatlik_guc_mw.map((v, n) => [n, v]) }] }), egri({ baslik: "Aynı günde fiyat", birim: "TL/MWh", xBirim: "saat", xBasamak: 0, basamak: 0, boy: 180, seriler: [{ ad: "Fiyat", renk: RENK.koyu, noktalar: r.saatlik_fiyat.map((v, n) => [n, v]) }] })), kart("Birikimli nakit akışı, milyon TL", birikim(birikimli), not(`Yatırım ${fiz().ekonomi.insaat_yil} yılda harcanır, sonra ${fiz().ekonomi.omur_yil} yıl gelir gelir. Değerler bugünün parasıyladır.`)),
       kart(null, egri({ baslik: "Suyun değeri: fiyat kaçı geçince üretmeli?", birim: "TL/MWh", xBirim: "gün", xBasamak: 0, basamak: 0, seriler: [{ ad: "Eşik fiyat", renk: RENK.turuncu, noktalar: r.esik_tl_mwh.map((v, n) => [n + 1, v]) }], yatay: [["yılın ortalama fiyatı", r.ortalama_fiyat_tl_mwh]], not: "Fiyat eşiğin altındaysa suyu gölde tutmak daha kârlıdır. Eşik sıfıra yakınsa su boldur, her saat üretmek gerekir." }),
       r.seviye_kazanci > 0.001 && not(`Plan göl seviyesini de gözetir: su yüksekten düşünce aynı su daha çok elektrik verir. Bunu gözetmeyen plana göre gelir %${sayi(100 * r.seviye_kazanci, 1)} fazladır.`))),
@@ -435,7 +439,7 @@ let yerAriyor = false;
 // Yere göre öneri: her yükseklikte en iyi güç ve gövde tipi
 function yerKarti(i) {
   const k = anahtar(i), r = yerler.get(k), t = tesis(i), s = p().santraller[i], b = t.baraj;
-  const ara = u.dene(async () => { if (yerAriyor) return; yerAriyor = true; u.bildir("Bu yer için yükseklikler deneniyor, yaklaşık 10-20 saniye"); u.ciz(); try { yerler.set(k, await u.istek("tasarim", { ...hesapGirdisi(i), yer: true })); u.bildir("Yer önerisi hazır."); } finally { yerAriyor = false; if (u.gorunum() === "tasarim") u.ciz(); } });
+  const ara = u.dene(async () => { if (yerAriyor) return; yerAriyor = true; u.bildir("Bu yer için yükseklikler deneniyor, yaklaşık yarım dakika"); u.ciz(); try { yerler.set(k, await u.istek("tasarim", { ...hesapGirdisi(i), yer: true })); u.bildir("Yer önerisi hazır."); } finally { yerAriyor = false; if (u.gorunum() === "tasarim") u.ciz(); } });
   const arazi = b.egri ? `Göl hacmi, haritada seçtiğiniz yerin yükseklik verisinden (dere kotu ${sayi(b.dere_kotu_m)} m).` : "Haritadan yer seçilmediği için V biçimli vadi varsayılıyor. Gerçek arazi için haritadan yer seçin.";
   const dugme = h("button", { class: "ana", disabled: yerAriyor, onclick: ara }, yerAriyor ? "Deneniyor…" : r ? "Yeniden dene" : "Bu yere göre öner");
   if (!r) return kart("Buraya nasıl bir baraj yapılır?", h("p", {}, "Farklı baraj yükseklikleri için göl hacmi, düşü, en iyi güç, gövde tipi ve kâr hesaplanır."), not(arazi), dugme);
@@ -451,7 +455,7 @@ export function tasarimEkrani() {
   const i = sira(), k = anahtar(i), r = tasarimlar.get(k), s = santral(), m = s.santral.makine;
   const hesapla = u.dene(async () => {
     if (tasariyor) return;
-    tasariyor = true; u.bildir("Boyutlar deneniyor, yaklaşık 10-20 saniye"); u.ciz();
+    tasariyor = true; u.bildir("Boyutlar deneniyor, yaklaşık yarım dakika"); u.ciz();
     try { tasarimlar.set(k, await u.istek("tasarim", hesapGirdisi(i))); u.bildir("Tarama bitti."); } finally { tasariyor = false; if (u.gorunum() === "tasarim") u.ciz(); }
   });
   const ust = baslik("tasarim", "En kârlı boyut", h("button", { class: "ana", disabled: tasariyor, onclick: hesapla }, tasariyor ? "Deneniyor…" : r ? "Yeniden dene" : "Boyutları dene"));

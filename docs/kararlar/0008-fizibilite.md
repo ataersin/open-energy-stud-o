@@ -5,7 +5,7 @@ Menü, bir şirketin yaptığı işlerin sırasını izler: saha, tesis, karar, 
 
 ## Yıllık üretim
 
-- Aylık akıştan 365 günlük seri kurulur. Günler ay ortaları arasında doğrusaldır, ay ortalaması korunur.
+- Aylık akıştan 365 günlük seri kurulur; taşkın ve kurak günler ile kurak ve sulu yıllar 0040'taki gibi eklenir.
 - Yıl, 3 saatlik adımlarla doğrusal programla planlanır. Saatlik adıma göre gelir farkı denemede %0,4'tür.
 - Yıl, deponun doğal olarak boşaldığı günde ve en az hacimle başlar. Başlangıç hacmini de serbest bırakan
   bağımsız bir çözümle iki depo boyutunda aynı geliri verdi.
@@ -40,8 +40,8 @@ Dolusavak, batardo, temel iyileştirme ve faiz ayrıca hesaplanmaz.
 ## Tasarım taraması
 
 Su planı göl seviyesini de gözetir (`0011-piyasa-fikirleri.md`). Her türbin debisi için bir yıl planlanır, boru
-çapları aynı planla denenir. Bu tarama yaklaşıktır: plan her çapta uygulanabilir ama en iyisi olmayabilir, yani NPV
-gerçeğinden yüksek çıkmaz. En iyi dört aday kendi çapıyla yeniden çözülür, seçilen boyut ve sayıları bu çözümdendir. Yükseklik taramasında haritadaki kot-hacim eğrisi kullanılır,
+çapları aynı planla denenir. Bu tarama yaklaşıktır: plan her çapta uygulanabilir ama en iyisi olmayabilir, yani aynı
+yıllarda NPV gerçeğinden yüksek çıkmaz. Kurak ve sulu yılın taramadaki yaklaşık etkisi 0040'tadır. En iyi dört aday kendi çapıyla yeniden çözülür, seçilen boyut ve sayıları bu çözümdendir. Yükseklik taramasında haritadaki kot-hacim eğrisi kullanılır,
 tepe uzunluğu yükseklikle orantılı kısalır.
 
 ## İzin listesi ve kaynaklar

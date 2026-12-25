@@ -1883,3 +1883,21 @@ def test_csv_serisi_baglanti_degisince_ezilmez(sayfa):
     _, sonra = seriler()
     assert sonra["giris_m3s"] == once["giris_m3s"]
     assert sonra["can_suyu_m3s"] == [4.25] * len(once["giris_m3s"])
+
+
+def test_karlilik_bolgenin_gunluk_akisini_kullanir(sayfa):
+    main, uretim = sayfa.locator("main"), {}
+    for bolge in ("duz", "guneydogu"):
+        ekrana_git(sayfa, "model", "hidroloji")
+        main.get_by_label("Aylara dağılım").select_option(bolge)
+        ekrana_git(sayfa, "ekonomi", "fizibilite")
+        expect(main).to_contain_text(
+            {"duz": "Akış yıl boyunca aynı kabul edildi", "guneydogu": "bölgedeki akarsulardan"}[
+                bolge
+            ],
+            timeout=30_000,
+        )
+        uretim[bolge] = main.locator(".olculer").first.inner_text()
+    assert uretim["duz"] != uretim["guneydogu"]
+    ekrana_git(sayfa, "model", "hidroloji")
+    expect(main.get_by_label("Aylara dağılım")).to_have_value("guneydogu")
