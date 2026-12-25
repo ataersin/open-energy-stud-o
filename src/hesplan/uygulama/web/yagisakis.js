@@ -32,7 +32,7 @@ async function ayarla() {
     let duzeltme = null, duzeltmeNotu = t.konum?.boylam ? "" : " Santralin yeri yazılmadığı için hava düzeltmesi yapılmadı.";
     if (t.konum?.boylam && r.karar !== "kullanma") try { duzeltme = await u.istek("akis_duzeltme", { ...t.konum, veri: v.v }); } catch (e) { duzeltmeNotu = ` Hava düzeltmesi yapılamadı: ${e.message}`; }
     sonuclar.set(k, r);
-    u.degistir(() => { t.akis_modeli = { dosya: v.ad, kaynak: v.kaynak ?? "", alan_km2: g.alan_km2, enlem: g.enlem, tohum: g.tohum, donemler: r.donemler, parametreler: r.parametreler.map((x) => x.deger), karar: r.karar, sinama: r.olculer.model.sinama, hata: r.hata, duzeltme }; delete t.isletme?.model; });
+    u.degistir(() => { t.akis_modeli = { dosya: v.ad, kaynak: v.kaynak ?? "", alan_km2: g.alan_km2, enlem: g.enlem, ...(t.konum?.boylam ? { konum: { ...t.konum } } : {}), tohum: g.tohum, donemler: r.donemler, parametreler: r.parametreler.map((x) => x.deger), karar: r.karar, sinama: r.olculer.model.sinama, hata: r.hata, duzeltme }; delete t.isletme?.model; });
     u.bildir(`Akış modeli ayarlandı.${r.karar === "kullanma" ? "" : " Üretim planında Tahmini al düğmesi artık bu modeli kullanır."}${duzeltmeNotu}`);
   } finally { calisan = false; if (u.gorunum() === "yagisakis") u.ciz(); }
 }

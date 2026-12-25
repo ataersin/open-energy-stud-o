@@ -1195,10 +1195,16 @@ def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
     assert float(debi.replace(".", "").replace(",", ".")) == pytest.approx(
         plan["orta"][0], rel=0.02
     )
-    # Yer değişince eski yerin havası, kotu ve modeli hesaba girmez
+    # Aynı yerde bütün kaynaklar hata verirse eski tahmin kalmaz, elle yazılan hava kalır
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "yagmur_kar", yok)
+    main.get_by_role("button", name="Tahmini yenile").click()
+    expect(main.locator("#yagmur-tablo")).to_have_count(0)
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "yagmur_kar", model)
     ekrana_git(sayfa, "plan", "takvim")
     if not main.get_by_label("Enlem").is_visible():
         sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    expect(main.locator(".tablo.hava")).to_be_visible()
+    # Yer değişince eski yerin havası, kotu ve modeli hesaba girmez
     main.get_by_label("Enlem").fill("37")
     main.get_by_label("Enlem").press("Tab")
     expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("mevsim normali")
@@ -1270,6 +1276,16 @@ def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
 
     # Takvim modelin son gününü aşınca kalan günlerin kaynağı ayrı yazılır
     son = date.fromisoformat(istekler[0]["baslangic"]) + timedelta(days=istekler[0]["gun"] - 1)
+    # Başka yere taşınınca A havzasının ayarı B'de kendiliğinden kullanılmaz; geri dönünce kullanılır
+    for yeni, beklenen in (("37,5", "mevsim normali"), ("38,5", "ayarlanmış akış modeli")):
+        enlem.fill(yeni)
+        enlem.press("Tab")
+        expect(su).to_contain_text("mevsim normali")
+        once = len(istekler)
+        sayfa.get_by_role("button", name="Tahmini al").click()
+        expect(su).to_contain_text(beklenen)
+        sayfa.wait_for_timeout(500)
+        assert (len(istekler) > once) == (beklenen != "mevsim normali")
     ilk_gun = sayfa.locator("#t-bas")
     ilk_gun.fill((son - timedelta(days=1)).isoformat())
     ilk_gun.press("Tab")

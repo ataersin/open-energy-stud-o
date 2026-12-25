@@ -25,7 +25,9 @@ function ayar() {
   return i;
 }
 // Ölçüme göre ayarlanan modelin tahmini; model yeniden ayarlandıysa veya kötü çıktıysa kullanılmaz
-const modelKullanilir = (t) => t.akis_modeli && t.akis_modeli.karar !== "kullanma" && t.akis_modeli.enlem != null;
+// Model ayarlandığı (veya ilk kullanıldığı) yere bağlıdır: 5 km'den büyük yer değişikliğinde yeniden ayarlanana dek kullanılmaz
+const modelBaskaYerin = (t) => { const m = t.akis_modeli?.konum, k = t.konum; return !!(m && k && (Math.abs(m.enlem - k.enlem) > 0.05 || Math.abs(m.boylam - k.boylam) > 0.05)); };
+const modelKullanilir = (t) => t.akis_modeli && t.akis_modeli.karar !== "kullanma" && t.akis_modeli.enlem != null && !modelBaskaYerin(t);
 export const modelTahmini = (a, t) => a.model && modelKullanilir(t) ? { tarih: a.model.tarih, orta: a.model.orta, az: a.model.az, cok: a.model.cok } : null;
 export const yagisOrani = (a) => a.yagis ? { tarih: a.yagis.tarih, oran: a.yagis.oran, oran_az: a.yagis.oran_az, oran_cok: a.yagis.oran_cok } : null;
 // Planın her gününde gerçekten kullanılan tahmin; motordaki su_tahmini ile aynı kural: [[ad, gün sayısı], ...]
@@ -113,24 +115,30 @@ export const havaAl = () => u.dene(async () => {
   u.bildir("Hava ve akarsu tahminleri alınıyor");
   const yer = JSON.stringify(t.konum);
   const [hava, nehir] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", t.konum)]));
+  const gelecek = hava.status === "fulfilled" ? hava.value : a.hava?.elle ? a.hava : null;  // hava alınamazsa elle yazılan tablo geçerlidir
   let model = null, modelHatasi = "", yagis = null, yagisHatasi = "";
-  try { yagis = await yagisModeli(a, t, hava.status === "fulfilled" ? hava.value : null); } catch (e) { if (e.gecis) throw e; yagisHatasi = e.message; }
+  try { yagis = await yagisModeli(a, t, gelecek); } catch (e) { if (e.gecis) throw e; yagisHatasi = e.message; }
   const ayarlanan = JSON.stringify(t.akis_modeli);
   if (modelKullanilir(t)) {  // model bugünden başlar, hava tahmini alınamadıysa geçmiş yılların havasıyla yürür
     const bas = u.acilis().bugun, gun = Math.max(31, Math.round((Date.parse(a.baslangic) - Date.parse(bas)) / 864e5) + a.gun);
-    try { model = await u.beklerken(u.istek("akis_tahmin", { ...t.konum, modeli: t.akis_modeli, baslangic: bas, gun, hava: hava.status === "fulfilled" ? hava.value : null })); } catch (e) { if (e.gecis) throw e; modelHatasi = e.message; }
+    try { model = await u.beklerken(u.istek("akis_tahmin", { ...t.konum, modeli: t.akis_modeli, baslangic: bas, gun, hava: gelecek })); } catch (e) { if (e.gecis) throw e; modelHatasi = e.message; }
     if (JSON.stringify(t.akis_modeli) !== ayarlanan) throw new Error("Akış modeli bu sırada yeniden ayarlandı. Eski modelin tahmini alınmadı, yeniden deneyin.");
   }
-  if (hava.status === "rejected" && nehir.status === "rejected" && !model && !yagis) throw hava.reason;
   if (JSON.stringify(t.konum) !== yer) throw new Error("Santralin yeri bu sırada değişti. Eski yerin tahmini alınmadı, yeniden deneyin.");
+  if (hava.status === "rejected" && nehir.status === "rejected" && !model && !yagis) {  // yenilenemeyen eski tahmin hesaba girmez
+    degis(() => { for (const k of ["nehir", "yagis", "model", ...(a.hava?.elle ? [] : ["hava"])]) delete a[k]; });
+    throw hava.reason;
+  }
   degis(() => {
     if (hava.status === "fulfilled") { const v = hava.value; a.hava = { tarih: v.tarih, yagis_mm: v.yagis_mm, yagis_az_mm: v.yagis_az_mm, yagis_cok_mm: v.yagis_cok_mm, sicaklik: v.sicaklik, kot_m: v.kot_m, kaynak: `Open-Meteo, ${v.model_sayisi} hava modeli, ${u.acilis().bugun}` }; }
-    else delete a.hava;  // yenilenemeyen eski tahmin hesaba girmez
+    else if (!a.hava?.elle) delete a.hava;
     if (nehir.status === "fulfilled") a.nehir = { ...nehir.value, kaynak: `GloFAS, ${u.acilis().bugun}` }; else delete a.nehir;
     if (yagis) a.yagis = yagis; else delete a.yagis;
+    if (model) t.akis_modeli.konum ??= { ...t.konum };
     if (model) a.model = { ...model, kaynak: `Ölçüme göre ayarlanmış akış modeli, ${model.uye} yılın havası, ${u.acilis().bugun}${model.duzeltildi ? "" : ", hava düzeltmesiz"}` }; else delete a.model;
   });
   if (model || modelHatasi) return u.bildir(model ? "Akış, havzanın ölçümüne göre ayarlanmış modelle tahmin edildi." : `Ayarlanmış akış modeli kullanılamadı: ${modelHatasi}`, !model);
+  if (modelBaskaYerin(t)) return u.bildir("Akış modeli başka bir yer için ayarlanmış, kullanılmadı. Akış modeli ekranında bu yerin ölçümüyle yeniden ayarlayın.", true);
   const eksik = hava.status === "rejected" ? `${yagis ? "Yağmur ve kar modeli geçmiş yılların havasıyla kuruldu" : "Akarsu tahmini alındı"}, hava tahmini alınamadı. ${hava.reason.message}` : nehir.status === "rejected" ? `Hava tahmini alındı, akarsu tahmini alınamadı. ${nehir.reason.message}` : yagisHatasi ? `Hava ve akarsu tahmini alındı, yağmur ve kar modeli kurulamadı. ${yagisHatasi}` : null;
   u.bildir(eksik ?? "Tahminler alındı: 16 gün hava, 30 gün yağmur, kar ve akarsu.", !!eksik);
 });
