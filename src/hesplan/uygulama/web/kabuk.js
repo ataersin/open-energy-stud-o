@@ -86,6 +86,35 @@ export function agacCiz() {
   liste.replaceChildren(...(gruplar.length ? gruplar : [h("li", { class: "not" }, "Bu adda ekran yok.")]));
   liste.scrollTop = kaydir;
   cubukCiz(p);
+  isAkisiCiz();
+}
+
+
+// Görev odaklı kısayollar: mevcut ekranlara gider, proje girdisini veya hesap türünü değiştirmez.
+const IS_AKISLARI = {
+  islet: [["temel", "Tesisi tanımla"], ["hidroloji", "Su verisini hazırla"], ["ptf", "Fiyatı incele"], ["takvim", "Üretimi planla"], ["senaryolar", "Alternatifleri incele"]],
+  kur: [["harita", "Sahayı incele"], ["temel", "Yatırımı tanımla"], ["tasarim", "Boyutlandır"], ["fizibilite", "Kârlılığı incele"], ["finans", "Finansmanı incele"]],
+};
+let akisImzasi = null;
+function isAkisiCiz() {
+  const hedef = $("#is-akisi"), simdi = u.gorunum(), tur = yol();
+  hedef.hidden = simdi === "baslangic";
+  if (hedef.hidden) return;
+  const adimlar = IS_AKISLARI[tur] ?? IS_AKISLARI.islet;
+  const imza = JSON.stringify([tur, simdi, adimlar.map(([ekran]) => acikMi(ekran))]);
+  if (imza === akisImzasi) return;
+  akisImzasi = imza;
+  const odak = hedef.contains(document.activeElement) ? document.activeElement.dataset.akIs : null;
+  hedef.replaceChildren(
+    h("span", { class: "akis-etiket" }, tur === "kur" ? "Yatırım çalışması" : "İşletme çalışması"),
+    h("div", { class: "akis-adimlar" }, adimlar.map(([ekran, ad]) => {
+      const engel = !acikMi(ekran);
+      return h("button", { type: "button", class: "akis-adim", "data-ak-is": ekran, disabled: engel,
+        "aria-current": simdi === ekran ? "page" : null, title: engel ? "Önce santralin temel bilgilerini tamamlayın" : EKRANLAR[ekran],
+        onclick: () => u.git(ekran) }, ad);
+    }))
+  );
+  if (odak) hedef.querySelector(`[data-ak-is="${odak}"]:not(:disabled)`)?.focus({ preventScroll: true });
 }
 
 // ---- Üst çubuk ----
