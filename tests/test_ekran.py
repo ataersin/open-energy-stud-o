@@ -1435,7 +1435,28 @@ def test_haritadan_aktarim_baska_senaryoya_yazmaz(sayfa, monkeypatch):
     aktar.click()
     kur.click(timeout=30_000)
     expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
-    expect(sayfa.locator("main")).to_contain_text("Yeni ad")
+    main = sayfa.locator("main")
+    expect(main).to_contain_text("Yeni ad")
+
+    # Aktarılan akış santralin yerindeki toplamdır: üstüne eklenen kolun suyu ondan ayrılır, iki kez sayılmaz
+    def kendi_suyu():
+        satir = main.locator(".ag-parcalar li", has_text="Kendi havzasından").locator("span")
+        return float(satir.inner_text().split()[1].replace(".", "").replace(",", "."))
+
+    sayfa.locator("#santral-sec").select_option(index=1)
+    ekrana_git(sayfa, "model", "ag")
+    once = kendi_suyu()
+    main.get_by_role("button", name="Üstüne yan kol ekle").click()
+    expect(main.locator(".ag [data-dugum]")).to_have_count(3)
+    ekrana_git(sayfa, "model", "hidroloji")
+    akis = main.get_by_label("Yıllık ortalama akış")
+    akis.fill(f"{once / 2:.2f}".replace(".", ","))
+    akis.press("Tab")
+    ekrana_git(sayfa, "model", "ag")
+    yan = kendi_suyu()
+    main.locator(".ag [data-dugum]").nth(1).click(position={"x": 20, "y": 8})
+    expect(main.get_by_role("heading", name="Alt", exact=True)).to_be_visible()
+    assert yan > 0 and kendi_suyu() == pytest.approx(max(0, once - yan), rel=0.02)
 
 
 @pytest.mark.parametrize(

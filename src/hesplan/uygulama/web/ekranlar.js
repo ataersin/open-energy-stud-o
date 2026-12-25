@@ -86,7 +86,7 @@ export function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve 
   delete tesis(i).varsayim;
   seriYaz(i); suyuYay(i);
 }
-const seriIzi = (dizi) => { let k = 5381; for (const c of JSON.stringify(dizi)) k = (k * 33 ^ c.charCodeAt(0)) >>> 0; return k; };
+export const seriIzi = (dizi) => { let k = 5381; for (const c of JSON.stringify(dizi)) k = (k * 33 ^ c.charCodeAt(0)) >>> 0; return k; };
 const ustAkisi = (i) => { const l = kollar(p(), i).map((j) => tesis(j).akis_m3s); return Array.from({ length: 12 }, (_, k) => l.reduce((a, x) => a + x[k], 0)); };
 function seriYaz(i) {
   const pr = p(), t = tesis(i), a = t.akis_m3s, o = ort(a), ust = ustAkisi(i);
