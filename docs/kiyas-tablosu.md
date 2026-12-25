@@ -15,6 +15,9 @@ Beklenen değerler programdan bağımsız hesaplanmıştır; veri sentetiktir. S
 | İki santral, gelir | 313606,08 | 313606,08 | TL | %0,0001 | 156,80304 x 2000 |
 | İki santral, dönem sonunda yoldaki su | 36000 | 36000 | m³ | %0,0001 | 10 m³/s x 1 saat x 3600 |
 | İki santral, sistemden çıkan su | 1123200 | 1123200 | m³ | %0,0001 | Giren (10 + 3) x 86400; hacim ve yoldaki su değişmez |
+| İki kol birleşiyor, güç | 12,56661 | 12,56661 | MW | %0,0001 | 2 x 3,5316; alt: Q = 3 + 10 + 10 - 1 = 22; 9,81 x 22 x 30 x 0,85 / 1000 = 5,50341 |
+| İki kol birleşiyor, gelir | 603197,28 | 603197,28 | TL | %0,0001 | 12,56661 x 24 x 2000 |
+| İki kol birleşiyor, dönem sonunda yoldaki su | 108000 | 108000 | m³ | %0,0001 | 10 m³/s x (1 + 2) saat x 3600 |
 | Darbeli akış, 3 saat gecikme: 8. saatte gelen | 20 | 20 | m³/s | %0,0001 | 5. saatte bırakılan 20, 5 + 3 = 8. saatte görünür |
 | Darbeli akış: 7. ve 9. saatte gelen toplam | 20 | 20 | m³/s | %0,0001 | Darbenin iki yanı 10 + 10; darbe yayılmaz |
 | Darbeli akış: altta biriken su | 36000 | 36000 | m³ | %0,0001 | (20 - 10) x 3600; alt hep 10 m³/s bırakır |

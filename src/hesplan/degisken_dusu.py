@@ -96,7 +96,7 @@ def planla_degisken(
     for _ in range(tur):
         if time.monotonic() - basla > TUR_BUTCESI_S:
             break
-        yeni, su_degeri, tavanlar = [None] * m, np.zeros((m + 1, n)), []
+        yeni, su_degeri, tavanlar = [None] * m, np.zeros((m, n)), []
         oranlar = np.ones((m, n))
         for i, (x, r) in enumerate(zip(s, son.santraller, strict=True)):
             q_maks = x.santral.turbin_maks_m3s
@@ -123,9 +123,12 @@ def planla_degisken(
             tavanlar.append(tuple(_debi_tavani(x.santral, dusu).tolist()))
         for i, x in enumerate(s):
             alttaki = np.zeros(n)
-            if i < m - 1:
-                k = len(kaskat.baglantilar[i].gecmis_birakilan_m3s)
-                alttaki[: n - k] = su_degeri[i + 1][k:]
+            for b in kaskat.baglantilar:
+                if b.ust == i:
+                    k = len(b.gecmis_birakilan_m3s)
+                    # Yol dönemden uzunsa bırakılan su alttakine dönem içinde ulaşmaz
+                    ulasan = su_degeri[b.alt][k:]
+                    alttaki[: len(ulasan)] = ulasan
             mwh_hm3 = 9.81 * (plan_dusu[i] or x.santral.net_dusu_m) * x.santral.satis_verimi / 3.6
             aday = p * oranlar[i] - (su_degeri[i] - alttaki) / mwh_hm3
             yeni[i] = np.maximum(aday, np.where(p > 0, EN_AZ_FIYAT_ORANI * p, p))

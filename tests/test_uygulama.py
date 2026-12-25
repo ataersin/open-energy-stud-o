@@ -50,6 +50,19 @@ def test_ornekler_komut_satiriyla_ayni_sonucu_verir():
     assert toplam == pytest.approx(kaskat["ozet"]["gelir_tl"], rel=1e-5)
 
 
+def test_kollu_ornek_suyu_korur_ve_ayri_plandan_iyidir():
+    s = model.calistir(depo.ornek_ac("havza"))
+    assert s["ozet"]["gelir_tl"] >= s["ayri_gelir_tl"] > s["duz"]["gelir_tl"]
+    kaskat, plan, _, _ = model.coz(depo.ornek_ac("havza"))
+    # hm3: bütün kollara giren + baştaki göl ve yol = çıkan + sondaki göl ve yol
+    giren = 0.0036 * sum(sum(x.giris_m3s) for x in kaskat.santraller)
+    ova, can = plan.santraller[3], kaskat.santraller[3].can_suyu_m3s
+    cikan = 0.0036 * (sum(ova.turbin_m3s) + sum(ova.savak_m3s) + sum(can))
+    bas = sum(x.rezervuar.baslangic_hm3 for x in kaskat.santraller) + 0.0036 * (66 + 24 + 76)
+    son = sum(x.hacim_hm3[-1] for x in plan.santraller) + sum(plan.yolda_son_hm3)
+    assert bas + giren == pytest.approx(son + cikan, abs=1e-6)
+
+
 def test_yeni_proje_calisir():
     # Gelen 20, can suyu 2: günde 18 x 24 = 432 birim su. 3000 TL'lik 6 saatte 40 x 6 = 240,
     # kalan 192 birim 2000 TL'lik 8 saatte (en çok 320) kullanılır.

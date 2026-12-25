@@ -92,7 +92,7 @@ def planla_kaskat(kaskat: Kaskat) -> KaskatSonucu:
         maliyet[0, _kaydir(blok.turbin, bas)] = -fiyatlar[i] * mw[i] / olcek
         maliyet[1, _kaydir(blok.savak, bas)] = 1
         # 1 hm3 suyun bu santralde ve altındakilerde üreteceği enerji
-        maliyet[2, bas + blok.hacim.stop - 1] = -sum(mw[i:]) / sum(mw)
+        maliyet[2, bas + blok.hacim.stop - 1] = -sum(mw[j] for j in kaskat.su_yolu(i)) / sum(mw)
     x = model.sirayla_coz(maliyet)
     if x is None:
         hata = _cozum_yok(kaskat)

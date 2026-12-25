@@ -85,6 +85,26 @@ def test_ortak_plan_ustten_gelen_suyu_kullanir():
         assert mwh[-1] == x["mwh"] == pytest.approx(sum(x["santral_mwh"].values()))
 
 
+def test_ortak_planda_ayri_nehirlerin_suyu_karismaz():
+    """Boş bağlantı listesi iki ayrı nehirdir; alan hiç yoksa santraller sırayla birbirinin altındadır."""
+    girdiler = []
+
+    def calistir(p):
+        girdiler.append(p["santraller"])
+        return model.calistir(p)
+
+    g = {"gun": 1, "baslangic": "2026-03-10", "ortalama_fiyat_tl_mwh": 2000}
+    g["santraller"] = [santral("A", 5.0), santral("B", 7.0)]
+    r = isletme.ortak(g | {"baglantilar": []}, calistir)
+    isletme.ortak(g, calistir)
+    ayri, sirali = girdiler
+    assert [s["bosaltim"] for s in ayri] == [None, None]
+    assert ayri[1]["giris_m3s"] == pytest.approx([7.0] * 24)
+    assert r["santraller"][1]["enerji_mwh"] == pytest.approx(24 * 7 * MW, rel=1e-3)
+    assert sirali[0]["bosaltim"]["hedef"] == sirali[1]["kimlik"]
+    assert sirali[1]["giris_m3s"] == pytest.approx([2.0] * 24)
+
+
 def test_ortak_teklif_basamaklari():
     a = [{"saat": 5, "mwh": 3.0, "taban_tl_mwh": 1800.0}]
     b = [

@@ -1,8 +1,11 @@
 """Uygulamanın tek dosyalık proje modeli ile hesap çekirdeği arasındaki çeviri.
 
 Proje, JSON'a yazılabilen bir sözlüktür:
-ad, baslangic, adim_saat, fiyat_tl_mwh, santraller (yukarıdan aşağıya), ekonomi, calismalar,
-senaryolar ve etkin senaryonun kimliği (senaryo). Senaryolar: hesplan.uygulama.senaryolar
+ad, baslangic, adim_saat, fiyat_tl_mwh, santraller, ekonomi, calismalar, senaryolar ve etkin senaryonun kimliği (senaryo). Senaryolar: hesplan.uygulama.senaryolar
+
+Tek kolda santraller yukarıdan aşağıya yazılır ve ulasim_saat, gecmis_birakilan_m3s alttaki santraldedir.
+Kollar birleşiyorsa her santralin kimlik'i, suyunu bırakanın da bosaltim'ı vardır: hedef (alttaki
+santralin kimliği), ulasim_saat, gecmis_birakilan_m3s. Kurallar: docs/kararlar/0039-havza-agi.md
 """
 
 import json
@@ -18,7 +21,7 @@ from hesplan import plan_denetimi, tarama
 from hesplan.ekonomi import PROJE_ALANLARI, degerlendir, duyarlilik
 from hesplan.fizik import guc_mw
 from hesplan.formuller import iz
-from hesplan.kaskat import Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
+from hesplan.kaskat import Baglanti, Kaskat, KaskatSonucu, baglanti_kur, duz_isletme_kaskat
 from hesplan.makine import (
     TIPLER,
     dusu_ve_verim,
@@ -78,6 +81,9 @@ def yeni_proje() -> dict:
 def projeye_cevir(kaskat: Kaskat, ekonomi: dict | None = None) -> dict:
     ilk = kaskat.santraller[0]
     santraller = []
+    kollu = [(b.ust, b.alt) for b in kaskat.baglantilar] != list(
+        pairwise(range(len(kaskat.santraller)))
+    )
     for i, s in enumerate(kaskat.santraller):
         kayit = {
             "ad": s.ad,
@@ -86,11 +92,18 @@ def projeye_cevir(kaskat: Kaskat, ekonomi: dict | None = None) -> dict:
             "giris_m3s": list(s.giris_m3s),
             "can_suyu_m3s": list(s.can_suyu_m3s),
         }
-        if i:
-            baglanti = kaskat.baglantilar[i - 1]
-            gecmis = baglanti.gecmis_birakilan_m3s
-            kayit["ulasim_saat"] = baglanti.ulasim_saat
-            kayit["gecmis_birakilan_m3s"] = gecmis[0] if len(set(gecmis)) == 1 else list(gecmis)
+        if kollu:
+            kayit |= {"kimlik": f"s{i + 1}", "bosaltim": None}
+        for b in kaskat.baglantilar:
+            gecmis = b.gecmis_birakilan_m3s
+            yol = {
+                "ulasim_saat": b.ulasim_saat,
+                "gecmis_birakilan_m3s": gecmis[0] if len(set(gecmis)) == 1 else list(gecmis),
+            }
+            if kollu and b.ust == i:
+                kayit["bosaltim"] = {"hedef": f"s{b.alt + 1}", **yol}
+            elif not kollu and b.alt == i:
+                kayit |= yol
         santraller.append(kayit)
     return {
         "surum": senaryolar.SURUM,
@@ -115,11 +128,19 @@ def kaskata_cevir(proje: dict) -> Kaskat:
         raise SenaryoHatasi("Modelde en az bir santral olmalı")
     baslangic = _zaman(proje["baslangic"], "Başlangıç")
     senaryolar, baglantilar = [], []
+    kollu = any(isinstance(s, dict) and "bosaltim" in s for s in proje["santraller"])
     for i, s in enumerate(proje["santraller"]):
         yer = f"{i + 1}. santral"
-        ek = {"ulasim_saat"} if i else set()
-        gecmis = {"gecmis_birakilan_m3s"} if i else set()
-        _alanlar(s, yer, SANTRAL_ALANLARI | ek, gecmis)
+        if kollu:
+            _alanlar(s, yer, SANTRAL_ALANLARI | {"kimlik"}, {"bosaltim"})
+        else:
+            ek = {"ulasim_saat"} if i else set()
+            _alanlar(
+                s,
+                yer,
+                SANTRAL_ALANLARI | ek,
+                {"kimlik"} | ({"gecmis_birakilan_m3s"} if i else set()),
+            )
         if not isinstance(s["ad"], str) or not s["ad"].strip():
             raise SenaryoHatasi(f"{yer}: ad boş olamaz")
         for ad in ("giris_m3s", "can_suyu_m3s"):
@@ -143,13 +164,32 @@ def kaskata_cevir(proje: dict) -> Kaskat:
         except TypeError:
             raise SenaryoHatasi(f"{s['ad']}: santral veya rezervuar alanları eksik") from None
         senaryolar.append(senaryo)
-        if i:
+        if i and not kollu:
             baglantilar.append(
                 baglanti_kur(
                     s["ulasim_saat"], s.get("gecmis_birakilan_m3s"), senaryo.adim_saat, s["ad"]
                 )
             )
-    return Kaskat(proje["ad"], tuple(senaryolar), tuple(baglantilar))
+    if kollu:
+        baglantilar = _bosaltimlar(proje["santraller"], proje["adim_saat"])
+    return Kaskat(proje["ad"], tuple(senaryolar), tuple(baglantilar), kollu=kollu)
+
+
+def _bosaltimlar(santraller: list[dict], adim_saat: float) -> list[Baglanti]:
+    """Santrallerin bosaltim kayıtlarından bağlantılar."""
+    kimlikler = [s["kimlik"] for s in santraller]
+    if not all(isinstance(k, str) and k for k in kimlikler) or len(set(kimlikler)) < len(kimlikler):
+        raise SenaryoHatasi("Her santralin boş olmayan, ayrı bir kimliği olmalı")
+    sonuc = []
+    for i, s in enumerate(santraller):
+        if (b := s.get("bosaltim")) is None:
+            continue
+        _alanlar(b, f"{s['ad']} boşaltımı", {"hedef", "ulasim_saat"}, {"gecmis_birakilan_m3s"})
+        if b["hedef"] not in kimlikler:
+            raise SenaryoHatasi(f"{s['ad']}: suyunu bıraktığı santral modelde yok")
+        yol = baglanti_kur(b["ulasim_saat"], b.get("gecmis_birakilan_m3s"), adim_saat, s["ad"])
+        sonuc.append(replace(yol, ust=i, alt=kimlikler.index(b["hedef"])))
+    return sonuc
 
 
 def coz(proje: dict) -> tuple[Kaskat, KaskatSonucu, KaskatSonucu | None, KaskatSonucu]:

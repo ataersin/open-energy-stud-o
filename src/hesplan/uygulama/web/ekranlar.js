@@ -8,6 +8,7 @@ import { kesit } from "./kesit.js";
 import { riskKarti } from "./taskin.js";
 import { sayiUyarisi } from "./sayioku.js";
 import { debiVer, kaynagi } from "./uniteler.js";
+import { altindakiler, kollar, ustundekiler } from "./topoloji.js";
 import { DURUM_ADI, dizi, eksikleriDoldur, oneriler, ozetSatirlari } from "./temel.js";
 import { EKRANLAR } from "./baslangic.js";
 
@@ -40,8 +41,8 @@ export function tesis(i = sira()) {
   return liste[i];
 }
 function aylikOrtalama(pr, i) {
-  const t = Array(12).fill(0), n = Array(12).fill(0), bas = Date.parse(pr.baslangic.slice(0, 16) + "Z"), uzunluk = pr.fiyat_tl_mwh.length;
-  for (let k = 0; k < uzunluk; k++) { const ay = new Date(bas + (k + 0.5) * pr.adim_saat * 36e5).getUTCMonth(); for (let j = 0; j <= i; j++) t[ay] += pr.santraller[j].giris_m3s[k]; n[ay]++; }
+  const t = Array(12).fill(0), n = Array(12).fill(0), bas = Date.parse(pr.baslangic.slice(0, 16) + "Z"), uzunluk = pr.fiyat_tl_mwh.length, kaynaklar = [...ustundekiler(pr, i), i];
+  for (let k = 0; k < uzunluk; k++) { const ay = new Date(bas + (k + 0.5) * pr.adim_saat * 36e5).getUTCMonth(); for (const j of kaynaklar) t[ay] += pr.santraller[j].giris_m3s[k]; n[ay]++; }
   const hepsi = t.reduce((a, b) => a + b, 0) / uzunluk;
   return t.map((x, ay) => r4(n[ay] ? x / n[ay] : hepsi));
 }
@@ -82,10 +83,28 @@ export function boyutla(i, { yukseklik, oran, maks } = {}) {
   turetildi(i, "dusu_m", "Göl seviyesinden hesaplandı.", golden.tahmin ? golden : eskiDusu);
 }
 export function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve can suyu serileri
-  const pr = p(), t = tesis(i), a = t.akis_m3s, o = ort(a), ust = i ? tesis(i - 1).akis_m3s : null;
-  pr.santraller[i].giris_m3s = aylikSeri(pr, a.map((q, k) => Math.max(0, q - (ust ? ust[k] : 0))));
+  delete tesis(i).varsayim;
+  seriYaz(i); suyuYay(i);
+}
+// Serileri aylık akıştan yazılmış santralin izi. Gelen su veya can suyu elle ya da dosyadan değişince iz tutmaz.
+export const seriIzi = (s) => { let k = 5381; for (const c of JSON.stringify([s.giris_m3s, s.can_suyu_m3s])) k = (k * 33 ^ c.charCodeAt(0)) >>> 0; return k; };
+const ustAkisi = (i) => { const l = kollar(p(), i).map((j) => tesis(j).akis_m3s); return Array.from({ length: 12 }, (_, k) => l.reduce((a, x) => a + x[k], 0)); };
+function seriYaz(i) {
+  const pr = p(), t = tesis(i), a = t.akis_m3s, o = ort(a), ust = ustAkisi(i);
+  pr.santraller[i].giris_m3s = aylikSeri(pr, a.map((q, k) => Math.max(0, q - ust[k])));
   pr.santraller[i].can_suyu_m3s = aylikSeri(pr, a.map((q) => Math.min(t.can_orani * o, 0.9 * q)));
-  delete t.varsayim;
+  t.seri_izi = seriIzi(pr.santraller[i]);
+}
+// Üstteki akış veya bağlantı değişince alttakiler: yazılmış toplam akış ölçülmüş sayılır, kendi suyu yeniden ayrılır.
+// Toplam, üstten gelenden az olamaz. Serisi aylık akıştan yazılmamış santralin (saatlik veri, CSV) serisine dokunulmaz.
+export function suyuYay(i, kendisi = false) {
+  for (const j of [...(kendisi ? [i] : []), ...altindakiler(p(), i)]) {
+    const t = tesis(j);
+    if (t.varsayim) { t.akis_m3s = aylikOrtalama(p(), j); continue; }
+    const ust = ustAkisi(j), bagli = t.seri_izi === seriIzi(p().santraller[j]);
+    t.akis_m3s = t.akis_m3s.map((q, k) => Math.max(q, r4(ust[k])));
+    if (bagli) seriYaz(j);
+  }
 }
 // Kurulu güç (MW) hesap motorundan gelir. gucAl değeri ister, guc son alınanı verir; alınamadıysa NaN döner.
 const gucler = new Map(), netler = new Map(), gucAnahtari = (s) => JSON.stringify({ ...motorSantrali(s), iletim_kaybi_orani: 0 });

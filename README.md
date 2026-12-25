@@ -101,6 +101,9 @@ havzadan gelen sudur.
 | `ulasim_saat` | Suyun üst santralden buraya ulaşma süresi, adım süresinin katı |
 | `gecmis_birakilan_m3s` | Dönem başlamadan önceki `ulasim_saat` içinde üstten bırakılan debi: tek sayı veya en eskiden yeniye liste |
 
+Birden çok kolun birleştiği akarsular uygulamadaki Santral ağı ekranında kurulur ("İki kolu birleşen dört santral"
+örneği); komut satırı tek kol okur.
+
 Kaskatın ekonomik analizi için `uv run hesplan ekonomi ornekler/kaskat_yatirim.json` çalıştırın.
 
 ## Ekonomik analiz
@@ -135,6 +138,7 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Harita ve akış tahmini](docs/kararlar/0007-harita.md)
 - [Eksik değerlerin hesabı ve tahmini](docs/kararlar/0036-eksik-deger-onerileri.md)
 - [Adım adım veri girişi ve tek Çalıştır düğmesi](docs/kararlar/0037-adim-adim-veri-girisi.md)
+- [Kolları birleşen akarsular ve santral ağı](docs/kararlar/0039-havza-agi.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme

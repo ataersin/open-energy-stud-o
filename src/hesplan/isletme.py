@@ -13,6 +13,7 @@ from hesplan import fiyat, kot, masa
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import AY, ay_serisi, yil_fiyati
 from hesplan.havza import AY_GUN, YERALTI_PAYI
+from hesplan.kaskat import su_yolu_sirasi
 
 HIZLI_GUN = 3.0  # yağıştan gelen suyun akarsuda boşalma süresi, gün
 ERIME_MM_DERECE = 3.0  # kar erimesi, mm / derece / gün
@@ -274,9 +275,10 @@ def _kurala_uy(g, rez, gunler, su, can_m3s, son) -> float:
 
 
 def ortak(g: dict, calistir) -> dict:
-    """Aynı akarsudaki bütün santrallerin birlikte planı ve ilk gün için ortak teklif.
+    """Aynı havzadaki bütün santrallerin birlikte planı ve ilk gün için ortak teklif.
 
-    Üstteki santralin bıraktığı su, yolculuk süresi sonunda alttakine gelir."""
+    Üstteki santralin bıraktığı su, yolculuk süresi sonunda alttakine gelir. `baglantilar`: ust, alt
+    (santrallerin sırası) ve ulasim_saat; yoksa her santral bir öncekinin altındadır."""
     gun, girdiler = g["gun"], g["santraller"]
     if gun not in (1, 3, 7):
         raise SenaryoHatasi("Ortak plan 1, 3 veya 7 gün olabilir")
@@ -285,24 +287,38 @@ def ortak(g: dict, calistir) -> dict:
     ilk = date.fromisoformat(g["baslangic"])
     gunler = [ilk + timedelta(days=i) for i in range(gun)]
     f = fiyat_tahmini(g.get("ptf"), g.get("ortalama_fiyat_tl_mwh"), ilk, gun)
-    kayitlar, ust, ust_can = [], None, None
-    for i, s in enumerate(girdiler):
+    adet = len(girdiler)
+    baglar = g.get("baglantilar")
+    if baglar is None:  # boş liste, santraller ayrı nehirlerde demektir
+        baglar = [
+            {"ust": i - 1, "alt": i, "ulasim_saat": girdiler[i].get("ulasim_saat", 0)}
+            for i in range(1, adet)
+        ]
+    adlar = [s.get("ad") or f"{i + 1}. santral" for i, s in enumerate(girdiler)]
+    kayitlar, akis, canlar = [None] * adet, [None] * adet, [None] * adet
+    for i in su_yolu_sirasi(adlar, [(b["ust"], b["alt"]) for b in baglar]):
+        s = girdiler[i]
         kayit, su, son, can_m3s, _ = _santral_kaydi(s, gunler)
         toplam = np.array(su["orta"])
         can = np.minimum(can_m3s, toplam)
-        if i:  # santralin akışı üstten geleni de içerir; kendi suyu aradaki farktır
-            ara = np.maximum(0.0, toplam - ust)
-            can = np.minimum(can, ara + ust_can)
+        kollar = [b["ust"] for b in baglar if b["alt"] == i]
+        if kollar:  # santralin akışı üstten geleni de içerir; kendi suyu aradaki farktır
+            ara = np.maximum(0.0, toplam - sum(akis[k] for k in kollar))
+            can = np.minimum(can, ara + sum(canlar[k] for k in kollar))
             kayit |= {
                 "giris_m3s": np.repeat(ara, 24).tolist(),
                 "can_suyu_m3s": np.repeat(can, 24).tolist(),
-                "ulasim_saat": s.get("ulasim_saat", 0),
-                "gecmis_birakilan_m3s": float(ust[0]),  # yoldaki su: üstün bugünkü akışı
             }
             if s.get("son_hacim_hm3") is None:  # üstteki göl dolarken alttaki de dolamayabilir
                 kayit["rezervuar"]["son_min_hm3"] = min(son, s["baslangic_hm3"])
-        ust, ust_can = toplam, can
-        kayitlar.append(kayit)
+        akis[i], canlar[i] = toplam, can
+        kayitlar[i] = kayit | {"kimlik": f"s{i}", "bosaltim": None}
+    for b in baglar:
+        kayitlar[b["ust"]]["bosaltim"] = {
+            "hedef": f"s{b['alt']}",
+            "ulasim_saat": b["ulasim_saat"],
+            "gecmis_birakilan_m3s": float(akis[b["ust"]][0]),  # yoldaki su: üstün bugünkü akışı
+        }
     fiyat_dizi = [x for d in f["fiyat"] for x in d]
     r = calistir(
         {

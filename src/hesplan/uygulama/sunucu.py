@@ -50,6 +50,8 @@ DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
+    "/ag.js": "text/javascript",
+    "/topoloji.js": "text/javascript",
     "/temel.js": "text/javascript",
     "/senaryo.js": "text/javascript",
     "/formul.js": "text/javascript",

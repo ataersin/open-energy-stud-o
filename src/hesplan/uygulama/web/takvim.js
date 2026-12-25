@@ -6,6 +6,7 @@ import { neden } from "./neden.js";
 import { aylar, cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { sayiUyarisi } from "./sayioku.js";
 import { saatTablosu } from "./uniteler.js";
+import { baglar } from "./topoloji.js";
 
 const GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"], KISA_GUN = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"], UFUK = [[1, "Günlük"], [3, "3 günlük"], [7, "Haftalık"], [30, "Aylık"]];
 const sonuclar = new Map();
@@ -52,7 +53,7 @@ function girdi(i = u.secili()) {
 // Akarsudaki bütün santraller, seçili santralin takvimiyle
 export function ortakGirdi() {
   const { gun, baslangic, ptf, ortalama_fiyat_tl_mwh } = girdi();
-  return { gun: Math.min(gun, 7), baslangic, ptf, ortalama_fiyat_tl_mwh, santraller: u.proje().santraller.map((s, i) => { const { ptf: _, ...g } = girdi(i); return i ? { ...g, ulasim_saat: Math.round(s.ulasim_saat ?? 0) } : g; }) };
+  return { gun: Math.min(gun, 7), baslangic, ptf, ortalama_fiyat_tl_mwh, baglantilar: baglar(u.proje()).map((b) => ({ ust: b.ust, alt: b.alt, ulasim_saat: Math.round(b.ulasim_saat) })), santraller: u.proje().santraller.map((_, i) => { const { ptf: _p, ...g } = girdi(i); return g; }) };
 }
 const anahtar = () => u.projeNo() + JSON.stringify(girdi());
 

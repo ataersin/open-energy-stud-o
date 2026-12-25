@@ -496,17 +496,28 @@ def iz(
         qs=savak,
         qc=can,
     )
-    if i:
-        b, ust = kaskat.baglantilar[i - 1], kaskat.santraller[i - 1]
-        adim = len(b.gecmis_birakilan_m3s)
-        if t < adim:
-            kaynak, notu = b.gecmis_birakilan_m3s[t], "Bu su dönem başlamadan önce bırakıldı."
-        else:
-            u, notu = seriler[i - 1], None
-            kaynak = u["turbin"][t - adim] + u["savak"][t - adim]
-            if ust.santral.can_suyu_yolu == "baypas":
-                kaynak += ust.can_suyu_m3s[t - adim]
-        ekle("HES-KASKAT-01", ustten, kaynak, notu, tau=b.ulasim_saat, q=kaynak)
+    kollar = [b for b in kaskat.baglantilar if b.alt == i]
+    if kollar:
+        kaynaklar, notlar = [], []
+        for b in kollar:
+            ust, u, adim = kaskat.santraller[b.ust], seriler[b.ust], len(b.gecmis_birakilan_m3s)
+            if t < adim:
+                x, once = b.gecmis_birakilan_m3s[t], True
+            else:
+                x, once = u["turbin"][t - adim] + u["savak"][t - adim], False
+                if ust.santral.can_suyu_yolu == "baypas":
+                    x += ust.can_suyu_m3s[t - adim]
+            kaynaklar.append(x)
+            notlar.append(
+                f"{ust.ad}: {deger(x)} m³/s, {deger(b.ulasim_saat)} saatlik yol"
+                + (", dönemden önce bırakıldı" if once else "")
+            )
+        kaynak = math.fsum(kaynaklar)
+        if len(kollar) == 1:
+            notu = "Bu su dönem başlamadan önce bırakıldı." if once else None
+            ekle("HES-KASKAT-01", ustten, kaynak, notu, tau=kollar[0].ulasim_saat, q=kaynak)
+        else:  # her kolun kendi yol süresi vardır, tek süre yazılamaz
+            ekle("HES-KASKAT-01", ustten, kaynak, ". ".join(notlar) + ".", tau=None, q=kaynak)
     onceki = (r["unite"][t - 1] if t else m.bastaki_unite) if m else 0
     guc, fiyat = r["guc"][t], senaryo.fiyat_tl_mwh[t]
     ortak = {"p": guc, "dt": dt, "ptf": fiyat}

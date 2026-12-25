@@ -20,7 +20,7 @@ let sayac = 0;
 async function dosyaAl(f) {
   const k = yer(), v = await u.istek("akis_dosya", { ad: f.name, veri: await okuB64(f) });
   veriler.set(k, { ad: f.name, no: ++sayac, v });
-  u.bildir(`${f.name}: ${sayi(v.yagis_mm.length)} gün okundu.`); u.ciz();
+  await u.ciz(); u.bildir(`${f.name}: ${sayi(v.yagis_mm.length)} gün okundu.`);
 }
 async function ayarla() {
   if (calisan) return;
