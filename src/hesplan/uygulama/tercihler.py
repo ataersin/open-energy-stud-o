@@ -15,6 +15,7 @@ SECENEKLER = {
     "hacim": ("hm3", "binm3"),
     "guc": ("mw", "kw"),
     "para": ("tl", "usd"),
+    "dil": ("tr", "en"),
 }
 
 

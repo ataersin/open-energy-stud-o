@@ -8,6 +8,7 @@ import { AGAC } from "./kabuk.js";
 import * as sekmeler from "./sekmeler.js";
 import { acikMi } from "./temel.js";
 import * as yenilikler from "./yenilikler.js";
+import * as dil from "./dil.js";
 
 const $ = (secici) => document.querySelector(secici);
 const TEMALAR = { sistem: "Bilgisayarın ayarına uy", acik: "Açık tema", koyu: "Koyu tema" };
@@ -41,7 +42,7 @@ function komutlariKur() {
     gunluk: { ad: "İşlem kaydı", tus: "Ctrl+J", is: gunluk.degistir, acik: projede, secili: gunluk.acikMi },
     panel: { ad: "Denetim ve özellik paneli", tus: "Ctrl+B", is: () => $("#panel-dugme").click(), acik: kurulu, secili: () => $("#panel-dugme").getAttribute("aria-expanded") === "true" },
     ...Object.fromEntries(Object.entries(TEMALAR).map(([k, ad]) => [`tema-${k}`, { ad, is: () => temaSec(k), secili: () => tema === k }])),
-    birimler: { ad: "Birimler", is: birimSec },
+    birimler: { ad: "Birimler ve dil", is: birimSec },
     yardim: { ad: "Bu ekranın kılavuzu", tus: "F1", is: () => kilavuz.ekranYardimi(u.gorunum()) },
     kisayollar: { ad: "Klavye kısayolları", is: kisayollar },
     surumNotlari: { ad: "Sürüm notları", is: yenilikler.notlar },
@@ -170,19 +171,21 @@ export const tercih = (ad) => tercihler[ad];
 export async function tercihYaz(ad, deger) { tercihler = await u.istek("tercih_yaz", { ad, deger }); }
 export async function tercihleriAl() {
   const t = await u.istek("tercihler");
-  tercihler = t; tema = t.tema; temaUygula(); gunluk.ac(t.gunluk);
+  tercihler = t; tema = t.tema; temaUygula(); gunluk.ac(t.gunluk); await dil.sec(t.dil);
 }
 
-// ---- Birimler ----
+// ---- Birimler ve dil ----
 const BIRIMLER = {
-  debi: ["Debi", { m3s: "m³/s", ls: "L/s" }], hacim: ["Göl hacmi", { hm3: "hm³ (milyon m³)", binm3: "bin m³" }], guc: ["Güç", { mw: "MW", kw: "kW" }], para: ["Para", { tl: "TL", usd: "ABD doları (USD)" }],
+  debi: ["Debi", { m3s: "m³/s", ls: "L/s" }], hacim: ["Göl hacmi", { hm3: "hm³ (milyon m³)", binm3: "bin m³" }], guc: ["Güç", { mw: "MW", kw: "kW" }], para: ["Para", { tl: "TL", usd: "ABD doları (USD)" }], dil: ["Dil", { tr: "Türkçe", en: "English" }],
 };
 async function birimSec() {
   const sec = Object.entries(BIRIMLER).map(([k, [ad, l]]) => [k, ad, h("select", { id: `birim-${k}` }, Object.entries(l).map(([v, x]) => h("option", { value: v, selected: tercihler[k] === v }, x)))]);
-  const y = await u.soru("Birimler", [h("p", { class: "not" }, "Yalnız ekrandaki sayılar ve raporlar değişir; hesap ve proje dosyası hep m³/s, hm³, MW ve TL ile çalışır. Dolar, projedeki sabit kurla çevrilir. Piyasa teklif tabloları ve veri dosyaları TL ve MW kalır."),
+  const y = await u.soru("Birimler ve dil", [h("p", { class: "not" }, "Yalnız ekrandaki sayılar ve raporlar değişir; hesap ve proje dosyası hep m³/s, hm³, MW ve TL ile çalışır. Dolar, projedeki sabit kurla çevrilir. Piyasa teklif tabloları ve veri dosyaları TL ve MW kalır."),
+    h("p", { class: "not" }, "İngilizcede menüler, alan adları, tablolar ve grafikler çevrilir; uzun açıklamalar Türkçe kalır. Sayılar iki dilde de 1.234,5 biçimindedir (nokta binlik, virgül ondalık)."),
     ...sec.map(([k, ad, el]) => h("div", { class: "alan genis" }, h("label", { for: `birim-${k}` }, ad), el))], [["Vazgeç", null], ["Uygula", () => Object.fromEntries(sec.map(([k, , el]) => [k, el.value])), true]]);
   if (!y) return;
   for (const [k, v] of Object.entries(y)) if (tercihler[k] !== v) await tercihYaz(k, v);
+  await dil.sec(tercihler.dil);
   await u.ciz();
 }
 

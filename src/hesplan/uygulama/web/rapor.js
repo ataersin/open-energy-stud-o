@@ -101,7 +101,7 @@ export async function raporAc() {
   await yaz(secim);
 }
 async function yaz({ ekranlar, bicimler, alt, kisi }) {
-  const hal = () => JSON.stringify([u.yerNo(), u.secili(), u.degisimNo()]);
+  const hal = u.baglamNo;  // sayaç hep artar: başka santrale geçip geri dönmek de görülür
   const p = u.proje(), basta = hal(), kap = h("div", { class: "rapor-kap", "aria-hidden": "true", inert: true }), bolumler = [], cizilen = new Set();
   document.body.append(kap);
   try {

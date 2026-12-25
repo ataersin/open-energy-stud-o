@@ -2919,7 +2919,7 @@ def test_farkli_donemlerin_orani_yazilmaz(sayfa):
       p.kosular = [k('1', 1, '01', 24), k('2', 7, '01', 168), k('3', 1, '05', 30), k('4', 1, '01', 36), k('5', 0, '', 8760, 'fizibilite')]; }""")
     ekrana_git(sayfa, "senaryo", "kosular")
     satir = sayfa.locator("#kosular tbody tr")  # yeniden eskiye: 5 4 3 2 1
-    for no, uyari in ((2, "uzunluğu"), (3, "tarihleri"), (4, None), (5, "uzunluğu")):
+    for no, uyari in ((2, "uzunluğu"), (3, "başlangıçları"), (4, None), (5, "uzunluğu")):
         for k in range(5):
             satir.nth(k).get_by_role("checkbox").set_checked(5 - k in (1, no))
         sayfa.get_by_role("button", name="Seçilen ikisini karşılaştır").click()
@@ -2987,3 +2987,152 @@ def test_birim_secimi_yalniz_gosterimi_degistirir(sayfa):
     kutu.press("Tab")
     debi = "async () => (await import('./uygulama.js')).ortak.proje().santraller[0].santral.turbin_maks_m3s"
     kadar(sayfa, f"async () => await ({debi})() === 25")
+
+
+def test_ingilizce_gorunum_ve_donus(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "turbin")
+    baslik_ = sayfa.locator("main h1, main h2").first
+    kutu = sayfa.locator("main").get_by_label("En büyük türbin debisi")
+    once, deger = baslik_.inner_text(), kutu.input_value()
+
+    def dil(menu, ad, etiket, deger_, uygula):
+        sayfa.get_by_role("menuitem", name=menu, exact=True).click()
+        sayfa.get_by_role("menuitem", name=ad).click()
+        sayfa.locator("dialog").get_by_label(etiket, exact=True).select_option(deger_)
+        sayfa.locator("dialog").get_by_role("button", name=uygula).click()
+
+    dil("Görünüm", "Birimler ve dil", "Dil", "en", "Uygula")
+    expect(sayfa.get_by_role("menuitem", name="File", exact=True)).to_be_visible()
+    expect(sayfa.locator("main").get_by_label("Maximum turbine discharge")).to_have_value(deger)
+    expect(baslik_).to_have_text("Turbine and generator")
+    dil("View", "Units and language", "Language", "tr", "Apply")
+    expect(sayfa.get_by_role("menuitem", name="Dosya", exact=True)).to_be_visible()
+    expect(baslik_).to_have_text(once)
+    dil("Görünüm", "Birimler ve dil", "Dil", "en", "Uygula")
+    sayfa.reload()
+    sayfa.wait_for_selector("body[data-hazir]")
+    expect(
+        sayfa.get_by_role("menuitem", name="File", exact=True)
+    ).to_be_visible()  # tercih saklanır
+
+
+def test_cizimlerde_bozuk_yazi_yok(sayfa):
+    """İç içe dizi veya koşul, sayfaya "[object …]", "false" veya "undefined" diye yazılmaz."""
+    ornegi_ac(sayfa)
+    for grup, ekran in (("model", "baraj"), ("model", "suyolu"), ("model", "turbin")):
+        ekrana_git(sayfa, grup, ekran)
+        expect(sayfa.locator("main svg").first).to_be_visible()
+        metin = sayfa.locator("body").evaluate("(e) => e.textContent")
+        assert "[object" not in metin and "undefined" not in metin
+        yazilar = sayfa.locator("svg.kesit").evaluate_all(
+            "(l) => l.flatMap((s) => [...s.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data))"
+        )
+        assert yazilar == []
+
+
+@pytest.mark.parametrize(
+    ("ilk", "dakika", "beklenen"),
+    [("2031-03-02 00:00", 60, "Başlangıç"), ("2026-01-01 00:00", 30, "Adım")],
+)
+def test_ayni_uzunlukta_farkli_baslangic_veya_adim_onay_ister(
+    sayfa, tmp_path, ilk, dakika, beklenen
+):
+    ornegi_ac(sayfa)
+    donem = """async () => { const p = (await import('./uygulama.js')).ortak.proje();
+      return [p.baslangic, p.adim_saat]; }"""
+    once, onceki = sayfa.evaluate(SERILER), sayfa.evaluate(donem)
+    assert onceki[1] == 1
+    n, bas = len(once[0]), datetime.fromisoformat(ilk)
+    dosya = tmp_path / "fiyat.csv"
+    dosya.write_text(
+        "Zaman;Fiyat (TL/MWh)\n"
+        + "\n".join(
+            f"{bas + timedelta(minutes=dakika * k):%Y-%m-%d %H:%M};{1000 + k}" for k in range(n)
+        )
+    )
+    veri_al(sayfa, dosya, "saatlik")
+    pencere_ = sayfa.locator("dialog")
+    expect(pencere_).to_contain_text(beklenen)
+    pencere_.get_by_role("button", name="Vazgeç").click()
+    assert sayfa.evaluate(SERILER) == once and sayfa.evaluate(donem) == onceki
+    veri_al(sayfa, dosya, "saatlik")
+    pencere_.get_by_role("button", name="Dönemi değiştir").click()
+    kadar(sayfa, f"async () => (await ({SERILER})())[0][0] === 1000")
+    sonra = sayfa.evaluate(SERILER)
+    assert sonra[1:-1] == once[1:-1]
+    assert sayfa.evaluate(donem) == [f"{bas:%Y-%m-%dT%H:%M}+03:00", dakika / 60]
+
+
+def test_sirada_bekleyen_hesap_kendi_girdisiyle_kaydedilir(sayfa):
+    ornegi_ac(sayfa)
+    senaryo_kopyala(sayfa, "Bekleyen")
+    fiyat = "async () => (await import('./uygulama.js')).ortak.proje().fiyat_tl_mwh[0]"
+    eski = sayfa.evaluate(fiyat)
+    istekler = []
+    sayfa.route("**/api/calistir", lambda yol: istekler.append(yol))
+    sayfa.evaluate(
+        """async () => { const u = (await import('./uygulama.js')).ortak;
+        u.topluCoz(u.proje().senaryolar.toSorted((a, b) => (a.ad === 'Bekleyen') - (b.ad === 'Bekleyen'))); }"""
+    )
+
+    def bekle(adet):
+        for _ in range(200):
+            if len(istekler) >= adet:
+                return
+            sayfa.wait_for_timeout(50)
+        raise AssertionError("istek gelmedi")
+
+    bekle(1)
+    sayfa.evaluate("""async () => { const u = (await import('./uygulama.js')).ortak;
+      u.degistir(() => { u.proje().fiyat_tl_mwh = u.proje().fiyat_tl_mwh.map((x) => x + 5000); }); }""")
+    istekler[0].continue_()
+    bekle(2)
+    gonderilen = istekler[1].request.post_data_json["proje"]["fiyat_tl_mwh"][0]
+    istekler[1].continue_()
+    kadar(
+        sayfa,
+        "async () => (await import('./uygulama.js')).ortak.proje().kosular?.length === 2",
+    )
+    assert sayfa.evaluate(fiyat) == eski + 5000 and gonderilen == eski
+    ekrana_git(sayfa, "senaryo", "kosular")
+    satir = sayfa.locator("#kosular tbody tr").filter(has_text="Bekleyen")
+    satir.get_by_role("button", name="Girdilerine dön").click()
+    kadar(sayfa, f"async () => (await ({fiyat})()) === {eski}")
+
+
+def test_ayni_gunun_farkli_saati_ayri_donemdir(sayfa):
+    ornegi_ac(sayfa)
+    fark = """async ([a, b]) => { const k = (t) => ({ tur: 'calistir', donem: { baslangic: t, saat: 24 } });
+      return (await import('./kosular.js')).donemFarki(k(a), k(b)); }"""
+    for a, b, ayni in (
+        ("2026-01-01T00:00+03:00", "2026-01-01T12:00+03:00", False),
+        ("2026-01-01T00:00+03:00", "2026-01-01T00:00Z", False),
+        ("2026-01-01T00:00+03:00", "2025-12-31T21:00Z", True),
+        ("2026-01-01", "2026-01-01T00:00:00+03:00", True),
+    ):
+        assert (sayfa.evaluate(fark, [a, b]) == "") is ayni, (a, b)
+
+
+def test_yerel_akis_sifirken_depolu_veya_bagli_santral_uretebilir(sayfa):
+    ornegi_ac(sayfa)
+    # Yerel akış sıfır; göldeki kullanılabilir su, üst santral ve ikisinin de olmadığı durum
+    bulgu = """async ([dolu, bagli]) => { const u = (await import('./uygulama.js')).ortak, p = u.proje();
+      const { denetle } = await import('./denetci.js'), { tesis } = await import('./ekranlar.js');
+      p.santraller.length = 1;
+      if (bagli) p.santraller.push({ ...structuredClone(p.santraller[0]), ad: 'Alt', ulasim_saat: 1, gecmis_birakilan_m3s: 0 });
+      const i = p.santraller.length - 1, r = p.santraller[i].rezervuar;
+      r.min_hm3 = 1; r.maks_hm3 = 10; r.baslangic_hm3 = dolu ? 6 : 1;
+      tesis(i).akis_m3s = Array(12).fill(0);
+      return (await denetle()).filter((x) => x.santral === i && x.ekran === 'hidroloji' && /elen su sıfır/.test(x.metin)).map((x) => x.derece); }"""
+    assert sayfa.evaluate(bulgu, [False, False]) == ["hata"]
+    assert sayfa.evaluate(bulgu, [True, False]) == ["uyari"]
+    assert sayfa.evaluate(bulgu, [False, True]) == ["uyari"]
+
+
+def test_santrale_gidip_donmek_raporu_durdurur(sayfa):
+    ornegi_ac(sayfa)
+    no = """async () => { const u = (await import('./uygulama.js')).ortak, a = u.baglamNo(), i = u.secili();
+      u.santralSec(i); return [a, u.baglamNo()]; }"""
+    once, sonra = sayfa.evaluate(no)
+    assert once != sonra

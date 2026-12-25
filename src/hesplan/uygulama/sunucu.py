@@ -80,6 +80,8 @@ DOSYALAR = {
     "/kilavuz.js": "text/javascript",
     "/katman.js": "text/javascript",
     "/olcu.js": "text/javascript",
+    "/dil.js": "text/javascript",
+    "/en.json": "application/json",
     "/kosular.js": "text/javascript",
     "/yenilikler.js": "text/javascript",
     "/yenilikler.json": "application/json",

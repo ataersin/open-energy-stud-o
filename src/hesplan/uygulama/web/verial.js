@@ -45,7 +45,7 @@ const HEDEFLER = {
       eksiYok(giris ?? [], "Gelen su"); eksiYok(can ?? [], "Can suyu");
       let adim = null; if (tarih && n > 1) { adim = (tarih[1] - tarih[0]) / 36e5; const k = tarih.findIndex((t, i) => i && Math.abs((t - tarih[i - 1]) / 36e5 - adim) > 1e-6); if (!(adim > 0) || k > 0) throw new Error(`Zaman eşit adımlarla artmalı${k > 0 ? `; ${k + 1}. satırda bozuluyor` : ""}.`); }
       const s = u.proje().santraller[u.secili()];
-      return Object.assign(() => u.seriYaz({ fiyat, giris, can, adim, baslangic: tarih?.[0].toISOString().slice(0, 16) }), { onay: () => u.donemOnayi(n, [fiyat && u.proje().fiyat_tl_mwh, giris && s.giris_m3s, can && s.can_suyu_m3s]) });
+      return Object.assign(() => u.seriYaz({ fiyat, giris, can, adim, baslangic: tarih?.[0].toISOString().slice(0, 16) }), { onay: () => u.donemOnayi({ n, adim, baslangic: adim && `${tarih[0].toISOString().slice(0, 16)}+03:00` }, [fiyat && u.proje().fiyat_tl_mwh, giris && s.giris_m3s, can && s.can_suyu_m3s]), not: tarih && !adim ? " Tek satırdan adım süresi bilinemez; modelin başlangıcı ve adımı değişmedi." : "" });
     } },
 };
 function aylikYaz(akis, sureklilik) { const i = u.secili(), t = tesis(i); t.akis_m3s = akis; delete t.rejim; delete t.gunluk_degisim; delete t.glofas_hucresi; delete t.sureklilik_m3s; delete t.sureklilik_olcumu; if (sureklilik) { t.sureklilik_m3s = sureklilik; t.sureklilik_olcumu = [...akis]; } yazildi(i, "akis_m3s"); akisiYaz(i); }

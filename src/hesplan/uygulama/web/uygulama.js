@@ -59,6 +59,7 @@ const SAYFA = 48;
 
 let proje, acilis;
 let gorunum = "genel", secili = 0, calisma = null, kiyas = null, saat = 0, veriSayfasi = 0;
+let secimNo = 0;  // seçili santral her değiştiğinde artar
 let gecisNo = 0;  // proje, senaryo değişince ve geri alınca artar; aynı yere dönülse de eski işler devam etmez
 let projeNo = 0, kayitli = "", kayitliAd = null, kayitIzi = null, hesapliyor = false;
 const gecmis = [], ileri = [], gecmisler = new Map(), hataliAlanlar = new Map();
@@ -281,7 +282,7 @@ async function santralEkle(yanKol = false) {
     if (yanKol) topoloji.bagla(proje, yeni, i);
     else if (!tek) topoloji.bagla(proje, son, yeni, { gecmis_birakilan_m3s: +gelen.toPrecision(5) });
   });
-  secili = yeni; if (gorunum !== "ag") gorunum = "genel"; await ciz();
+  secili = yeni; secimNo++; if (gorunum !== "ag") gorunum = "genel"; await ciz();
   bildir(yanKol ? `${proje.santraller[yeni].ad}, ${proje.santraller[i].ad} santralinin üstüne yeni bir kol olarak eklendi. Suyu şimdilik sıfır; Gelen su ekranında yazın.` : "Yeni santral, üsttekinin ölçüleriyle eklendi. Değerlerini düzenleyin; ara havzadan gelen su şimdilik sıfır.");
 }
 
@@ -443,11 +444,15 @@ async function yapistir(olay, k) {
   await ciz(); bildir(`${sayi(degerler.length)} satır yapıştırıldı.`);
 }
 // Dosyanın dönemi modelden farklıysa dosyada olmayan seriler ancak kullanıcı isterse değişir
-async function donemOnayi(n, alinan) {
+async function donemOnayi({ n, adim, baslangic }, alinan) {  // adim ve baslangic bilinmiyorsa modelinki kalır
   const eski = proje.fiyat_tl_mwh.length, oburleri = sutunlar().filter((k) => !alinan.some((d) => d === k.dizi()));
-  if (n === eski || !oburleri.length) return true;
+  const yeniAdim = !!adim && Math.abs(adim - proje.adim_saat) > 1e-6, kaydi = !!baslangic && Math.abs(kosular.an(baslangic) - kosular.an(proje.baslangic)) > 1000;
+  if (!oburleri.length || (n === eski && !yeniAdim && !kaydi)) return true;
+  const tarih = (t) => new Date(kosular.an(t)).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "short", timeStyle: "short" });
   return await soru("Dosyanın dönemi modelden farklı", [`Dosyada ${sayi(n)} adım, modelde ${sayi(eski)} adım var. Dosyadan alınmayan seriler: ${oburleri.map((k) => k.ad).join(", ")}.`,
-    n > eski ? `Devam ederseniz bu serilerin eksik ${sayi(n - eski)} adımı son değerleriyle doldurulur. Doldurulan değerler ölçüm değildir.` : `Devam ederseniz bu serilerin son ${sayi(eski - n)} adımı silinir.`],
+    kaydi && `Başlangıç ${tarih(proje.baslangic)} yerine ${tarih(baslangic)} olur. Alınmayan serilerin sayıları aynı kalır, yalnız yeni tarihlere ait sayılır.`,
+    yeniAdim && `Adım ${sayiYaz(proje.adim_saat)} saat yerine ${sayiYaz(adim)} saat olur. Alınmayan serilerdeki her sayı artık bu süreyi anlatır; toplam su ve gelir değişir.`,
+    n > eski && `Devam ederseniz bu serilerin eksik ${sayi(n - eski)} adımı son değerleriyle doldurulur. Doldurulan değerler ölçüm değildir.`, n < eski && `Devam ederseniz bu serilerin son ${sayi(eski - n)} adımı silinir.`].filter(Boolean),
     [["Vazgeç", false], ["Dönemi değiştir", true, true]]) === true;
 }
 const donemNotu = (n, eski) => n === eski ? "" : n > eski ? `; dönem uzatıldı, dosyada olmayan serilerin ${sayi(eski)}. adımdan sonrası son değerle dolduruldu` : "; dönem kısaltıldı";
@@ -459,7 +464,7 @@ async function csvAl(metin) {
     if (hedef === null) return;
   }
   const eski = proje.fiyat_tl_mwh.length, hs = proje.santraller[hedef];
-  if (!await donemOnayi(n, [proje.fiyat_tl_mwh, hs.giris_m3s, hs.can_suyu_m3s])) return;
+  if (!await donemOnayi({ n, adim: v.adim_saat, baslangic: v.baslangic }, [proje.fiyat_tl_mwh, hs.giris_m3s, hs.can_suyu_m3s])) return;
   degistir(() => {
     if (n !== eski) uzunlukVer(n);
     Object.assign(proje, { baslangic: v.baslangic, adim_saat: v.adim_saat, fiyat_tl_mwh: v.fiyat_tl_mwh });
@@ -516,12 +521,13 @@ class Durduruldu extends Error { constructor() { super("Hesap durduruldu. Öncek
 const surenler = new Map();  // süren hesaplar: kimlik -> {ad, basla, durdur, biten, toplam}
 const durdur = () => surenler.forEach((x) => x.durdur());
 let ilerleme = null;  // toplu çözüm: {toplam, biten, simdi}
-async function motorda(islem, veri, s = senaryo.etkin()) {  // s: hesabın ait olduğu senaryo
+// s: hesabın ait olduğu senaryo. hal: kuyrukta bekleyen işin, modeliyle aynı anda alınmış girdi kopyası ve senaryo adı
+async function motorda(islem, veri, s = senaryo.etkin(), hal = null) {
   const is = crypto.randomUUID();
   let kes;
   const kesildi = new Promise((_, r) => { kes = r; });
   surenler.set(is, { ad: UZUN[islem], basla: Date.now(), durdur: () => { istek("iptal", { is }).catch(() => {}); kes(new Durduruldu()); } }); surenCiz();
-  const hedef = projeNo, basla = performance.now(), izle = kosular.izlenir(islem), girdi = izle && girdiHali(s.girdi ?? proje), kim = izle && kosular.kimlik(islem, veri, s.ad);
+  const hedef = projeNo, basla = performance.now(), izle = kosular.izlenir(islem), girdi = izle && (hal?.girdi ?? girdiHali(s.girdi ?? proje)), kim = izle && kosular.kimlik(islem, veri, hal?.ad ?? s.ad);
   try {
     const sonuc = await Promise.race([gonder(islem, { ...veri, is }), kesildi]);
     if (hedef === projeNo && izle) { kosular.ekle(islem, veri, sonuc, (performance.now() - basla) / 1000, girdi, kim); degisti(); }
@@ -541,8 +547,8 @@ function surenCiz() {
   if (toplam) { cubuk.max = toplam; cubuk.value = biten; } else cubuk.removeAttribute("value");
   $("#ilerleme span").textContent = [x?.ad, toplam && `${biten} / ${toplam}`, x && `${Math.round((Date.now() - x.basla) / 1000)} sn`].filter(Boolean).join(", ");
 }
-const cozumGirdisi = (s) => { const p = s.girdi ?? proje; return { model: senaryoModeli(s), kaynaklar: seriKaynaklari(p), ekonomi: JSON.parse(JSON.stringify(p.ekonomi ?? null)) }; };
-const simulasyon = ({ model, kaynaklar, ekonomi }, s) => motorda("calistir", { proje: { ...model, ekonomi }, kaynaklar }, s);
+const cozumGirdisi = (s) => { const p = s.girdi ?? proje; return { model: senaryoModeli(s), kaynaklar: seriKaynaklari(p), ekonomi: JSON.parse(JSON.stringify(p.ekonomi ?? null)), hal: { girdi: girdiHali(p), ad: s.ad } }; };
+const simulasyon = ({ model, kaynaklar, ekonomi, hal }, s) => motorda("calistir", { proje: { ...model, ekonomi }, kaynaklar }, s, hal);
 function calismaEkle(s, model, sonuc) {
   const no = Math.max(0, ...proje.calismalar.map((c) => c.id)) + 1, c = { id: no, ad: `Simülasyon ${no}`, zaman: new Date().toISOString(), senaryo: s.id, model, sonuc };
   senaryo.dondur(model); senaryo.dondur(sonuc);
@@ -856,7 +862,7 @@ async function yeniYol(yol, ekran) {
 }
 function baslangicaDon() { devamEdilecek = anlamli(proje) ? proje : null; gorunum = "baslangic"; ciz(); }
 const anlamli = (p) => p && (p.calismalar.length > 0 || p.senaryolar.length > 1 || p.harita || p.ptf || p.tesisler?.some((t) => t.temel && Object.keys(t.temel).length > 1) || p.ad !== acilis.yeni.ad || modelMetni(p) !== modelMetni(acilis.yeni));
-const santralSec = (i) => { secili = i; ciz(); };
+const santralSec = (i) => { secili = i; secimNo++; ciz(); };
 const calismaSec = (id) => { calisma = id; saat = 0; if (kiyas === id) kiyas = null; git("sonuc")(); };
 const yerNo = () => `${projeNo}/${proje.senaryo}`;  // ekranların sonuçları proje ve senaryoya göre saklanır
 export const ortak = { eskiHaliAc, kayitliAd: () => kayitliAd, kaydet, beklerken, bekci, hataliMi: () => hataliAlanlar.size > 0, hataliAlanlar: () => [...hataliAlanlar.values()], sonuc: sonucDurumu, veriKaynaklari, calisma: seciliCalisma, guncelMi, santralSec, calismaSec, santralEkle, santralSil: dene(santralSil), epiasKarti: () => piyasa.epiasKarti(), sonPlan: () => takvim.sonPlan(), ortakGirdi: () => takvim.ortakGirdi(), simuleEt: (g) => { git("takvim")(); takvim.hesaplat(g); }, fiyatiKullan, modelVerisi: () => Object.fromEntries(MODEL.map((k) => [k, proje[k]])), projeNo: yerNo, senaryoyaGec, eskilik, planDisiFark, tamGirdi, senaryoMetni, cozumHatasi, topluCoz, denemeler, model: hesapModeli, modelMetni: () => modelMetni(hesapModeli()), senaryoAdi: () => senaryo.etkin().ad, ilerleme: () => ilerleme, degisti, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, projeAc: async (ad) => { if (await kaybolmasin()) await kayitliyiAc(ad); }, sonProje: () => devamEdilecek, devam: () => git(proje.taslak ? "temel" : "genel")(), HESAPLAR, hesapTuru, hesapSec, makineKarti, ustSantral, TURBINLER, turbinAdi };
@@ -888,7 +894,7 @@ Object.assign(ortak, {
   hesapla: (tur) => { hesapSec(tur); return anaIslem(); },
   geriVar: () => gecmis.length > 0, ileriVar: () => ileri.length > 0, surenVar: () => surenler.size > 0 || hesapliyor,
 });
-Object.assign(ortak, { seriYaz: dosyaSerisiYaz, donemOnayi, degisimNo: () => degisimNo, yerNo, veriAl: verial.ac, calismaTuru: baslangic.yol, girdiyeDon, durumYaz: durumMetni, otomatikKaydet: () => istek("otomatik", { proje }), tercih: komutlar.tercih, tercihYaz: komutlar.tercihYaz });
+Object.assign(ortak, { seriYaz: dosyaSerisiYaz, donemOnayi, baglamNo: () => `${gecisNo}-${secimNo}-${degisimNo}`, yerNo, veriAl: verial.ac, calismaTuru: baslangic.yol, girdiyeDon, durumYaz: durumMetni, otomatikKaydet: () => istek("otomatik", { proje }), tercih: komutlar.tercih, tercihYaz: komutlar.tercihYaz });
 olcum.bagla(komutlar.tercih, () => proje.fizibilite?.kur_tl_usd ?? 51.4);
 komutlar.bagla(ortak); gunluk.bagla(ortak); kosular.bagla(ortak); yenilikler.bagla(ortak); grafikarac.bagla(ortak); cizelge.bagla(ortak); verial.bagla(ortak); denetci.bagla(ortak); kilavuz.bagla(ortak); alanbilgi.bagla(ortak);
 rapor.bagla(ortak, (ekran) => CIZIMLER[ekran](), dene(raporCikar));

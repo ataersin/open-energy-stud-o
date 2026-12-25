@@ -25,7 +25,7 @@ function kapat(ekran) {
 export function ziyaret(ekran) {
   if (yan === ekran) yan = yanaUygun(sonGorunum) && sonGorunum !== ekran ? sonGorunum : null;
   sonGorunum = ekran;
-  if (!acik.includes(ekran)) acik.push(ekran);
+  if (EKRANLAR[ekran] && !acik.includes(ekran)) acik.push(ekran);
   while (acik.length > EN_COK) acik.splice(acik.findIndex((e) => e !== ekran), 1);
   cubukCiz();
 }

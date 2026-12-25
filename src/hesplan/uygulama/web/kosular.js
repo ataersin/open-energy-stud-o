@@ -40,13 +40,17 @@ const adi = (k) => k.tur === "takvim" ? `${TURLER.takvim}, ${k.gun === 1 ? "24 s
 // Üretim ve gelir döneme bağlıdır: süresi veya tarihi farklı iki hesapta fark ve oran yazılmaz.
 const DONEMLIK = ["enerji_mwh", "gelir_mn", "son_hacim_hm3"];
 const donem = (k) => k.donem ?? (k.tur === "takvim" ? { baslangic: k.baslangic, saat: 24 * k.gun } : k.tur === "calistir" ? null : { yillik: true });
-const donemYazisi = (d) => !d ? "kayıtlı değil" : d.yillik ? "ortalama bir yıl" : `${new Date(d.baslangic).toLocaleDateString("tr-TR")}, ${d.saat % 24 ? `${sayi(d.saat, 1)} saat` : `${sayi(d.saat / 24)} gün`}`;
-const an = (d) => String(d.baslangic).slice(0, 10);
+const donemYazisi = (d) => !d ? "kayıtlı değil" : d.yillik ? "ortalama bir yıl" : `${new Date(an(d.baslangic)).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "short", timeStyle: "short" }).replace(/ 00:00$/, "")}, ${d.saat % 24 ? `${sayi(d.saat, 1)} saat` : `${sayi(d.saat / 24)} gün`}`;
+// Yazılan zamanın gerçek anı (ms). Saat dilimi yoksa Türkiye saati, saat yoksa 00:00 sayılır.
+export function an(t) {
+  const [, gun, saat, dilim] = /^(\d{4}-\d\d-\d\d)(?:[T ]([\d:.]+))?(Z|[+-]\d\d:?\d\d)?$/.exec(String(t).trim()) ?? [];
+  return gun ? Date.parse(`${gun}T${saat ?? "00:00"}${dilim ?? "+03:00"}`) : NaN;
+}
 export function donemFarki(a, b) {  // boş metin: aynı dönem
   const x = donem(a), y = donem(b);
   if (!x || !y) return "Hesaplardan birinin dönemi kayıtlı değil";
   if (!x.yillik !== !y.yillik || Math.abs((x.saat ?? 0) - (y.saat ?? 0)) > 1e-6) return "Dönemlerin uzunluğu farklı";
-  return x.yillik || an(x) === an(y) ? "" : "Dönemler aynı uzunlukta ama tarihleri farklı";
+  return x.yillik || an(x.baslangic) === an(y.baslangic) ? "" : "Dönemler aynı uzunlukta ama başlangıçları farklı";
 }
 const gunluk = (k, o) => { const d = donem(k), x = k.olcu[o]; return x == null || !d ? "" : olcuDeger(x / (d.yillik ? 365 : d.saat / 24), OLCULER[o][1], OLCULER[o][2] + 1); };
 const yaz = (k, o) => k.olcu[o] == null ? "" : olcuDeger(k.olcu[o], OLCULER[o][1], OLCULER[o][2]), obirim = (o) => birimi(OLCULER[o][1]);

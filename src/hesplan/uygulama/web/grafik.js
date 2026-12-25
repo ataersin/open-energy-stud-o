@@ -12,7 +12,7 @@ function kur(el, ozellik, cocuklar) {
     else if (v === true) el.setAttribute(k, "");
     else if (v !== false && v != null) el.setAttribute(k, v);
   }
-  el.append(...cocuklar.flat().filter((c) => c != null && c !== false));
+  el.append(...cocuklar.flat(Infinity).filter((c) => c != null && c !== false));
   return el;
 }
 

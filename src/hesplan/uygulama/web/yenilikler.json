@@ -1,5 +1,16 @@
 [
   {
+    "baslik": "25 Aralık 2026: denetim, kılavuz, birim ve dil",
+    "maddeler": [
+      "Model denetimi: eksik, çelişen veya alışılmadık girdiler tek listede; her satır ilgili ekrana götürür",
+      "Kılavuz ve formüller (F1); her girişin yanında ne olduğunu ve alışılmış aralığını anlatan \"?\"",
+      "Birimler: m³/s veya L/s, hm³ veya bin m³, MW veya kW, TL veya USD (Görünüm, Birimler ve dil)",
+      "İngilizce görünüm; uzun açıklamalar ve kılavuz şimdilik Türkçe",
+      "Haritada katman paneli ve ölçek; senaryoların grafikleri yan yana",
+      "Baraj kesiti çiziminde eksik kalan göl çizgileri, türbin çarkı ve ölçüler düzeldi"
+    ]
+  },
+  {
     "baslik": "25 Aralık 2026: rapor, veri ve grafikler",
     "maddeler": [
       "Kapaklı, içindekiler sayfalı PDF raporu ve gerçek sayılı, grafikli Excel dosyası; bölümleri siz seçersiniz (Ctrl+P)",

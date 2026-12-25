@@ -2,6 +2,7 @@
 // Kurallar: docs/kararlar/0049-kilavuz-ve-denetim.md
 import { aralikDisi } from "./alanbilgi.js";
 import { EKRANLAR } from "./baslangic.js";
+import { kollar } from "./topoloji.js";
 import { baslik, bilgi, guc, gucAl, kart, not, olcu, ort, tesis } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 import { dizi, oneriler } from "./temel.js";
@@ -19,7 +20,11 @@ function santralDenetle(i, ekle) {
   if (r.min_hm3 > r.maks_hm3 + e) hata("baraj", `En az göl hacmi (${birimli(r.min_hm3, "hm³", 2)}) en çok hacimden (${birimli(r.maks_hm3, "hm³", 2)}) büyük.`);
   else if (r.baslangic_hm3 < r.min_hm3 - e || r.baslangic_hm3 > r.maks_hm3 + e) hata("baraj", `Başlangıç hacmi (${birimli(r.baslangic_hm3, "hm³", 2)}) en az ve en çok hacmin (${birimli(r.min_hm3, "hm³", 2)} - ${birimli(r.maks_hm3, "hm³", 2)}) dışında.`);
   if (r.son_min_hm3 > r.maks_hm3 + e) hata("baraj", "Plan bitince gölde kalacak su, gölün alabildiğinden çok.");
-  if (!(o > 0)) hata("hidroloji", "Gelen su sıfır: santral üretim yapamaz.");
+  if (!(o > 0)) {  // göldeki su veya üst santralden gelen su varsa üretim yine olur
+    const kaynak = [kollar(u.proje(), i).length > 0 && "üst santralden gelen", r.baslangic_hm3 > r.min_hm3 + e && "gölde duran"].filter(Boolean);
+    if (kaynak.length) uyari("hidroloji", `Yerel gelen su sıfır: üretim yalnız ${kaynak.join(" ve ")} suyla yapılır. Kârlılık ve yıllık üretim için gelen suyu yazın.`);
+    else hata("hidroloji", "Gelen su sıfır; gölde kullanılabilir su ve üst santral da yok: santral üretim yapamaz.");
+  }
   for (const [k, x] of (m?.uniteler ?? []).entries()) if (x.min_m3s > x.maks_m3s) hata("turbin", `${k + 1}. ünitenin en az debisi en çok debisinden büyük.`);
   // Birbirini tutmayan değerler
   const mw = guc(s);
