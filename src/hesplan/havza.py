@@ -83,7 +83,9 @@ def aylik_akis(
     """Aylık ortalama debi (m3/s). Aylara dağılım, kar ve zemin nemini izleyen aylık su bütçesinden gelir.
 
     Boylam verilirse yıllık toplam, havzanın DSİ'ce yayımlanan ortalama akışından bulunur (0042);
-    verilmezse veya yer Türkiye dışındaysa yağıştan (Turc)."""
+    verilmezse veya yer Türkiye dışındaysa yağıştan (Turc). Hiç yağış yoksa akış da yoktur. Havza
+    ortalaması yazılan yağıştan çok akış verirse `yagistan_cok` doğrudur: ya yağış düşük yazılmıştır
+    ya da havza dışarıdan (kaynak, kar rüzgârı, su aktarımı) besleniyordur."""
     for ad, seri in (("Aylık yağış", yagis_mm), ("Aylık sıcaklık", sicaklik)):
         if len(seri) != 12:
             raise SenaryoHatasi(f"{ad} 12 değer olmalı")
@@ -96,7 +98,11 @@ def aylik_akis(
     yillik = sum(yagis_mm)
     ort = sum(t * g for t, g in zip(sicaklik, AY_GUN, strict=True)) / sum(AY_GUN)
     turc_mm = yillik - turc_buharlasma_mm(yillik, ort)
-    havza = None if boylam is None else havza_verimi.akis_derinligi(enlem, boylam, turc_mm)
+    havza = (
+        None
+        if boylam is None or yillik <= 0
+        else havza_verimi.akis_derinligi(enlem, boylam, turc_mm)
+    )
     akis_mm = havza["akis_mm"] if havza else turc_mm
     alt, ust = havza_verimi.ARALIK if havza else (1 - BELIRSIZLIK, 1 + BELIRSIZLIK)
 
@@ -124,6 +130,7 @@ def aylik_akis(
         "akis_mm": akis_mm,
         "akis_orani": akis_mm / yillik if yillik > 0 else 0.0,
         "turc_mm": turc_mm,
+        "yagistan_cok": akis_mm > yillik,
         "havza": havza,
         "alt_kat": alt,
         "ust_kat": ust,

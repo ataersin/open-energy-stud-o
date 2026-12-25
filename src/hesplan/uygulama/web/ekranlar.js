@@ -245,15 +245,23 @@ function sureklilik(dizi, debi, not2) {
 }
 const aylikSureklilik = (t) => t.sureklilik_m3s ?? t.akis_m3s.toSorted((a, b) => b - a);
 // Akışın nereden geldiği; sayılar haritadaki baraj kaydındandır
-function akisNasil(d) {
-  const a = d?.akis, adim = (b, m) => h("li", {}, h("b", {}, b + " "), m);
-  return kart("Gelen su nasıl bulunuyor?", h("ol", { id: "akis-nasil" },
-    adim("Yağış alanını ölçer.", `Haritada seçtiğiniz noktaya suyu akan bütün arazi, uydu yükseklik verisinden bulunur.${d ? ` Burada ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km².` : ""}`),
-    adim("Yılda kaç mm su aktığını bulur.", `DSİ'nin 25 havza için yayımladığı ortalama akış temel alınır. Yer, havzasının ortalamasından yağışlı veya kuraksa buna göre biraz artırılır veya azaltılır.${a?.havza ? ` Burada yılda ${sayi(a.akis_mm)} mm (${a.havza.havza} çevresi).` : ""}`),
-    adim("Aylara dağıtır.", "Aylık yağış ve sıcaklıkla kışın kar biriktirilir, ilkbaharda eritilir; toprağın tuttuğu ve buharlaşan su düşülür. Yağış ve sıcaklık NASA POWER'ın uzun yıllar ortalamasıdır."),
-    adim("Bağımsız bir modelle karşılaştırır.", `Avrupa'nın GloFAS akarsu modeline bakılır. Akarsu yandaki 5 km'lik hücreden geçiyorsa o hücre bulunur.${d?.glofas && a ? ` GloFAS ${debiYaz(d.glofas.ortalama_m3s)}, bu hesap ${debiYaz(a.ortalama_m3s)} m³/s veriyor.` : ""}`),
-    adim("Günlere dağıtır.", "Fizibilitede taşkınlı ve kurak günler GloFAS'ın gün içi oynaklığına göre üretilir. Önümüzdeki 30 gün için Yağmur ve kar ekranına bakın.")),
-    not("Ne kadar güvenilir? Yayımlanmış ölçümü olan 18 istasyonun 16'sında gerçek akış, hesabın 0,6 ile 1,6 katı arasında çıktı. İstasyonların çoğu Fırat havzasındadır; başka yerde hata farklı olabilir. Küçük havzada ve kaynakların beslediği vadilerde hata çok daha büyük olabilir. Elinizde ölçüm varsa aylık değerleri elle yazın veya Akış modeli ekranına yükleyin."));
+// Santralde kullanılan aylık akışın kaynağı; değerler aktarımdan sonra değiştiyse elle yazılmış sayılır
+function akisKaynagi(t) {
+  const z = t.akis_izi, ayni = z && z.akis_m3s.every((q, k) => Math.abs(q - t.akis_m3s[k]) <= 1e-6 * Math.max(1, q));
+  return ayni ? z.kaynak : "elle";
+}
+function akisNasil(d, t) {
+  const a = d?.akis, tur = akisKaynagi(t), adim = (b, m) => h("li", {}, h("b", {}, b + " "), m), kat = t.akis_izi?.katsayi;
+  const ad = { dsi: "Haritadaki yerden, DSİ'nin havza ortalamasıyla tahmin edildi", elle_yagis: "Haritada elle yazılan yağıştan tahmin edildi", turc: "Haritadaki yerden, yalnız yağışla tahmin edildi (Türkiye dışı veya eski kayıt)", glofas: "GloFAS modelinin son 10 yıl ortalaması kullanılıyor", elle: "Elle yazıldı veya sonradan değiştirildi. Aşağıdaki tahmin adımları bu sayılara uygulanmadı" }[tur];
+  const say = tur === "dsi" && a;  // sayılar yalnız kullanılan hesap buysa gösterilir
+  return kart("Gelen su nasıl bulunuyor?", h("p", { id: "akis-kaynak" }, h("b", {}, "Bu santralde: "), `${ad}${tur !== "elle" && kat !== 1 ? `, %${sayi(100 * kat)} düzeltmeyle` : ""}.`),
+    not("Haritadan yer seçince uygulama şöyle tahmin eder:"), h("ol", { id: "akis-nasil" },
+      adim("Yağış alanını ölçer.", `Seçtiğiniz noktaya suyu akan bütün arazi, uydu yükseklik verisinden bulunur.${say ? ` Burada ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km².` : ""}`),
+      adim("Yılda kaç mm su aktığını bulur.", `DSİ'nin 25 havza için yayımladığı ortalama akış temel alınır. Yer, çevresinden yağışlı veya kuraksa buna göre biraz artırılır veya azaltılır.${say && a.havza ? ` Burada yılda ${sayi(a.akis_mm)} mm (en yakın havza ${a.havza.havza}).` : ""}`),
+      adim("Aylara dağıtır.", "Aylık yağış ve sıcaklıkla kışın kar biriktirilir, ilkbaharda eritilir; toprağın tuttuğu ve buharlaşan su düşülür. Yağış ve sıcaklık NASA POWER'ın uzun yıllar ortalamasıdır."),
+      adim("GloFAS ile karşılaştırır.", `Avrupa'nın akarsu modelidir. Çevredeki dokuz hücreden debisi bu hesaba en yakın olan alınır; bu yüzden iki sayının yakın çıkması tek başına kanıt değildir.${say && d.glofas ? ` GloFAS ${debiYaz(d.glofas.ortalama_m3s)}, bu hesap ${debiYaz(a.ortalama_m3s)} m³/s veriyor.` : ""}`),
+      adim("Günlere dağıtır.", "Fizibilitede taşkınlı ve kurak günler, GloFAS'ta günlük debinin ay içinde ne kadar oynadığına göre üretilir. Önümüzdeki 30 gün için Yağmur ve kar ekranına bakın.")),
+    not("Ne kadar güvenilir? Yayımlanmış ölçümü olan 18 istasyonun 16'sında gerçek akış, hesabın 0,6 ile 1,6 katı arasında çıktı. Hesabın katsayısı da bu istasyonlara bakılarak seçildi, yani bağımsız bir sınama henüz yok; istasyonların 15'i Fırat havzasındadır. Küçük havzada ve kaynakların beslediği vadilerde hata çok daha büyük olabilir. Elinizde ölçüm varsa aylık değerleri elle yazın veya Akış modeli ekranına yükleyin."));
 }
 export function hidrolojiEkrani() {
   const i = sira(), t = tesis(), o = ort(t.akis_m3s), d = p().harita?.barajlar.find((x) => x.ad === santral().ad), sirali = t.akis_m3s.toSorted((a, b) => a - b);
@@ -263,7 +271,7 @@ export function hidrolojiEkrani() {
       t.yagis_mm && kart(null, cubuk({ baslik: "Aylık yağış", birim: "mm", seriler: [{ ad: "Yağış", renk: RENK.mavi, veri: t.yagis_mm }] }))),
     h("div", { class: "izgara" }, kart("Akış girişi", ...akisAlani(i)), kart("Can suyu", alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, alt: 0, ust: 100 }, () => { akisiYaz(i); u.ciz(); }),
       not(`Dereye her zaman bırakılan su: ${debiYaz(t.can_orani * o)} m³/s. DSİ uygulamasında en az son on yıl ortalamasının %10'u istenir; akış bundan azsa gelen suyun tamamı bırakılır. Ekolojik değerlendirme daha fazlasını isteyebilir.`)),
-      akisNasil(d), kart("Sahada ne yapılır?", not("Akım gözlem istasyonu kurulur, en az on yıllık akım serisi komşu istasyonla uzatılır, taşkın debisi (100 ve 10.000 yıllık) ve sediment hesaplanır. Bu uygulamadaki tahmin, bu ölçümlerin yerine geçmez.")))];
+      akisNasil(d, t), kart("Sahada ne yapılır?", not("Akım gözlem istasyonu kurulur, en az on yıllık akım serisi komşu istasyonla uzatılır, taşkın debisi (100 ve 10.000 yıllık) ve sediment hesaplanır. Bu uygulamadaki tahmin, bu ölçümlerin yerine geçmez.")))];
 }
 
 // ---- Baraj ve rezervuar ----

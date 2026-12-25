@@ -309,7 +309,9 @@ ISLEMLER = {
         {"akis_m3s": i["akis_m3s"], "yagis_modeli": i["yagis_modeli"]},
         [date.fromisoformat(t) for t in i["yagis_modeli"]["tarih"]],
     ),
-    "nehir": lambda i: cevrim_ici.nehir_tahmini(i["enlem"], i["boylam"], i.get("beklenen_m3s")),
+    "nehir": lambda i: cevrim_ici.nehir_tahmini(
+        i["enlem"], i["boylam"], i.get("beklenen_m3s"), i.get("hucre")
+    ),
     "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
     "fizibilite": fizibilite.fizibilite,
     "finansman": finansman.santral_finansmani,

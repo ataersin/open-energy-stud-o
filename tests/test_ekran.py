@@ -2044,3 +2044,19 @@ def test_ptf_tahmini_tablosu(sayfa):
     expect(tablo.locator("tbody tr")).to_have_count(27)  # 24 saat, ortalama, en ucuz, en pahalı
     main.get_by_label("Tahmin süresi").select_option("30")
     expect(tablo.locator("tbody tr")).to_have_count(30, timeout=30_000)
+
+
+def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "su", "hidroloji")
+    # Haritadan gelmeyen akış elle yazılmış sayılır; DSİ ve GloFAS sayıları gösterilmez
+    expect(sayfa.locator("#akis-kaynak")).to_contain_text("Elle yazıldı")
+    expect(sayfa.locator("#akis-nasil")).not_to_contain_text("Burada")
+    r = sayfa.evaluate(
+        """async () => { const { glofasHucresi } = await import('./takvim.js');
+        const konum = { enlem: 38, boylam: 40 }, g = { enlem: 38.05, boylam: 40, konum, dayanak_m3s: 30 };
+        const t = (q, k = konum) => glofasHucresi({ konum: k, akis_m3s: Array(12).fill(q), glofas_hucresi: g });
+        return [t(30), t(36), t(45), t(30, { enlem: 38.01, boylam: 40 })]; }"""
+    )
+    hucre = {"enlem": 38.05, "boylam": 40}
+    assert r == [hucre, hucre, None, None]

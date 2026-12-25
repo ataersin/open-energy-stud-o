@@ -109,6 +109,13 @@ async function elleDegisti(is) {
   const once = JSON.stringify([a.hava, t.konum]), v = await yagisModeli(a, t, a.hava ?? null);
   if (JSON.stringify([a.hava, t.konum]) === once) { u.degistir(() => { a.yagis = v; }); u.ciz(); }
 }
+const ortala = (x) => x.reduce((a, b) => a + b, 0) / x.length;
+// Daha önce seçilen GloFAS hücresi. Santralin yeri veya ortalama akış (1,3 kattan çok) değiştiyse geçersizdir, yeniden seçilir
+export function glofasHucresi(t) {
+  const g = t.glofas_hucresi;
+  if (!g || !t.konum || !t.akis_m3s || g.konum.enlem !== t.konum.enlem || g.konum.boylam !== t.konum.boylam) return null;
+  return Math.abs(Math.log(Math.max(1e-6, ortala(t.akis_m3s)) / g.dayanak_m3s)) <= Math.log(1.3) ? { enlem: g.enlem, boylam: g.boylam } : null;
+}
 // Yenilenemeyen tahminden yalnız elle yazılan günler kalır; eskiyen otomatik günler hesaba girmez
 export function elleKalan(hava) {
   const sira = hava?.tarih.map((_, i) => i).filter((i) => hava.elle?.[i]) ?? [];
@@ -118,8 +125,8 @@ export const havaAl = () => u.dene(async () => {
   const a = ayar(), t = tesis(), degis = (is) => { u.degistir(is); u.ciz(); };
   if (!t.konum) { acik = true; u.ciz(); throw new Error("Hava tahmini için santralin yeri gerekli. Hava ve akarsu bölümüne enlem ve boylamı yazın."); }
   u.bildir("Hava ve akarsu tahminleri alınıyor");
-  const yer = JSON.stringify(t.konum);
-  const [hava, nehir] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", { ...t.konum, beklenen_m3s: t.akis_m3s ? t.akis_m3s.reduce((x, y) => x + y, 0) / 12 : null })]));
+  const yer = JSON.stringify(t.konum), ortAkis = t.akis_m3s ? ortala(t.akis_m3s) : null;
+  const [hava, nehir] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", { ...t.konum, beklenen_m3s: ortAkis, hucre: glofasHucresi(t) })]));
   const gelecek = hava.status === "fulfilled" ? hava.value : elleKalan(a.hava);
   let model = null, modelHatasi = "", yagis = null, yagisHatasi = "";
   try { yagis = await yagisModeli(a, t, gelecek); } catch (e) { if (e.gecis) throw e; yagisHatasi = e.message; }
@@ -137,7 +144,7 @@ export const havaAl = () => u.dene(async () => {
   degis(() => {
     if (hava.status === "fulfilled") { const v = hava.value; a.hava = { tarih: v.tarih, yagis_mm: v.yagis_mm, yagis_az_mm: v.yagis_az_mm, yagis_cok_mm: v.yagis_cok_mm, sicaklik: v.sicaklik, kot_m: v.kot_m, kaynak: `Open-Meteo, ${v.model_sayisi} hava modeli, ${u.acilis().bugun}` }; }
     else if (gelecek) a.hava = gelecek; else delete a.hava;
-    if (nehir.status === "fulfilled") a.nehir = { ...nehir.value, kaynak: `GloFAS, ${u.acilis().bugun}` }; else delete a.nehir;
+    if (nehir.status === "fulfilled") { const { hucre, ...v } = nehir.value; if (hucre && ortAkis) t.glofas_hucresi = glofasHucresi(t) ? t.glofas_hucresi : { enlem: hucre.enlem, boylam: hucre.boylam, konum: { ...t.konum }, dayanak_m3s: ortAkis }; a.nehir = { ...v, kaynak: `GloFAS, ${u.acilis().bugun}` }; } else delete a.nehir;
     if (yagis) a.yagis = yagis; else delete a.yagis;
     if (model) t.akis_modeli.konum ??= { ...t.konum };
     if (model) a.model = { ...model, kaynak: `Ölçüme göre ayarlanmış akış modeli, ${model.uye} yılın havası, ${u.acilis().bugun}${model.duzeltildi ? "" : ", hava düzeltmesiz"}` }; else delete a.model;

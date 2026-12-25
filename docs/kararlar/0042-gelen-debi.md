@@ -20,9 +20,12 @@ karşılaştırıldı (her havzada 4 - 27 örnek nokta):
 - Son çarpan 0,5 - 2 arasında tutulur. Üs, ölçümlere bakılarak küçük seçildi: NASA yağışının havza içindeki farkları
   ölçülen akış farklarını kötü izliyor (Murat ve yukarı Karasu'da üs 1, akışı iki katına çıkarıyordu).
 - Havza sınırları bilinmez; elle seçilmiş örnek noktaların en yakın dördü 1/uzaklık² ile ağırlıklanır. Havza sınırına
-  yakın yerde iki havzanın karışımı çıkar. En yakın noktadan 120 km uzakta eski hesap kullanılır.
+  yakın yerde iki havzanın karışımı çıkar.
+- Türkiye sınırının dışında (5 km payla) eski hesap kullanılır. Sınır: Natural Earth 1:10m, kamu malı; adalar yoktur.
+- Yağış sıfırsa akış da sıfırdır. Havza ortalaması yazılan yağıştan çok akış verirse ekran uyarır; sonuç değiştirilmez,
+  çünkü Toroslar'da kaynak beslemesi ve NASA yağışının düşük kalması bunu gerçekten yapabilir.
 - Debi = akış x haritadan ölçülen yağış alanı.
-- Aralık: hesabın 0,6 ile 1,6 katı.
+- Aralık: hesabın 0,6 ile 1,6 katı; kullanıcının akış düzeltmesiyle birlikte ölçeklenir. Olasılık bandı değildir.
 
 Kaynak: Çevre, Şehircilik ve İklim Değişikliği Bakanlığı, Türkiye 7. Çevre Durum Raporu, Tablo 52 (DSİ, 2024), 2022 sütunu:
 https://webdosya.csb.gov.tr/db/cis/edergi/7_State_Of_Environment_Report_Of_Turkiye/files/basic-html/page159.html
@@ -47,8 +50,9 @@ En büyük sapma 2,6 kat: 3.285 km²'lik, yılda 859 mm akan bir kol (kaynak bes
 
 GloFAS 5 km'lik hücrelerle çalışır; tıklanan hücre akarsuyun üstünde olmayabilir. Palu'da (Murat, ölçülen 240 m³/s) tıklanan
 hücre 0,8, yan hücre 155 m³/s verdi. Artık 3 x 3 hücrenin 2019 ortalamalarından beklenen debiye oranca en yakın olanı alınır;
-ortadaki, en iyinin 1,3 katı içindeyse o kalır. Yağmur ve kar ile işletme takvimindeki 30 günlük tahmin de aynı hücreyi
-kullanır. 2019 olağan bir yıldır; 2025 gibi kurak yılda büyük akarsuyun hücresi küçük kola uyuyordu.
+ortadaki, en iyinin 1,3 katı içindeyse o kalır. Haritada seçilen hücre santralle birlikte modele taşınır; işletme
+takvimindeki 30 günlük tahmin aynı hücreyi kullanır. Santralin yeri veya ortalama akışı (1,3 kattan çok) değişirse hücre
+yeniden seçilir. Debisi yakın diye seçilen hücrenin doğru akarsu olduğu kanıtlanmış olmaz. 2019 olağan bir yıldır; 2025 gibi kurak yılda büyük akarsuyun hücresi küçük kola uyuyordu.
 
 GloFAS karşılaştırma içindir: denenen 5 yerde ölçülenin 0,4 - 0,7 katını verdi. Hücre beklenen debiye göre seçildiği için
 GloFAS artık tam bağımsız bir denetim değildir.

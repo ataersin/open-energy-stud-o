@@ -368,11 +368,18 @@ def hava_coz(veri: dict) -> dict:
         raise SenaryoHatasi("Hava tahmini beklenen biçimde gelmedi") from None
 
 
-def nehir_tahmini(enlem: float, boylam: float, beklenen_m3s: float | None = None) -> dict:
+def nehir_tahmini(
+    enlem: float, boylam: float, beklenen_m3s: float | None = None, hucre: dict | None = None
+) -> dict:
     """GloFAS'ın 30 günlük akarsu tahmini, aynı hücrenin 10 yıllık mevsim normaline oran olarak.
 
     Hücre 5 km olduğu için debinin kendisi değil, normale oranı kullanılır."""
-    model = model_debisi(enlem, boylam, beklenen_m3s)
+    if (
+        hucre
+    ):  # daha önce seçilmiş hücre: aylık normal, günlük oynaklık ve tahmin aynı akarsudan gelir
+        model = model_debisi(hucre["enlem"], hucre["boylam"])
+    else:
+        model = model_debisi(enlem, boylam, beklenen_m3s)
     sorgu = urllib.parse.urlencode(
         {
             "latitude": round(model["hucre"]["enlem"], 4),
@@ -382,7 +389,8 @@ def nehir_tahmini(enlem: float, boylam: float, beklenen_m3s: float | None = None
             "forecast_days": 30,
         }
     )
-    return nehir_coz(json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS akış")), model["debi_m3s"])
+    r = nehir_coz(json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS akış")), model["debi_m3s"])
+    return r | {"hucre": model["hucre"]}
 
 
 def nehir_coz(veri: dict, normal_m3s: list[float]) -> dict:

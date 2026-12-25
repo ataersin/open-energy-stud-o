@@ -31,6 +31,12 @@ def test_havzanin_icinde_yayimlanan_ortalama_cikar():
 
 def test_turkiye_disinda_ve_sinirda():
     assert havza_verimi.akis_derinligi(48.0, 11.0, 300) is None
+    # Batum (Gürcistan) ve Halep (Suriye) örnek noktalara yakındır ama Türkiye'de değildir
+    for enlem, boylam in ((41.65, 41.64), (36.2, 37.15)):
+        assert havza_verimi.akis_derinligi(enlem, boylam, 300) is None
+    # Hopa, Cizre, Antakya, Edirne ve İğneada içeridedir
+    for yer in ((41.39, 41.43), (37.33, 42.19), (36.2, 36.16), (41.68, 26.56), (41.88, 27.99)):
+        assert havza_verimi.akis_derinligi(*yer, 300)
     # Antalya (632 mm) ile Burdur (32 mm) arasında değer ikisinin arasındadır, sıçramaz
     a, b = (havza_verimi.akis_derinligi(37.55, x, 150)["havza_mm"] for x in (30.33, 30.34))
     assert 32 < a < 632 and abs(a - b) < 0.1 * a  # 0,9 km arayla
@@ -48,6 +54,34 @@ def test_debi_alan_carpi_akistir():
     oran = [y / e for y, e in zip(yeni["debi_m3s"], eski["debi_m3s"], strict=True)]
     assert oran == pytest.approx([oran[0]] * 12)
     assert havza.aylik_akis(yagis, sicaklik, 48.0, 1000, 11.0)["havza"] is None
+
+
+def test_yagissiz_yilda_akis_yoktur():
+    r = havza.aylik_akis([0.0] * 12, [10.0] * 12, 39.2, 1000, 36.2)
+    assert r["debi_m3s"] == [0.0] * 12 and r["havza"] is None and not r["yagistan_cok"]
+    # Yılda 24 mm yağış, havzanın en az yarısı (39,6 mm) kadar akış: çelişki bildirilir
+    r = havza.aylik_akis([2.0] * 12, [10.0] * 12, 39.2, 1000, 36.2)
+    assert r["akis_mm"] == pytest.approx(79.1 / 2, rel=0.01) and r["yagistan_cok"]
+    assert not havza.aylik_akis([40.0] * 12, [10.0] * 12, 39.2, 1000, 36.2)["yagistan_cok"]
+
+
+def test_secilen_hucre_tahminde_de_kullanilir(monkeypatch):
+    istenen = []
+
+    def model(enlem, boylam, beklenen=None):
+        istenen.append((enlem, boylam, beklenen))
+        return {
+            "hucre": {"enlem": enlem, "boylam": boylam, "tasindi": False},
+            "debi_m3s": [2.0] * 12,
+        }
+
+    monkeypatch.setattr(cevrim_ici, "model_debisi", model)
+    monkeypatch.setattr(cevrim_ici, "_getir", lambda adres, *_: istenen.append(adres) or b"{}")
+    monkeypatch.setattr(cevrim_ici, "nehir_coz", lambda veri, normal: {"normal": normal})
+    r = cevrim_ici.nehir_tahmini(38.0, 40.0, 30.0, {"enlem": 38.05, "boylam": 40.0})
+    # Debi 10'dan 30'a düzeltilmiş olsa da haritada seçilen hücre kalır
+    assert istenen[0] == (38.05, 40.0, None) and "latitude=38.05&" in istenen[1]
+    assert r["hucre"]["enlem"] == 38.05
 
 
 def _sahte_glofas(monkeypatch, debiler):
