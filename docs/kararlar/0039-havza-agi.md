@@ -43,6 +43,7 @@ birleşiyorsa her santralde şunlar bulunur:
   çıkarılarak bulunur ve sıfırın altına inmez. Bağlantı değişince aylık akıştan üretilmiş seriler yeniden yazılır;
   saatlik veri veya CSV ile verilmiş seriye dokunulmaz.
 - Silinen santralin üstündekiler suyunu onun altındakine bırakır, iki yolun süresi toplanır. Bu, tek kolda da geçerlidir.
+  Dönem öncesi debi adım adım verilmişse yeni yolda bütün adımlar için son değeri kullanılır; bu bir varsayımdır.
 
 ## Kapsam dışı
 
