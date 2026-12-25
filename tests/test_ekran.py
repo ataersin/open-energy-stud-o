@@ -1904,3 +1904,32 @@ def test_karlilik_bolgenin_gunluk_akisini_kullanir(sayfa):
     assert uretim["duz"] != uretim["guneydogu"]
     ekrana_git(sayfa, "model", "hidroloji")
     expect(main.get_by_label("Aylara dağılım")).to_have_value("guneydogu")
+
+
+def test_ptf_tahmini_tablosu(sayfa):
+    ekrana_git(sayfa, "piyasa", "ptf")
+    main = sayfa.locator("main")
+    expect(main.locator("#ptf-nasil")).to_contain_text("EPİAŞ")  # geçmiş yokken de anlatılır
+    if main.get_by_role("button", name="Denemek için uydurma geçmiş kullan").is_visible():
+        main.get_by_role("button", name="Denemek için uydurma geçmiş kullan").click()
+    tablo = main.locator("#ptf-tablo")
+    expect(tablo.locator("tbody tr")).to_have_count(24, timeout=30_000)
+    expect(main).to_contain_text("uydurma geçmişten gelir, gerçek PTF tahmini değildir")
+    satirlar = [s.split("\t") for s in tablo.locator("tbody").inner_text().splitlines() if s]
+    assert satirlar[0][0] == "00-01"
+    assert satirlar[-1][0] == "23-24"
+    sayilar = [[float(x.replace(".", "")) for x in s[1:4]] for s in satirlar]
+    assert all(az <= orta <= cok for orta, az, cok in sayilar)
+    # Pahalı işareti, tahmini en yüksek sekiz saattedir
+    pahali = [t[0] for t, s in zip(sayilar, satirlar, strict=True) if "●" in s[-1]]
+    assert sorted(pahali) == sorted(t[0] for t in sayilar)[-8:]
+    expect(main.locator("#ptf-nasil")).to_contain_text("ortalama")
+    expect(tablo.locator("thead")).to_contain_text("P10")
+    main.get_by_label("Tahmin süresi").select_option("3")
+    expect(tablo.locator("thead th")).to_have_count(4, timeout=30_000)
+    expect(tablo.locator("tbody tr")).to_have_count(27)
+    main.get_by_label("Tahmin süresi").select_option("7")
+    expect(tablo.locator("thead th")).to_have_count(8, timeout=30_000)
+    expect(tablo.locator("tbody tr")).to_have_count(27)  # 24 saat, ortalama, en ucuz, en pahalı
+    main.get_by_label("Tahmin süresi").select_option("30")
+    expect(tablo.locator("tbody tr")).to_have_count(30, timeout=30_000)

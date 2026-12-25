@@ -17,7 +17,7 @@ export const AGAC = [
   { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita", "ag"], ek: ["ayarlar"] },
   { id: "su", ad: "Su", simge: "hidroloji", ekranlar: ["hidroloji"], ek: ["yagisakis", "suozellik"] },
   { id: "model", ad: "Santral", simge: "baraj", ekranlar: ["baraj", "suyolu", "turbin", "sebeke"], ek: ["kotlar", "govde", "taskin", "denge", "turbinici", "dinamik"] },
-  { id: "piyasa", ad: "Piyasa", simge: "piyasa", ekranlar: ["piyasa"], ek: ["ptf", "karne", "teklif", "gip", "takip"] },
+  { id: "piyasa", ad: "Piyasa", simge: "piyasa", ekranlar: ["piyasa", "ptf"], ek: ["karne", "teklif", "gip", "takip"] },
   { id: "ekonomi", ad: "Para ve izin", simge: "finans", ekranlar: ["fizibilite", "tasarim", "izin"], ek: ["finans", "ekonomi"] },
   { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "gunici", "sudegeri"], ek: ["veri", "sonuc"] },
   { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama"], ek: [] },

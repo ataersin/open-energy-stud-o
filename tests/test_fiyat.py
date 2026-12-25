@@ -217,3 +217,42 @@ def test_uc_fiyatlarda_tahmin_sinirda_kalir(duzey):
             x = np.array(r[ad] or [0])
             assert np.isfinite(x).all() and x.min() >= 0 and x.max() <= duzey
     fiyat.cozumle(g)
+
+
+@pytest.mark.parametrize(
+    ("gun", "istenen", "ufuk", "yontem", "secim", "uymayan"),
+    [
+        (60, "regresyon", 365, "Mevsim", "uzun_donem", "Regresyon"),
+        (60, "regresyon", 1, "Regresyon", "istenen", None),
+        (14, None, 1, "Son dört hafta", "kisa_gecmis", None),
+        (14, "kapsamli", 1, "Son dört hafta", "kisa_gecmis", "Kapsamlı"),
+        (60, None, 1, None, "deneme", None),
+    ],
+)
+def test_yontemin_nasil_secildigi_yazilir(gun, istenen, ufuk, yontem, secim, uymayan):
+    r = np.random.default_rng(1)
+    g = replace(gunluk(1000 + r.normal(0, 50, gun)), ayar={"yontem": istenen} if istenen else {})
+    s = tahmin_et(g, ufuk)
+    assert s["secim"] == secim
+    assert yontem is None or s["yontem"].startswith(yontem)
+    assert (s["uymayan_yontem"] or "").startswith(uymayan or "")
+    assert (s["uymayan_yontem"] is None) == (uymayan is None)
+
+
+def test_kisa_gecmiste_aralik_ve_kapsama():
+    r = np.random.default_rng(2)
+    deger = 1000 + r.normal(0, 50, 60)
+    kisa, az, yeterli = (tahmin_et(gunluk(deger[:n]), 1) for n in (14, 17, 40))
+    assert kisa["p10"] is None and kisa["deneme_sayisi"] == 0
+    assert az["p10"] and az["deneme_sayisi"] == 3 and az["kapsama"] is None
+    assert yeterli["p10"] and yeterli["kapsama"] is not None
+
+
+def test_kullanilan_ek_veri_yuklenenden_ayridir():
+    r = np.random.default_rng(3)
+    g = gunluk(1000 + r.normal(0, 50, 80))
+    yuk = {"yuk": r.normal(30_000, 500, (81, 24))}  # yarın biliniyor
+    ek = replace(g, saatlik=yuk, ayar={"yontem": "kapsamli"})
+    assert tahmin_et(ek, 1)["kullanilan_ek"] == ["yuk"]
+    assert tahmin_et(replace(ek, saatlik={"yuk": yuk["yuk"][:80]}), 1)["kullanilan_ek"] == []
+    assert tahmin_et(replace(ek, ayar={"yontem": "profil"}), 1)["kullanilan_ek"] == []
