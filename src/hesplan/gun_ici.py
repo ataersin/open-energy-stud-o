@@ -6,18 +6,30 @@ ne kazandırdığını uydurma günlerde ölçer. Kurallar: docs/kararlar/0016-g
 
 import math
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from itertools import pairwise, product
 
 import numpy as np
 
 from hesplan import fiyat, isletme
+from hesplan.degisken_dusu import _yuvarla
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import ay_serisi
 from hesplan.kaskat import Kaskat
 from hesplan.makine import Makine, dusu_ve_verim, santral_gucu_mw
 from hesplan.senaryo import HM3_CARPANI, Rezervuar, Santral, Senaryo
 from hesplan.unite import _Durum, en_iyi_plan
+from hesplan.uniteler import (
+    calisma_durumlari,
+    durum_uniteleri,
+    gruplar,
+    net_dusu,
+    paylasimi_yenile,
+    paylastir,
+    unite_gucleri_mw,
+    uygun_debi,
+)
 
 UFUK = 48  # saat: bugün ve yarın
 PTF_SAATI = 14  # yarının PTF'si bu saatte açıklanır
@@ -44,30 +56,58 @@ class _Tesis:
     def birim(self) -> float:
         return self.santral.turbin_maks_m3s / self.santral.makine.unite_sayisi
 
+    @property
+    def uniteler(self):
+        """Farklı üniteler; eş ünitede None. Çalışma kararı (`unite`) eş ünitede sayı, farklı
+        ünitelerde her ünitenin çalışıp çalışmadığıdır."""
+        return self.santral.makine.uniteler
+
 
 @dataclass
 class _Gidis:
     """Uygulanan saatlerin kaydı."""
 
     hacim: list[float]
-    unite: list[int]  # başta geçmiş saatler vardır
+    unite: list  # başta geçmiş saatler vardır; sayı veya (farklı ünitelerde) doğru-yanlış dizisi
     turbin: list[float]
     savak: list[float]
     guc: list[float]
     zorunlu: int = 0  # suyun yetmediği ve planın bozulduğu saat
+    debiler: list = field(default_factory=list)  # farklı ünitelerde her ünitenin debisi, m3/s
 
 
-def _yenile(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan, eski):
-    """Yeni bilgiyle plan. Kısa sürede eskisinden iyisi bulunamazsa eski plan sürer."""
-    yeni = _planla(t, hacim, gecmis, giris, can, fiyatlar, satilan, HIZLI, 1)
+def _yenile(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan, eski, onceki=None):
+    """Yeni bilgiyle plan. Kısa sürede eskisinden iyisi bulunamazsa eski plan sürer. `onceki`: bir önceki
+    saatte türbinden gerçekten geçen debi."""
+    yeni = _planla(t, hacim, gecmis, giris, can, fiyatlar, satilan, HIZLI, 1, onceki)
     b = len(gecmis)
-    return max(
-        (yeni, eski),
-        key=lambda p: _deger(t, _yurut(t, hacim, gecmis, *p, giris, can), b, fiyatlar, satilan),
-    )
+
+    def sira(plan):
+        y = _yurut(t, hacim, gecmis, *plan, giris, can, fiyatlar)
+        return -_hizli_degisim(t, y, b, onceki), _deger(t, y, b, fiyatlar, satilan)
+
+    return max((yeni, eski), key=sira)
 
 
-def _planla(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan=None, ayar=COZUCU, tur=2):
+def _ustu(t: _Tesis, debi: float, u) -> float:
+    """Çalışan ünitelerin en az debilerinin üstündeki su, m3/s."""
+    return t.santral.makine.en_az_ustu(debi, t.santral.turbin_maks_m3s, u)
+
+
+def _hizli_degisim(t: _Tesis, y: "_Gidis", b: int, onceki=None) -> int:
+    """Debinin izin verilenden hızlı değiştiği saat sayısı. `b`: `y.unite` başındaki geçmiş saatler."""
+    rampa = t.santral.makine.rampa_m3s_saat
+    if not rampa:
+        return 0
+    ustu = [_ustu(t, q, u) for q, u in zip(y.turbin, y.unite[b:], strict=True)]
+    if onceki is not None and b:
+        ustu.insert(0, _ustu(t, onceki, y.unite[b - 1]))
+    return sum(abs(x - z) > rampa + 1e-6 for z, x in pairwise(ustu))
+
+
+def _planla(
+    t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan=None, ayar=COZUCU, tur=2, onceki=None
+):
     """Kalan saatlerin en iyi planı: (türbin debisi, ünite sayısı).
 
     Düşü seviyeyle değişiyorsa ilk plan göl hep şimdiki seviyedeymiş gibi, sonraki turlar bir önceki
@@ -75,14 +115,14 @@ def _planla(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan=None, ayar=C
     n = len(fiyatlar)
     can = tuple(min(c, g) for c, g in zip(can, giris, strict=True))
     if t.rez.dusu_egrisi is None:
-        return _coz(t, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, None)
+        return _coz(t, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, None, onceki)
     # Başlangıç kabulü: gelen su ve hedefin üstündeki su saatlere eşit bölünür
     q0 = np.mean(np.subtract(giris, can)) + (hacim - t.hedef_hm3) / (n * HM3_CARPANI)
     yol = np.full(n, float(hacim)), np.full(n, min(max(0.0, q0), t.santral.turbin_maks_m3s))
     en_iyi, en_iyi_deger = None, -math.inf
     for _ in range(tur):
-        plan = _coz(t, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, yol)
-        y = _yurut(t, hacim, gecmis, *plan, giris, can)
+        plan = _coz(t, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, yol, onceki)
+        y = _yurut(t, hacim, gecmis, *plan, giris, can, fiyatlar)
         deger = _deger(t, y, len(gecmis), fiyatlar, satilan)
         if deger > en_iyi_deger:
             en_iyi, en_iyi_deger = plan, deger
@@ -90,9 +130,13 @@ def _planla(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan=None, ayar=C
     return en_iyi
 
 
-def _coz(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, yol):
-    santral, tavan, plan_fiyati = t.santral, None, None
-    if yol is not None:
+def _coz(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, yol, onceki=None):
+    santral, tavan, plan_fiyati, ek = t.santral, None, None, {}
+    if t.uniteler and yol is not None:  # güç eğrisi ve düşü sınırları göl seviyesinden
+        dusu = _yuvarla(t.rez.dusu(hacim))
+        _, plan_fiyati = _seviye_degerli_fiyat(t, dusu, *yol, fiyatlar)
+        ek = {"plan_dusu_m": (dusu,), "plan_egrisi": (t.rez.dusu_egrisi,)}
+    elif yol is not None:
         dusu = t.rez.dusu(hacim)
         santral = replace(santral, net_dusu_m=dusu)
         oran, plan_fiyati = _seviye_degerli_fiyat(t, dusu, *yol, fiyatlar)
@@ -104,19 +148,33 @@ def _coz(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, yol):
     for g, c in zip(giris, can, strict=True):
         v = min(t.rez.maks_hm3, v + (g - c if baypas else g - max(g, c)) * HM3_CARPANI)
     en_cok = max(t.rez.min_hm3, v - 1e-9)
-    fark = np.diff(gecmis)
+    if t.uniteler:
+        sayilar = [[sum(h[i] for i in g) for h in gecmis] for g in gruplar(t.uniteler)]
+        makine = santral.makine
+        uniteler = [
+            replace(u, baslangicta_calisiyor=bool(c))
+            for u, c in zip(t.uniteler, gecmis[-1], strict=True)
+        ]
+        santral = replace(santral, makine=replace(makine, uniteler=uniteler))
+    else:
+        sayilar = [gecmis]
     durum = [
         [
             _Durum(
-                int(gecmis[-1]),
-                tuple(np.maximum(0, fark).tolist()),
-                tuple(np.maximum(0, -fark).tolist()),
+                int(x[-1]),
+                tuple(np.maximum(0, np.diff(x)).tolist()),
+                tuple(np.maximum(0, -np.diff(x)).tolist()),
             )
+            for x in sayilar
         ]
     ]
     hedef = min(t.hedef_hm3, en_cok)
-    # Ünite kuralları hedefi olanaksız kılarsa hedef adım adım gevşer
-    for pay in (1.0, 0.99, 0.97, 0.9, 0.75, 0.5, 0.0):
+    # Ünite kuralları hedefi olanaksız kılarsa hedef adım adım gevşer. Su, önceki saatin debisinden
+    # sürdürmeye yetmiyorsa yalnız ilk saatin değişim hızı serbest kalır.
+    basta = [None]
+    if onceki is not None and santral.makine.rampa_m3s_saat:
+        basta.insert(0, (_ustu(t, onceki, gecmis[-1]),))
+    for ustu, pay in product(basta, (1.0, 0.99, 0.97, 0.9, 0.75, 0.5, 0.0)):
         son = t.rez.min_hm3 + pay * (hedef - t.rez.min_hm3)
         rez = replace(t.rez, baslangic_hm3=hacim, son_min_hm3=son, dusu_egrisi=None)
         s = Senaryo(
@@ -138,14 +196,19 @@ def _coz(t: _Tesis, hacim, gecmis, giris, can, fiyatlar, satilan, ayar, yol):
             sapma_orani=t.sapma
             if np.ndim(t.sapma) == 0 or satilan is None
             else tuple(np.asarray(t.sapma)[: len(satilan)].tolist()),
+            onceki_ustu_m3s=ustu,
             egri_hatasi=EGRI_HATASI,
+            **ek,
         )
         try:
             plan = en_iyi_plan(k, durum, ayar)
         except RuntimeError:  # kısa sürede hiç plan bulunamadı
             plan = en_iyi_plan(k, durum, ayar | {"time_limit": 20})
         if plan is not None:
-            return np.maximum(0, plan.turbin_m3s[0]), plan.unite[0]
+            unite = plan.unite[0]
+            if t.uniteler:
+                unite = [tuple(q > 0 for q in saat) for saat in unite]
+            return np.maximum(0, plan.turbin_m3s[0]), unite
     raise SenaryoHatasi(
         "Bu durumdan plan kurulamıyor: su, çalışan ünitelerin en az çalışma süresine yetmiyor "
         "olabilir. Ünite sayısını, göl hacmini ve akışı denetleyin"
@@ -169,22 +232,21 @@ def _seviye_degerli_fiyat(t: _Tesis, dusu: float, hacim, debi, fiyatlar):
     return oran, (tuple(sonuc.tolist()),)
 
 
-def _uygula(t: _Tesis, y: _Gidis, q: float, u: int, giris: float, can: float) -> None:
+def _uygula(t: _Tesis, y: _Gidis, q: float, u, giris: float, can: float, fiyat=0.0) -> None:
     """Planın bir saatini gerçek suyla yürütür. Su yetmezse yük, sonra ünite azaltılır; göl taşacaksa
     önce çalışan üniteler tam yüke çıkar, kalan su savaktan gider."""
     v0, rez = y.hacim[-1], t.rez
-    en_az = t.birim * t.santral.makine.en_az_debi_orani
     baypas = t.santral.can_suyu_yolu == "baypas"
     can = min(can, giris)
     gelen = v0 + (giris - (can if baypas else 0.0)) * HM3_CARPANI
     q = min(q, max(0.0, (gelen - rez.min_hm3) / HM3_CARPANI))
-    if u and q < u * en_az - 1e-9:
-        u = int(q / en_az + 1e-9) if en_az > 0 else u
-        q = q if u else 0.0
+    yeni_u, q = _suya_uydur(t, u, q)
+    if yeni_u != u:
+        u = yeni_u
         y.zorunlu += 1
     fazla = max(0.0, (gelen - rez.maks_hm3) / HM3_CARPANI - q)
-    if fazla and u:
-        ek = min(fazla, u * t.birim - q)
+    if fazla and _acik(u):
+        ek = max(0.0, _en_cok_debi(t, u, q + fazla) - q)
         q, fazla = q + ek, fazla - ek
     savak = fazla if baypas else max(fazla, can - q)
     v = min(rez.maks_hm3, max(rez.min_hm3, gelen - (q + savak) * HM3_CARPANI))
@@ -192,13 +254,68 @@ def _uygula(t: _Tesis, y: _Gidis, q: float, u: int, giris: float, can: float) ->
     y.savak.append(savak)
     y.unite.append(u)
     y.hacim.append(v)
-    y.guc.append(santral_gucu_mw(t.santral, q, u, rez.dusu((v0 + v) / 2)))
+    dusu = rez.dusu((v0 + v) / 2)
+    if t.uniteler:
+        acik = tuple(i for i, c in enumerate(u) if c)
+        brut = None if dusu is None else [dusu]
+        (debiler,) = paylasimi_yenile(t.santral, [acik], [q], brut, [fiyat])
+        y.debiler.append(debiler)
+        y.guc.append(math.fsum(unite_gucleri_mw(t.santral, debiler, dusu)))
+    else:
+        y.guc.append(santral_gucu_mw(t.santral, q, u, dusu))
+
+
+def _acik(u) -> int:
+    """Çalışan ünite sayısı."""
+    return int(u) if np.ndim(u) == 0 else sum(u)
+
+
+def _en_cok_debi(t: _Tesis, u, istenen: float) -> float:
+    """Çalışan ünitelerin geçirebileceği, `istenen`i aşmayan en büyük debi; yoksa 0."""
+    if t.uniteler:
+        return uygun_debi(t.santral, tuple(i for i, c in enumerate(u) if c), istenen) or 0.0
+    return min(istenen, u * t.birim)
+
+
+def _suya_uydur(t: _Tesis, u, q: float):
+    """Su, çalışan ünitelerin en az debisine yetmiyorsa ünite azaltır: (çalışma, debi)."""
+    if not t.uniteler:
+        en_az = t.birim * t.santral.makine.en_az_debi_orani
+        if u and q < u * en_az - 1e-9:
+            u = int(q / en_az + 1e-9) if en_az > 0 else u
+            q = q if u else 0.0
+        return u, q
+    if not any(u):
+        return u, 0.0
+    while any(u):
+        acik = tuple(i for i, c in enumerate(u) if c)
+        x = uygun_debi(t.santral, acik, q)
+        if x is not None:
+            return u, x
+
+        # Durunca kalanların en çok güç verdiği ünite durur
+        def kalan(i, u=u):
+            v = tuple(c and k != i for k, c in enumerate(u))
+            diger = tuple(k for k, c in enumerate(v) if c)
+            x = uygun_debi(t.santral, diger, q) if diger else None
+            en_az = sum(t.uniteler[k].debi_min_m3s for k in diger)
+            guc = -math.inf if x is None else float(paylastir(t.santral, diger, [x])[1][0])
+            return guc, -en_az, v
+
+        u = max(kalan(i) for i in acik)[2]
+    return u, 0.0
 
 
 def _gelir(t: _Tesis, y: _Gidis, bas: int, fiyatlar, satilan) -> np.ndarray:
     """Saatlik gelir. Satılandan fazlası ucuza gider, eksiği pahalıya alınır."""
     p, g = np.asarray(fiyatlar), np.array(y.guc)
-    baslatma = np.maximum(0, np.diff(y.unite[bas - 1 :])) * t.santral.makine.start_gideri_tl
+    fark = np.diff(np.array(y.unite[bas - 1 :], int), axis=0)
+    if t.uniteler:
+        ac = np.array([u.start_gideri_tl for u in t.uniteler])
+        dur = np.array([u.durdurma_gideri_tl for u in t.uniteler])
+        baslatma = np.maximum(0, fark) @ ac + np.maximum(0, -fark) @ dur
+    else:
+        baslatma = np.maximum(0, fark) * t.santral.makine.start_gideri_tl
     sapma = 0.0 if satilan is None else t.sapma * np.abs(p) * np.abs(g - satilan)
     return p * g - sapma - baslatma
 
@@ -209,7 +326,8 @@ def _oku(g: dict) -> tuple[_Tesis, dict]:
         s = replace(s, makine=Makine(turbin_tipi="sabit", en_az_debi_orani=0.1))
     ilk = date.fromisoformat(g["baslangic"])
     gunler = [ilk + timedelta(days=i) for i in range(UFUK // 24)]
-    su = isletme.su_tahmini(g | {"bugunku_akis_m3s": None}, gunler)["orta"]
+    tahmin = isletme.su_tahmini(g | {"bugunku_akis_m3s": None}, gunler)
+    su = tahmin["orta"]
     ort = float(ay_serisi(g["akis_m3s"]).mean())
     can = [min(q, g.get("can_suyu_orani", 0.1) * ort) for q in su]
     f = isletme.fiyat_tahmini(g.get("ptf"), g.get("ortalama_fiyat_tl_mwh"), ilk, len(gunler))
@@ -230,6 +348,7 @@ def _oku(g: dict) -> tuple[_Tesis, dict]:
         "can": np.repeat(can, 24),
         "fiyat": np.array(f["fiyat"], float).ravel(),
         "fiyat_kaynagi": f["kaynak"],
+        "su_kaynagi": tahmin["kaynak"],
     }
     return _Tesis(s, rez, hedef, sapma), veri
 
@@ -258,14 +377,22 @@ def _simdi(g: dict):
     if not isinstance(saat, int) or not 0 <= saat <= 23:
         raise SenaryoHatasi("Şu anki saat 0 ile 23 arasında olmalı")
     unite, sure = g.get("unite", 0), g.get("sure_saat", 24)
-    if not isinstance(unite, int) or not 0 <= unite <= m.unite_sayisi:
+    if m.uniteler:
+        calisan = g.get("calisan")
+        if calisan is None:
+            calisan = [u.kimlik for u in m.uniteler if u.baslangicta_calisiyor]
+        hazir = {u.kimlik for u in m.uniteler if u.durum == "hazir"}
+        if not set(calisan) <= hazir:
+            raise SenaryoHatasi("Çalışan olarak yazılan ünite yok, bakımda veya arızalı")
+        unite = tuple(u.kimlik in calisan for u in m.uniteler)
+    elif not isinstance(unite, int) or not 0 <= unite <= m.unite_sayisi:
         raise SenaryoHatasi(f"Çalışan ünite 0 ile {m.unite_sayisi} arasında olmalı")
     _sayi("Son değişiklikten beri geçen süre", sure)
     if sure < 0:
         raise SenaryoHatasi("Son değişiklikten beri geçen süre negatif olamaz")
     # Son değişiklik bilinmiyor: üniteler açıksa hepsi birlikte açılmış, kapalıysa birlikte durmuş sayılır
     n = max(1, math.floor(sure))
-    gecmis = [0 if unite else m.unite_sayisi] + [unite] * n
+    gecmis = [_onceki(t, unite)] + [unite] * n
     fiyatlar = veri["fiyat"].copy()
     bilinen = _dizi("Bilinen fiyat", g.get("bilinen_fiyat"), UFUK)
     fiyatlar[: len(bilinen)] = bilinen
@@ -280,28 +407,60 @@ def _simdi(g: dict):
     return t, veri, gecmis, fiyatlar[saat:], satilan[saat:], akis, veri["can"][saat:]
 
 
+def _onceki(t: _Tesis, unite):
+    """Son değişiklikten önceki çalışma."""
+    if t.uniteler:
+        dolu = any(unite)
+        return tuple(not dolu and u.durum == "hazir" for u in t.uniteler)
+    return 0 if unite else t.santral.makine.unite_sayisi
+
+
 def simdiki_plan(g: dict) -> dict:
     """Santralin şu anki durumundan yarının sonuna kadar saatlik ünite ve yük planı."""
     t, veri, gecmis, p, sat, akis, can = _simdi(g)
     m, saat = t.santral.makine, g["saat"]
     q, u = _planla(t, g["hacim_hm3"], gecmis, akis, can, p, sat)
-    y = _Gidis([g["hacim_hm3"]], list(gecmis), [], [], [])
-    for i in range(len(p)):
-        _uygula(t, y, float(q[i]), int(u[i]), float(akis[i]), float(can[i]))
+    y = _yurut(t, g["hacim_hm3"], gecmis, q, u, akis, can, p)
     dolu = None if not sat else np.r_[sat, y.guc[len(sat) :]]
     gelir = _gelir(t, y, len(gecmis), p, dolu)
     u = y.unite[len(gecmis) :]
-    verim = [_verim(t, q, k, v) for q, k, v in zip(y.turbin, u, y.hacim[1:], strict=True)]
+    verim = [
+        _verim(t, q, k, v, guc)
+        for q, k, v, guc in zip(y.turbin, u, y.hacim[1:], y.guc, strict=True)
+    ]
+    if t.uniteler:
+        dusu = t.rez.dusu(g["hacim_hm3"])
+        en_cok, en_az = _unite_sinirlari(t, dusu)
+        kapasite = [
+            sum(b.debi_maks_m3s for b, c in zip(t.uniteler, k, strict=True) if c) for k in u
+        ]
+        ozel = {
+            "yuk": [q / k if k else 0.0 for q, k in zip(y.turbin, kapasite, strict=True)],
+            "unite_adlari": [b.kimlik for b in t.uniteler],
+            "unite_debi": y.debiler,
+            "unite_yuk": [
+                [x / b.debi_maks_m3s for x, b in zip(s, t.uniteler, strict=True)] for s in y.debiler
+            ],
+            "unite_en_cok_mw": en_cok,
+            "unite_en_az_mw": en_az,
+        }
+    else:
+        ozel = {
+            "yuk": [q / (k * t.birim) if k else 0.0 for q, k in zip(y.turbin, u, strict=True)],
+            "birim_debi_m3s": t.birim,
+            "unite_mw": float(_unite_gucu(t, 1.0, g["hacim_hm3"])),
+            "en_az_mw": float(_unite_gucu(t, m.en_az_debi_orani, g["hacim_hm3"])),
+        }
     return {
         "saat": saat,
         "fiyat": p.tolist(),
         "bilinen_fiyat": veri["bilinen_fiyat"],
         "fiyat_kaynagi": veri["fiyat_kaynagi"],
         "akis": akis.tolist(),
-        "unite": u,
+        "su_kaynagi": veri["su_kaynagi"],
+        "unite": [_acik(k) for k in u],
         "turbin": y.turbin,
         "savak": y.savak,
-        "yuk": [q / (k * t.birim) if k else 0.0 for q, k in zip(y.turbin, u, strict=True)],
         "guc": y.guc,
         "verim": verim,
         "hacim": y.hacim[1:],
@@ -309,11 +468,8 @@ def simdiki_plan(g: dict) -> dict:
         "satilan": sat,
         "hedef_hm3": t.hedef_hm3,
         "unite_sayisi": m.unite_sayisi,
-        "birim_debi_m3s": t.birim,
-        "unite_mw": float(_unite_gucu(t, 1.0, g["hacim_hm3"])),
-        "en_az_mw": float(_unite_gucu(t, m.en_az_debi_orani, g["hacim_hm3"])),
         "paylasim": yuk_tablosu(t.santral, t.rez.dusu(g["hacim_hm3"])),
-    }
+    } | ozel
 
 
 def gip(g: dict) -> dict:
@@ -352,7 +508,7 @@ def gip(g: dict) -> dict:
     eski = _planla(replace(t, sapma=1.0), g["hacim_hm3"], gecmis, akis, can, p, sat)
     t = replace(t, sapma=sapma)
     yeni = _planla(t, g["hacim_hm3"], gecmis, akis, can, deger, sat)
-    yollar = [_yurut(t, g["hacim_hm3"], gecmis, *x, akis, can) for x in (eski, yeni)]
+    yollar = [_yurut(t, g["hacim_hm3"], gecmis, *x, akis, can, deger) for x in (eski, yeni)]
     tl = [_deger(t, y, len(gecmis), deger, sat) for y in yollar]
     y = yollar[int(tl[1] > tl[0])]
     islemler = []
@@ -384,7 +540,10 @@ def gip(g: dict) -> dict:
     }
 
 
-def _verim(t: _Tesis, q: float, u: int, hacim: float) -> float | None:
+def _verim(t: _Tesis, q: float, u, hacim: float, guc: float) -> float | None:
+    if t.uniteler:
+        net = net_dusu(t.santral, q, t.rez.dusu(hacim))
+        return guc * 1000 / (9.81 * q * net) if q > 0 and net > 0 else None
     return dusu_ve_verim(t.santral, q, u, t.rez.dusu(hacim))[1] if u else None
 
 
@@ -393,11 +552,62 @@ def _unite_gucu(t: _Tesis, oran: float, hacim: float) -> float:
     return santral_gucu_mw(t.santral, oran * t.birim, 1, t.rez.dusu(hacim)) if oran > 0 else 0.0
 
 
+def _unite_sinirlari(t: _Tesis, dusu: float | None) -> tuple[list[float], list[float]]:
+    """Her ünitenin tek başına en çok ve en az debideki gücü, MW."""
+    n, sonuc = len(t.uniteler), ([], [])
+    for i, u in enumerate(t.uniteler):
+        for liste, q in zip(sonuc, (u.debi_maks_m3s, u.debi_min_m3s), strict=True):
+            liste.append(unite_gucleri_mw(t.santral, [q * (k == i) for k in range(n)], dusu)[i])
+    return sonuc
+
+
+def _farkli_yuk_tablosu(santral: Santral, dusu_m: float | None) -> dict:
+    """Farklı ünitelerde hangi debide hangi üniteler: en iyi olduğu debi bulunan her durumun eğrisi."""
+    uniteler, tam = santral.makine.uniteler, santral.turbin_maks_m3s
+    debiler = np.linspace(0.02 * tam, tam, 120)
+    brut = None if dusu_m is None else [dusu_m] * len(debiler)
+    egriler = {}
+    for durum in calisma_durumlari(uniteler):
+        acik = durum_uniteleri(santral, durum)
+        if acik:
+            egriler[" + ".join(uniteler[i].kimlik for i in acik)] = paylastir(
+                santral, acik, debiler, brut
+            )[1]
+    if not egriler:
+        return {"debi": debiler.tolist(), "verim": [], "araliklar": [], "adlar": []}
+    adlar, tablo = list(egriler), np.array(list(egriler.values()))
+    en_iyi = np.argmax(tablo, axis=0)
+    araliklar = []
+    for k, q in enumerate(debiler):
+        if not np.isfinite(tablo[en_iyi[k], k]):
+            continue
+        ad = adlar[en_iyi[k]]
+        if not araliklar or araliklar[-1]["ad"] != ad:
+            araliklar.append({"ad": ad, "bas_m3s": float(q), "son_m3s": float(q)})
+        araliklar[-1]["son_m3s"] = float(q)
+    su_gucu = 9.81 * debiler * (santral.net_dusu_m if dusu_m is None else dusu_m) / 1000
+    secilen = [a for a in adlar if any(x["ad"] == a for x in araliklar)]
+    return {
+        "debi": debiler.tolist(),
+        "adlar": secilen,
+        "verim": [
+            [
+                float(p / w) if np.isfinite(p) else None
+                for p, w in zip(egriler[a], su_gucu, strict=True)
+            ]
+            for a in secilen
+        ],
+        "araliklar": araliklar,
+    }
+
+
 def yuk_tablosu(santral: Santral, dusu_m: float | None = None) -> dict:
     """Santral debisine göre her ünite sayısının gücü ve en iyi sayının değiştiği debiler.
 
     Üniteler eş olduğu için debi eşit paylaşılır."""
     m, tam = santral.makine, santral.turbin_maks_m3s
+    if m.uniteler:
+        return _farkli_yuk_tablosu(santral, dusu_m)
     birim = tam / m.unite_sayisi
     debiler = np.linspace(birim * max(0.02, m.en_az_debi_orani), tam, 120)
     egriler = []
@@ -461,10 +671,22 @@ def deneme(g: dict) -> dict:
             raise SenaryoHatasi(f"{ad} %0 ile %100 arasında olmalı")
     uretec = np.random.default_rng(tohum)
     m = t.santral.makine
-    gecmis = [0 if m.bastaki_unite else m.unite_sayisi] + [m.bastaki_unite] * 24
+    basta = m.bastaki_unite
+    if m.uniteler:
+        basta = tuple(u.baslangicta_calisiyor for u in m.uniteler)
+    gecmis = [_onceki(t, basta)] + [basta] * 24
     # Yarın için karar bugünkü denemelerde aynıdır: plan yalnız tahmini görür
     plan_q, plan_u = _planla(t, g["hacim_hm3"], gecmis, veri["akis"], veri["can"], veri["fiyat"])
-    y0 = _yurut(t, g["hacim_hm3"], gecmis, plan_q, plan_u, veri["akis"][:24], veri["can"][:24])
+    y0 = _yurut(
+        t,
+        g["hacim_hm3"],
+        gecmis,
+        plan_q,
+        plan_u,
+        veri["akis"][:24],
+        veri["can"][:24],
+        veri["fiyat"][:24],
+    )
     satilan = np.array(y0.guc)
     gunler, basla = [], time.monotonic()
     for i in range(gun):
@@ -495,18 +717,19 @@ def deneme(g: dict) -> dict:
     }
 
 
-def _yurut(t, hacim, gecmis, q, u, akis, can) -> _Gidis:
+def _yurut(t, hacim, gecmis, q, u, akis, can, fiyatlar) -> _Gidis:
     y = _Gidis([hacim], list(gecmis), [], [], [])
     for i in range(len(akis)):
-        _uygula(t, y, float(q[i]), int(u[i]), float(akis[i]), float(can[i]))
+        k = u[i] if t.uniteler else int(u[i])
+        _uygula(t, y, float(q[i]), k, float(akis[i]), float(can[i]), float(fiyatlar[i]))
     return y
 
 
 def _bir_gun(t, veri, gecmis, plan, satilan, akis, fiyatlar, hacim, no) -> dict:
     can, b = veri["can"], len(gecmis)
-    yollar = {"sabit": _yurut(t, hacim, gecmis, *plan, akis[:24], can[:24])}
+    yollar = {"sabit": _yurut(t, hacim, gecmis, *plan, akis[:24], can[:24], fiyatlar)}
     q, u = _planla(t, hacim, gecmis, akis, can, fiyatlar)
-    yollar["bilen"] = _yurut(t, hacim, gecmis, q, u, akis[:24], can[:24])
+    yollar["bilen"] = _yurut(t, hacim, gecmis, q, u, akis[:24], can[:24], fiyatlar)
 
     y, kayit, kullanilan = _Gidis([hacim], list(gecmis), [], [], []), [], None
     q, u = plan
@@ -523,19 +746,23 @@ def _bir_gun(t, veri, gecmis, plan, satilan, akis, fiyatlar, hacim, no) -> dict:
             bilinen = UFUK if k >= PTF_SAATI else 24
             p = np.r_[fiyatlar[k:bilinen], veri["fiyat"][bilinen:]]
             eski = None if not kayit else u[0]
-            q, u = _yenile(t, y.hacim[-1], y.unite, tahmin, can[k:], p, satilan[k:24], (q, u))
+            onceki = y.turbin[-1] if y.turbin else None
+            q, u = _yenile(
+                t, y.hacim[-1], y.unite, tahmin, can[k:], p, satilan[k:24], (q, u), onceki
+            )
             kullanilan = tahmin
             kayit.append(
                 {
                     "saat": k,
                     "neden": " ve ".join(neden),
                     "akis": float(akis[k]),
-                    "unite": int(u[0]),
-                    "eski_unite": None if eski is None else int(eski),
+                    "unite": _acik(u[0]),
+                    "eski_unite": None if eski is None else _acik(eski),
                     "debi": float(q[0]),
                 }
             )
-        _uygula(t, y, float(q[0]), int(u[0]), float(akis[k]), float(can[k]))
+        karar = u[0] if t.uniteler else int(u[0])
+        _uygula(t, y, float(q[0]), karar, float(akis[k]), float(can[k]), float(fiyatlar[k]))
         q, u, kullanilan = q[1:], u[1:], kullanilan[1:]
     yollar["yenilenen"] = y
 
@@ -550,12 +777,13 @@ def _bir_gun(t, veri, gecmis, plan, satilan, akis, fiyatlar, hacim, no) -> dict:
             "enerji_mwh": float(np.sum(x.guc)),
             "savak_hm3": float(np.sum(x.savak) * HM3_CARPANI),
             "zorunlu_saat": x.zorunlu,
+            "hizli_saat": _hizli_degisim(t, x, b),
             "son_hacim_hm3": x.hacim[-1],
         }
         if no == 0:
             ayrinti[ad] = {
                 "guc": x.guc,
-                "unite": x.unite[b:],
+                "unite": [_acik(k) for k in x.unite[b:]],
                 "hacim": x.hacim[1:],
                 "gelir": gelir.tolist(),
             }
@@ -572,8 +800,8 @@ def _bir_gun(t, veri, gecmis, plan, satilan, akis, fiyatlar, hacim, no) -> dict:
 
 def _kalan_suyun_geliri(t: _Tesis, x: _Gidis, akis, can, fiyatlar) -> float:
     """Günü farklı hacimle bitiren işletmeler, ertesi günün aynı fiyat ve suyla geliriyle karşılaştırılır."""
-    q, u = _planla(t, x.hacim[-1], x.unite, akis[24:], can[24:], fiyatlar[24:])
-    y = _yurut(t, x.hacim[-1], x.unite, q, u, akis[24:], can[24:])
+    q, u = _planla(t, x.hacim[-1], x.unite, akis[24:], can[24:], fiyatlar[24:], onceki=x.turbin[-1])
+    y = _yurut(t, x.hacim[-1], x.unite, q, u, akis[24:], can[24:], fiyatlar[24:])
     return _deger(t, y, len(x.unite), fiyatlar[24:], None)
 
 

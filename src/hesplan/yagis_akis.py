@@ -184,6 +184,8 @@ def olasi_buharlasma_mm(sicaklik: np.ndarray, ilk: date, enlem: float) -> np.nda
     gun = np.array(
         [(ilk + timedelta(days=i)).timetuple().tm_yday for i in range(len(sicaklik))], float
     )
+    if np.ndim(sicaklik) == 2:
+        gun = gun[:, None]
     fi = math.radians(enlem)
     uzaklik = 1 + 0.033 * np.cos(2 * np.pi * gun / 365)
     egim = 0.409 * np.sin(2 * np.pi * gun / 365 - 1.39)
@@ -216,6 +218,8 @@ def _birim_hidrograf(x4: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def calistir(p: np.ndarray, yagis: np.ndarray, pe: np.ndarray, sicaklik: np.ndarray) -> dict:
     """Günlük akış (mm). p: (5, takım) parametre; kar erimesi NaN ise bütün yağış yağmurdur.
 
+    Yağış, buharlaşma ve sıcaklık (gün) veya her takıma ayrı hava için (gün, takım) olabilir.
+
     Çıktılar (gün, takım). Denge: yağış − buharlaşma + alışveriş − akış = depolardaki artış."""
     p = np.atleast_2d(np.asarray(p, float).T).T
     x1, x2, x3, x4, ddf = p
@@ -231,7 +235,7 @@ def calistir(p: np.ndarray, yagis: np.ndarray, pe: np.ndarray, sicaklik: np.ndar
     for i in range(n):
         dusen_kar = np.where(kar_var, yagis[i] * kar_payi[i], 0.0)
         kar = kar + dusen_kar
-        erime = np.minimum(kar, ddf * max(0.0, sicaklik[i]))
+        erime = np.minimum(kar, ddf * np.maximum(0.0, sicaklik[i]))
         kar = kar - erime
         su = yagis[i] - dusen_kar + erime
         ara = np.minimum(su, pe[i])  # yağıştan doğrudan buharlaşan
@@ -365,8 +369,8 @@ def _mevsim_normali(ilk, gozlem, bitis) -> np.ndarray:
     return normal[gun]
 
 
-def _bant(tahmin, gozlem, dogrulama: slice) -> tuple[np.ndarray, np.ndarray]:
-    """Doğrulama dönemindeki hatanın %10 ve %90'ından alt ve üst sınır, m3/s; üç debi sınıfında ayrı.
+def _bant_kur(tahmin, gozlem, dogrulama: slice) -> dict:
+    """Doğrulama dönemindeki hatanın %10 ve %90'ı, üç debi sınıfında ayrı: {"sinir", "siniflar"}.
 
     En düşük sınıfta hata farktır (gözlem - tahmin): tahmin sıfırken oran bir şey anlatmaz. Öbür
     sınıflarda orandır; onların alt sınırı da sıfıra yakınsa (ortalamanın %1'i) yine fark kullanılır."""
@@ -374,20 +378,27 @@ def _bant(tahmin, gozlem, dogrulama: slice) -> tuple[np.ndarray, np.ndarray]:
     dolu = ~np.isnan(o)
     t, o = t[dolu], o[dolu]
     sinir = np.quantile(t, [1 / 3, 2 / 3])
-    sinif, hepsi = np.searchsorted(sinir, t), np.searchsorted(sinir, tahmin)
+    sinif = np.searchsorted(sinir, t)
     kucuk = sinir[0] < 0.01 * o.mean()
-    az, cok = np.zeros(len(tahmin)), np.zeros(len(tahmin))
+    siniflar = []
     for k in range(3):
-        icinde, hedef = sinif == k, hepsi == k
-        if not icinde.any():  # tahminlerin çoğu eşitse sınıf boş kalabilir
+        icinde = sinif == k
+        # tahminlerin çoğu eşitse sınıf boş kalabilir
+        fark = bool(k == 0 or kucuk or not icinde.any())
+        if not icinde.any():
             icinde = np.ones(len(t), bool)
-        if k == 0 or kucuk or not (sinif == k).any():
-            a, b = np.quantile(o[icinde] - t[icinde], [0.1, 0.9])
-            az[hedef], cok[hedef] = tahmin[hedef] + a, tahmin[hedef] + b
-        else:
-            a, b = np.quantile(o[icinde] / t[icinde], [0.1, 0.9])
-            az[hedef], cok[hedef] = tahmin[hedef] * a, tahmin[hedef] * b
-    return np.maximum(0, az), np.maximum(0, cok)
+        hata = o[icinde] - t[icinde] if fark else o[icinde] / t[icinde]
+        az, cok = np.quantile(hata, [0.1, 0.9])
+        siniflar.append({"fark": fark, "az": float(az), "cok": float(cok)})
+    return {"sinir": sinir.tolist(), "siniflar": siniflar}
+
+
+def _bant(b: dict, tahmin: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Tahminin alt ve üst sınırı, m3/s."""
+    sinif = np.searchsorted(b["sinir"], tahmin)
+    fark = np.array([x["fark"] for x in b["siniflar"]])[sinif]
+    az, cok = (np.array([x[k] for x in b["siniflar"]])[sinif] for k in ("az", "cok"))
+    return tuple(np.maximum(0, np.where(fark, tahmin + x, tahmin * x)) for x in (az, cok))
 
 
 def ayarla(g: dict) -> dict:
@@ -439,7 +450,8 @@ def ayarla(g: dict) -> dict:
     if (eski := _mevcut_yontem(ilk, yagis, sicaklik, gozlem, son)) is not None:
         kiyas["mevcut"] = eski
     olcu = {ad: {d: olculer(gozlem[s], x[s]) for d, s in donem.items()} for ad, x in kiyas.items()}
-    az, cok = _bant(q, gozlem, donem["dogrulama"])
+    hata = _bant_kur(q, gozlem, donem["dogrulama"])
+    az, cok = _bant(hata, q)
     s = donem["sinama"]
     ic = (gozlem[s] >= az[s]) & (gozlem[s] <= cok[s])
     son_olcu = {ad: x["sinama"]["kge"] for ad, x in olcu.items()}
@@ -486,6 +498,7 @@ def ayarla(g: dict) -> dict:
         "donemler": {d: [gun_adi[x.start], gun_adi[x.stop - 1]] for d, x in donem.items()},
         "olculer": olcu,
         "karar": karar,
+        "hata": hata,
         "bant_kapsama": float(ic[dolu[s]].mean()),
         "denge_hatasi_mm": float(denge),
         "yillik": {
@@ -532,3 +545,129 @@ def _kuraklik(p, yagis, sicaklik, ilk, enlem, m3s) -> list[dict]:
             {"ad": ad, "ortalama_m3s": float(q.mean()), "q95_m3s": float(np.quantile(q, 0.05))}
         )
     return sonuc
+
+
+# ---- Santralin günlük akış tahmini ----
+UYELER = 60  # en çok bu kadar geçmiş yılın havası denenir
+KAT_SINIRI = (0.3, 3.0)  # istasyon yağışı / hücre yağışı
+AZ_YAGIS_MM = 0.2  # günlük; bundan kurak ayda oran yıl ortalamasından alınır
+
+
+def hava_duzeltme(istasyon: dict, hucre: dict) -> dict:
+    """Uydu ve model hücresinin (NASA POWER) yağış ve sıcaklığını istasyona uyduran aylık düzeltme.
+
+    Yalnız iki kaynakta da değeri olan günler kullanılır. Model istasyon havasıyla ayarlandı; hücrenin
+    havası düzeltilmeden verilirse akış da aynı oranda yanlış çıkar."""
+    a, b = date.fromisoformat(istasyon["ilk_gun"]), date.fromisoformat(hucre["ilk_gun"])
+    toplam = np.zeros((12, 2))
+    fark: list[list[float]] = [[] for _ in range(12)]
+    gun = np.zeros(12)
+    for i in range(len(hucre["yagis_mm"])):
+        d = b + timedelta(days=i)
+        j = (d - a).days
+        if not 0 <= j < len(istasyon["yagis_mm"]):
+            continue
+        y, x = istasyon["yagis_mm"][j], hucre["yagis_mm"][i]
+        if y is not None and x is not None:
+            toplam[d.month - 1] += y, x
+            gun[d.month - 1] += 1
+        s, r = istasyon["sicaklik"][j], hucre["sicaklik"][i]
+        if s is not None and r is not None:
+            fark[d.month - 1].append(s - r)
+    if gun.min() < 25 or min(len(x) for x in fark) < 25 or toplam[:, 1].sum() <= 0:
+        raise SenaryoHatasi("Ölçümle hava kaydının ortak dönemi bütün ayları kapsamıyor")
+    yil = toplam[:, 0].sum() / toplam[:, 1].sum()
+    kat = [
+        o / h if h / g >= AZ_YAGIS_MM and o > 0 else yil
+        for (o, h), g in zip(toplam, gun, strict=True)
+    ]
+    return {
+        "yagis_kat": [float(np.clip(x, *KAT_SINIRI)) for x in kat],
+        "sicaklik_fark": [float(np.mean(x)) for x in fark],
+    }
+
+
+def topluluk(g: dict) -> dict:
+    """Ayarlanmış modelle günlük akış tahmini: {"tarih", "orta", "az", "cok", "uye", "duzeltildi"}, m3/s.
+
+    Model son üç yılın havasıyla bugüne getirilir; toprak, kar ve akarsu depoları böylece bugünkü
+    durumdadır. Sonrası için hava tahmini, onun bittiği günden sonra da geçmiş yılların aynı günlerinin
+    havası verilir (topluluk akış tahmini, ESP). Orta, yılların ortalamasıdır; aralık yılların %10 ve
+    %90'ına modelin kendi hatası eklenerek bulunur."""
+    m, h, tahmin = g["modeli"], g["gecmis"], g.get("hava")
+    if m["karar"] == "kullanma":
+        raise SenaryoHatasi("Bu havzada model basit yöntemden kötü çıktı, tahminde kullanılmaz")
+    ilk, bas = date.fromisoformat(h["ilk_gun"]), date.fromisoformat(g["baslangic"])
+    n = len(h["yagis_mm"])
+    son_gun = bas + timedelta(days=g["gun"] - 1)
+    if n < EN_AZ_GUN or son_gun <= ilk + timedelta(days=EN_AZ_GUN):
+        raise SenaryoHatasi("Akış tahmini için en az dört yıllık hava kaydı gerekli")
+    gunler = [ilk + timedelta(days=i) for i in range((son_gun - ilk).days + 1)]
+    duz = m.get("duzeltme")
+    ay = np.array([d.month - 1 for d in gunler])
+    kat = np.array(duz["yagis_kat"] if duz else [1.0] * 12)[ay]
+    fark = np.array(duz["sicaklik_fark"] if duz else [0.0] * 12)[ay]
+    dizi = {}
+    for k in ("yagis_mm", "sicaklik"):
+        x = np.array([math.nan if v is None else v for v in h[k][: len(gunler)]], float)
+        dizi[k] = np.r_[x, np.full(len(gunler) - len(x), math.nan)]
+    dizi["yagis_mm"], dizi["sicaklik"] = dizi["yagis_mm"] * kat, dizi["sicaklik"] + fark
+    if np.isnan(dizi["yagis_mm"][: min(n, len(gunler)) - 30]).mean() > EN_COK_BOSLUK:
+        raise SenaryoHatasi("Geçmiş hava kaydının çoğu boş")
+
+    # Geçmişte kaydı olmayan her günün havası: üye yılın aynı günü
+    def ayni_gun(d: date, yil: int) -> int:
+        gun = 28 if (d.month, d.day) == (2, 29) else d.day
+        return (date(yil, d.month, gun) - ilk).days
+
+    isit = max(0, (bas - ilk).days - EN_AZ_GUN + ISINMA)  # son üç yıl
+    bos = [i for i in range(isit, len(gunler)) if np.isnan(dizi["yagis_mm"][i])]
+    yillar = []
+    for geri in range(1, UYELER + 1):
+        yer = [ayni_gun(gunler[i], gunler[i].year - geri) for i in bos] or [0]
+        if min(yer) < 0:
+            break
+        if not any(np.isnan(dizi[k][y]) for y in yer for k in dizi):
+            yillar.append(geri)
+    if not yillar:
+        raise SenaryoHatasi("Akış tahmini için aynı günleri kapsayan geçmiş yıl yok")
+    if not bos:
+        yillar = yillar[:1]
+    turler = ("yagis_mm", "yagis_az_mm", "yagis_cok_mm") if tahmin else ("yagis_mm",)
+    uye = len(yillar) * len(turler)
+    yagis, sicaklik = (
+        np.repeat(dizi[k][isit:, None], uye, axis=1) for k in ("yagis_mm", "sicaklik")
+    )
+    kayit = {t: i for i, t in enumerate(tahmin["tarih"])} if tahmin else {}
+    for i in bos:
+        j = kayit.get(gunler[i].isoformat())
+        for c in range(uye):
+            tur, geri = turler[c // len(yillar)], yillar[c % len(yillar)]
+            y = ayni_gun(gunler[i], gunler[i].year - geri)
+            yagis[i - isit, c], sicaklik[i - isit, c] = dizi["yagis_mm"][y], dizi["sicaklik"][y]
+            if j is not None and tahmin["yagis_mm"][j] is not None:
+                x = (tahmin.get(tur) or tahmin["yagis_mm"])[j]
+                yagis[i - isit, c] = tahmin["yagis_mm"][j] if x is None else x
+                if tahmin["sicaklik"][j] is not None:
+                    sicaklik[i - isit, c] = tahmin["sicaklik"][j]
+    np.nan_to_num(yagis, copy=False)
+    for c in range(uye):  # sıcaklığın tek tük boş günü komşularından
+        x = sicaklik[:, c]
+        b = np.isnan(x)
+        x[b] = np.interp(np.flatnonzero(b), np.flatnonzero(~b), x[~b])
+    pe = olasi_buharlasma_mm(sicaklik, ilk + timedelta(days=isit), m["enlem"])
+    p = np.array([math.nan if x is None else x for x in m["parametreler"]], float)
+    q = calistir(np.repeat(p[:, None], uye, axis=1), yagis, pe, sicaklik)["akis_mm"]
+    q = q[-g["gun"] :] * m["alan_km2"] * 1e3 / 86400
+    orta = q[:, : len(yillar)].mean(axis=1)
+    az, cok = np.quantile(q, 0.1, axis=1), np.quantile(q, 0.9, axis=1)
+    if m.get("hata"):
+        az, cok = _bant(m["hata"], az)[0], _bant(m["hata"], cok)[1]
+    return {
+        "tarih": [d.isoformat() for d in gunler[-g["gun"] :]],
+        "orta": orta.tolist(),
+        "az": np.minimum(az, orta).tolist(),
+        "cok": np.maximum(cok, orta).tolist(),
+        "uye": len(yillar),
+        "duzeltildi": bool(duz),
+    }

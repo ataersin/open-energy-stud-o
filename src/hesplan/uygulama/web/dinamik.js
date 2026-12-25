@@ -1,12 +1,19 @@
 // Santral dinamiği ve türbinin içi: canlandırma, hız üçgenleri, grafikler. Kurallar: docs/kararlar/0018-santral-dinamigi.md
 import { egri, h, RENK, s, sayi } from "./grafik.js";
-import { baslik, bilgi, hesapGirdisi, kart, not, olcu, tesis } from "./ekranlar.js";
+import { baslik, bilgi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 const T = 2 * Math.PI, ayar = () => (tesis().dinamik ??= {});
 const sakin = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const TIP = { francis: "Francis", kaplan: "Kaplan", uskur: "Pervane", pelton: "Pelton", capraz: "Çapraz akışlı" };
+// Farklı ünitelerde incelenen ünite; seçilmediyse en büyüğü
+const uniteSecimi = () => {
+  const l = u.proje().santraller[u.secili()].santral.makine?.uniteler, a = ayar();
+  if (!l) { delete a.unite; return null; }
+  if (!l.some((x) => x.kimlik === a.unite)) a.unite = l.reduce((x, y) => y.debi_maks_m3s > x.debi_maks_m3s ? y : x).kimlik;
+  return secim("İncelenen ünite", a.unite, l.map((x) => [x.kimlik, x.kimlik]), (x) => { a.unite = x; });
+};
 const alan = (k, ek) => u.sayiAlani({ alt: 0, ...ek, deger: ayar()[k] ?? ek.varsayilan ?? null, yaz: (x) => { if (x === null) delete ayar()[k]; else ayar()[k] = x; setTimeout(u.ciz, 0); } });
 
 // Tuvali ekran yoğunluğuna göre kurar; sayfadan çıkınca döngü kendiliğinden durur
@@ -130,9 +137,10 @@ function sonucMetni(r, a) {
 }
 export function dinamikEkrani() {
   const a = ayar(), yer = h("div", {}), ust = h("div", {}), st = u.proje().santraller[u.secili()].santral, boruVar = st.makine?.boru_capi_m, ornek = { boru_capi_m: +Math.sqrt(st.turbin_maks_m3s / Math.PI).toFixed(1) || 0.5, boru_boyu_m: Math.max(100, Math.round(3 * st.net_dusu_m)) };
+  const uniteSec = uniteSecimi();
   const sec = h("div", { class: "secmeli", role: "group", "aria-label": "Olay" }, Object.entries(OLAY).map(([k, [ad]]) => h("button", { "aria-pressed": String(k === olay), onclick: () => { olay = k; u.ciz(); } }, ad)));
   const yuzde = (k, ad, varsayilan, ek = {}) => alan(k, { ad, birim: "%", carpan: 0.01, alt: 5, ust: 100, varsayilan, ...ek });
-  const form = kart("Ayarlar",
+  const form = kart("Ayarlar", uniteSec, uniteSec && not("Ortak borudaki suyun tamamı birlikte değişir; hız ve atalet bu ünitenindir."),
     olay === "yuk_degisimi" ? [yuzde("yuk", "Önceki talep", 0.6), yuzde("hedef", "Yeni talep", 0.7)] : [yuzde("yuk", olay === "devreye_alma" ? "Çıkılacak yük" : "Olay anındaki yük", 1)],
     olay !== "takili" && alan("kapanma_s", { ad: "Vananın kapanma süresi", birim: "s", alt: 0.5, ust: 300, varsayilan: 6 }),
     (olay === "yuk_degisimi" || olay === "devreye_alma") && alan("acilma_s", { ad: "Vananın açılma süresi", birim: "s", alt: 0.5, ust: 300, varsayilan: 10 }),
@@ -199,10 +207,10 @@ function ucgen(r, x) {  // giriş hız üçgeni: çark hızı u, suyun hızı c,
   return s("svg", { viewBox: `0 0 ${EN} ${BOY}`, role: "img", "aria-label": "Çark girişinde hız üçgeni" }, defs, ...ok("u", ...O, ...U, RENK.koyu, 0, 24, `Çark u = ${hz(x.u1)}`), ...ok("c", ...O, ...C, RENK.mavi, -8, -12, `Su c = ${hz(x.c1)}`), ...ok("w", ...U, ...C, RENK.turuncu, 34, -4, `w = ${hz(x.w1)}`));
 }
 export function turbinIciEkrani() {
-  const yer = h("div", {});
+  const yer = h("div", {}), uniteSec = uniteSecimi();
   (async () => {
     try {
-      const r = await u.istek("turbin_ici", { ...hesapGirdisi(), dinamik: { devir_dk: ayar().devir_dk ?? null, kot_m: ayar().kot_m ?? null } }), bul = () => r.satirlar.reduce((a, b) => Math.abs(b.yuk - yuk) < Math.abs(a.yuk - yuk) ? b : a);
+      const r = await u.istek("turbin_ici", { ...hesapGirdisi(), dinamik: { unite: ayar().unite ?? null, devir_dk: ayar().devir_dk ?? null, kot_m: ayar().kot_m ?? null } }), bul = () => r.satirlar.reduce((a, b) => Math.abs(b.yuk - yuk) < Math.abs(a.yuk - yuk) ? b : a);
       const degisen = h("div", {}), ucgenYeri = h("div", { class: "grafik" }), yaz = h("b", {});
       const guncelle = () => {
         const x = bul(), [sinif, metin] = BOLGE[x.bolge]; yaz.textContent = `%${sayi(100 * x.yuk)}`;
@@ -223,5 +231,5 @@ export function turbinIciEkrani() {
               not(`Boşsa düşüye uygun hız seçilir. ${kur < 0 ? `Kavitasyon olmaması için çark kuyruk suyunun en az ${sayi(-kur, 1)} m altına konmalı.` : `Çark kuyruk suyundan en çok ${sayi(kur, 1)} m yukarı konabilir; daha yüksekte kavitasyon başlar.`}`))));
     } catch (e) { yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message)); }
   })();
-  return [baslik("turbinici", "Türbinin içi", h("button", { onclick: () => u.git("turbin") }, "Türbin tipini değiştir")), yer];
+  return [baslik("turbinici", "Türbinin içi", h("button", { onclick: () => u.git("turbin") }, "Türbin tipini değiştir")), uniteSec && h("div", { class: "sol-form" }, kart(null, uniteSec), h("div", {})), yer];
 }

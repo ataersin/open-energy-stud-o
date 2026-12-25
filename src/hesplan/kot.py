@@ -9,7 +9,8 @@ import math
 import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
-from hesplan.fizibilite import AY, ay_serisi, dere_derinligi
+from hesplan.fizibilite import AY, ay_serisi
+from hesplan.kuyruksuyu import dere_derinligi
 from hesplan.su_yolu import G
 
 HM3_GUN = 0.0864

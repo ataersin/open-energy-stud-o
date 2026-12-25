@@ -7,7 +7,7 @@ import { ikon } from "./ikon.js";
 import { kesit } from "./kesit.js";
 import { riskKarti } from "./taskin.js";
 import { sayiUyarisi } from "./sayioku.js";
-import { kaynagi } from "./uniteler.js";
+import { debiVer, kaynagi } from "./uniteler.js";
 import { DURUM_ADI, dizi, eksikleriDoldur, oneriler, ozetSatirlari } from "./temel.js";
 import { EKRANLAR } from "./baslangic.js";
 
@@ -88,19 +88,25 @@ export function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve 
   delete t.varsayim;
 }
 // Kurulu güç (MW) hesap motorundan gelir. gucAl değeri ister, guc son alınanı verir; alınamadıysa NaN döner.
-const gucler = new Map(), netler = new Map(), gucAnahtari = (s) => JSON.stringify({ ...s.santral, iletim_kaybi_orani: 0 });
+const gucler = new Map(), netler = new Map(), gucAnahtari = (s) => JSON.stringify({ ...motorSantrali(s), iletim_kaybi_orani: 0 });
+// Motora giden santral: türbin seçiliyse çıkıştaki dere de eklenir, su yükselince düşü azalır (0038)
+export function motorSantrali(s = santral()) {
+  const st = s.santral, i = p().santraller.indexOf(s);
+  if (!st.makine || i < 0 || p().ayar?.sabit_dusu) return st;
+  return { ...st, makine: { ...st.makine, dere: { ...dereYatagi(i), ortalama_m3s: r4(ort(tesis(i).akis_m3s)) } } };
+}
 export async function gucAl(s) {
   const k = gucAnahtari(s);
-  const kn = JSON.stringify(s.santral);
+  const st = motorSantrali(s), kn = JSON.stringify(st);
   if (!gucler.has(k) || !netler.has(kn)) {
-    const r = await u.istek("kurulu_guc", { santral: s.santral }).catch(() => null);
+    const r = await u.istek("kurulu_guc", { santral: st }).catch(() => null);
     if (gucler.size > 200) gucler.clear();
     if (netler.size > 200) netler.clear();
     if (r) { gucler.set(k, r.mw); netler.set(kn, r.net_mw); }
   }
   return gucler.get(k) ?? NaN;
 }
-export const netGuc = (s) => netler.get(JSON.stringify(s.santral)) ?? NaN;  // iletim kaybından sonra, motordan
+export const netGuc = (s) => netler.get(JSON.stringify(motorSantrali(s))) ?? NaN;  // iletim kaybından sonra, motordan
 // Etiket gücü üreticinin yazdığı değerdir; hesaba girmez, yalnız modelin gücüyle karşılaştırılır
 const ETIKET_FARKI = 0.05;
 function etiketNotu(mw, etiket) {
@@ -118,7 +124,7 @@ export function dereYatagi(i = sira()) {
 export function hesapGirdisi(i = sira()) {
   const pr = p(), s = pr.santraller[i], t = tesis(i), f = fiz();
   return {
-    santral: s.santral, rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, akis_m3s: t.akis_m3s, sureklilik_m3s: t.sureklilik_m3s ?? null, can_suyu_orani: t.can_orani,
+    santral: motorSantrali(s), rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, akis_m3s: t.akis_m3s, sureklilik_m3s: t.sureklilik_m3s ?? null, can_suyu_orani: t.can_orani,
     baraj: { ...t.baraj, egri: t.baraj.egri?.filter((n) => n[0] <= t.baraj.dere_kotu_m + t.baraj.yukseklik_m + 1e-6) }, hat: t.hat, kur_tl_usd: f.kur_tl_usd, birim: f.birim, ekonomi: f.ekonomi, gerceklesme_orani: f.gerceklesme_orani, yatirim_tl: t.yatirim_tl ?? null, dusu_egrisi: dusuEgrisi(i), dere: dereYatagi(i),
     ptf: pr.ptf ?? null, ortalama_fiyat_tl_mwh: f.ortalama_fiyat_tl_mwh ?? (pr.ptf ? null : ort(pr.fiyat_tl_mwh)),
   };
@@ -198,7 +204,7 @@ export function genelEkrani() {
 export async function boruOner(debi = null) {
   const s = santral(), t = tesis(), st = s.santral, m = st.makine, tip = (dusu) => dusu > 300 ? "pelton" : dusu > 35 ? "francis" : "kaplan";
   u.degistir(() => {
-    if (debi) { st.turbin_maks_m3s = debi; turetildi(sira(), "debi_m3s", "Uygulamanın önerisi: ortalama akışa göre.", dayanak(sira(), "akis_m3s")); }
+    if (debi) { debiVer(st, debi); turetildi(sira(), "debi_m3s", "Uygulamanın önerisi: ortalama akışa göre.", dayanak(sira(), "akis_m3s")); }
     const q = st.turbin_maks_m3s, boy = m?.boru_boyu_m ?? Math.max(30, Math.round(t.baraj.yukseklik_m + 8 * Math.max(0, t.baraj.ek_dusu_m))), dusu = st.net_dusu_m;
     const cap = Math.ceil(10 * Math.max(0.2, Math.sqrt(q / Math.PI), (8 * 0.016 * boy * q * q / (Math.PI ** 2 * 9.81 * 0.06 * dusu)) ** 0.2)) / 10;
     st.makine = { en_az_calisma_saat: 3, en_az_durus_saat: 1, unite_sayisi: 2, ...m, turbin_tipi: debi || !m ? tip(dusu) : m.turbin_tipi, boru_capi_m: cap, boru_boyu_m: boy }; delete st.makine.boru_kaybi_m;
@@ -415,7 +421,7 @@ function yerKarti(i) {
   const dugme = h("button", { class: "ana", disabled: yerAriyor, onclick: ara }, yerAriyor ? "Deneniyor…" : r ? "Yeniden dene" : "Bu yere göre öner");
   if (!r) return kart("Buraya nasıl bir baraj yapılır?", h("p", {}, "Farklı baraj yükseklikleri için göl hacmi, düşü, en iyi güç, gövde tipi ve kâr hesaplanır."), not(arazi), dugme);
   const y = r.yer, e = y.reduce((a, x) => x.npv_tl > a.npv_tl ? x : a), dar = b.tepe_boyu_m / b.yukseklik_m, sinirda = e === y.at(-1) && b.egri;
-  const uygula = async (x) => { u.degistir(() => { b.tepe_boyu_m = r4(b.tepe_boyu_m * x.yukseklik_m / b.yukseklik_m); b.tip = x.tip; boyutla(i, { yukseklik: r4(x.yukseklik_m) }); s.santral.turbin_maks_m3s = x.debi_m3s; turetildi(i, "debi_m3s", TARAMA, dayanak(i, "akis_m3s")); turetildi(i, "baraj_m", TARAMA, dayanak(i, "akis_m3s")); if (x.cap_m && s.santral.makine) s.santral.makine.boru_capi_m = r4(x.cap_m); }); if (s.santral.iletim_kaybi_orani != null) await hatKaybiYaz(i); u.git("fizibilite"); };
+  const uygula = async (x) => { u.degistir(() => { b.tepe_boyu_m = r4(b.tepe_boyu_m * x.yukseklik_m / b.yukseklik_m); b.tip = x.tip; boyutla(i, { yukseklik: r4(x.yukseklik_m) }); debiVer(s.santral, x.debi_m3s); turetildi(i, "debi_m3s", TARAMA, dayanak(i, "akis_m3s")); turetildi(i, "baraj_m", TARAMA, dayanak(i, "akis_m3s")); if (x.cap_m && s.santral.makine) s.santral.makine.boru_capi_m = r4(x.cap_m); }); if (s.santral.iletim_kaybi_orani != null) await hatKaybiYaz(i); u.git("fizibilite"); };
   return kart("Buraya nasıl bir baraj yapılır?", h("p", {}, h("b", {}, `${sayi(e.yukseklik_m)} m yüksek ${e.tip === "beton" ? "beton" : "dolgu"} baraj, ${sayi(e.guc_mw, 1)} MW. `), e.npv_tl > 0 ? `Denenenlerin en kârlısı: NPV ${sayi(e.npv_tl / MN)} milyon TL.` : `Denenen hiçbir yükseklik kâra geçmiyor. En az zararlısı bu: ${sayi(e.npv_tl / MN)} milyon TL.`),
     h("div", { class: "ikili" }, egri({ baslik: "Baraj yüksekliğine göre NPV", birim: "milyon TL", xBirim: "m", xBasamak: 0, basamak: 0, sifirdan: false, seriler: [{ ad: "NPV", renk: RENK.mavi, noktalar: y.map((x) => [x.yukseklik_m, x.npv_tl / MN]) }], isaret: [["en iyi", e.yukseklik_m, e.npv_tl / MN, RENK.turuncu]] }), egri({ baslik: "Yükseklik arttıkça göl", birim: "hm³", xBirim: "m", xBasamak: 0, basamak: 1, seriler: [{ ad: "Toplam hacim", renk: RENK.koyu, noktalar: y.map((x) => [x.yukseklik_m, x.hacim_hm3]) }, { ad: "Kullanılabilen", renk: RENK.mavi, noktalar: y.map((x) => [x.yukseklik_m, x.aktif_hm3]) }] })),
     h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Yükseklik m", "Gövde", "Göl hm³", "Türbin debisi m³/s", "Güç MW", "Üretim GWh/yıl", "Yatırım mn TL", "NPV mn TL", ""].map((x) => h("th", {}, x)))), h("tbody", {}, y.map((x) => h("tr", { class: x === e ? "secili" : null }, [sayi(x.yukseklik_m), x.tip === "beton" ? "Beton" : "Dolgu", sayi(x.hacim_hm3, 1), debiYaz(x.debi_m3s), sayi(x.guc_mw, 1), sayi(x.enerji_mwh / 1000, 1), sayi(x.yatirim_tl / MN), sayi(x.npv_tl / MN), h("button", { onclick: () => uygula(x) }, "Bunu kullan")].map((v) => h("td", {}, v))))))),
@@ -432,7 +438,7 @@ export function tasarimEkrani() {
   const ust = baslik("tasarim", "En kârlı boyut", h("button", { class: "ana", disabled: tasariyor, onclick: hesapla }, tasariyor ? "Deneniyor…" : r ? "Yeniden dene" : "Boyutları dene"));
   if (!r) return [ust, yerKarti(i), h("p", {}, "Türbin debisi, boru çapı ve baraj yüksekliği için onlarca boyut denenir. Her biri için bir yıllık üretim, maliyet ve kâr hesaplanır; en yüksek net bugünkü değeri veren boyut bulunur."), !m?.boru_boyu_m && bilgi("Boru boyu yazılmadığı için çap denenmeyecek. Su yolu ekranında çap ve boy girin.")];
   const n = r.noktalar, e = r.en_iyi, o = r.simdiki, simdiQ = s.santral.turbin_maks_m3s, ayniQ = n.filter((x) => x.debi_m3s === simdiQ && x.cap_m).sort((a, b) => a.cap_m - b.cap_m), debiler = [...new Set(n.map((x) => x.debi_m3s))], zarf = debiler.map((q) => n.filter((x) => x.debi_m3s === q).reduce((a, b) => b.npv_tl > a.npv_tl ? b : a));
-  const uygula = async (x) => { u.degistir(() => { s.santral.turbin_maks_m3s = x.debi_m3s; turetildi(i, "debi_m3s", TARAMA, dayanak(i, "akis_m3s")); if (x.cap_m && m) m.boru_capi_m = r4(x.cap_m); }); if (s.santral.iletim_kaybi_orani != null) await hatKaybiYaz(i); u.git("fizibilite"); };
+  const uygula = async (x) => { u.degistir(() => { debiVer(s.santral, x.debi_m3s); turetildi(i, "debi_m3s", TARAMA, dayanak(i, "akis_m3s")); if (x.cap_m && m) m.boru_capi_m = r4(x.cap_m); }); if (s.santral.iletim_kaybi_orani != null) await hatKaybiYaz(i); u.git("fizibilite"); };
   const hizlar = [7, 6, 5, 4, 3, 2, 1.5], hucre = debiler.map((q) => hizlar.map((v) => { const x = n.filter((y) => y.debi_m3s === q && y.cap_m).reduce((a, b) => !a || Math.abs(Math.log(b.hiz_m_s / v)) < Math.abs(Math.log(a.hiz_m_s / v)) ? b : a, null); return x && { deger: x.npv_tl / MN, nokta: x, isaret: x.debi_m3s === e.debi_m3s && x.cap_m === e.cap_m, metin: `Debi ${debiYaz(q)} m³/s, çap ${sayi(x.cap_m, 2)} m, ${sayi(x.guc_mw, 1)} MW: NPV ${sayi(x.npv_tl / MN)} milyon TL` }; }));
   const fark = o ? e.npv_tl - o.npv_tl : null, y = r.yukseklik, yEn = y.length && y.reduce((a, b) => b.npv_tl > a.npv_tl ? b : a);
   return [ust, yerKarti(i), kart(e.npv_tl > 0 ? "En kârlı boyut" : "En az zararlı boyut", h("div", { class: "olculer" }, olcu("Türbin debisi", debiYaz(e.debi_m3s), "m³/s"), e.cap_m && olcu("Boru çapı", sayi(e.cap_m, 2), "m"), olcu("Kurulu güç", sayi(e.guc_mw, 1), "MW"), olcu("Üretim", sayi(e.enerji_mwh / 1000, 1), "GWh/yıl"), olcu("NPV", sayi(e.npv_tl / MN), "milyon TL"), e.irr !== null && olcu("IRR", "%" + sayi(100 * e.irr, 1))),

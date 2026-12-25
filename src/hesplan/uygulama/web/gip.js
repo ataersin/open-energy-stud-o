@@ -1,7 +1,7 @@
 // Gün içi piyasası: satılan üretimin üstüne hangi saatte alım, hangi saatte satım kârlı. Kurallar: docs/kararlar/0020-gip-ve-ortak-teklif.md
 import { h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, kart, not, olcu, tesis } from "./ekranlar.js";
-import { durumAyari, durumGirdisi, seriKutusu } from "./gunici.js";
+import { calisanlar, durumAyari, durumGirdisi, seriKutusu } from "./gunici.js";
 import { sayiUyarisi } from "./sayioku.js";
 
 let u, calisan = false;
@@ -22,7 +22,8 @@ export function gipEkrani() {
     !satilan && bilgi("Önce bu gün için sattığınız saatlik üretimi yazın. Simülasyonda günü onayladıysanız kendiliğinden gelir."),
     ...(r ? sonucGoster(r) : []),
     h("div", { class: "sol-form" }, kart("Şu anki durum", h("div", { class: "alan genis" }, h("label", { for: "gip-gun" }, "Gün"), tarih), h("div", { class: "alan genis" }, h("label", { for: "gip-saat" }, "Şu anki saat"), saat),
-      ...[["hacim_hm3", { ad: "Göl hacmi", birim: "hm³", alt: s.rezervuar.min_hm3, ust: s.rezervuar.maks_hm3 }], ["unite", { ad: "Çalışan ünite", birim: "adet", alt: 0, ust: s.santral.makine?.unite_sayisi ?? 1, tam: true }], ["akis_simdi_m3s", { ad: "Ölçülen akış", birim: "m³/s", alt: 0, bos: true }], ["makas_orani", { ad: "Alış satış makası ve ücret", birim: "%", alt: 0, ust: 50, carpan: 0.01, varsayilan: 0.01 }]].map(([k, ek]) => u.sayiAlani({ ...ek, deger: a[k] ?? ek.varsayilan ?? null, yaz: (x) => { if (x === null) delete a[k]; else a[k] = x; ciz(); } })),
+      ...[["hacim_hm3", { ad: "Göl hacmi", birim: "hm³", alt: s.rezervuar.min_hm3, ust: s.rezervuar.maks_hm3 }], ...(s.santral.makine?.uniteler ? [] : [["unite", { ad: "Çalışan ünite", birim: "adet", alt: 0, ust: s.santral.makine?.unite_sayisi ?? 1, tam: true }]]), ["akis_simdi_m3s", { ad: "Ölçülen akış", birim: "m³/s", alt: 0, bos: true }], ["makas_orani", { ad: "Alış satış makası ve ücret", birim: "%", alt: 0, ust: 50, carpan: 0.01, varsayilan: 0.01 }]].map(([k, ek]) => u.sayiAlani({ ...ek, deger: a[k] ?? ek.varsayilan ?? null, yaz: (x) => { if (x === null) delete a[k]; else a[k] = x; ciz(); } })),
+      s.santral.makine?.uniteler && calisanlar(s.santral.makine, a),
       seriKutusu("satilan_mw", "Satılan üretim", onayli && !a.satilan_mw ? "Onayladığınız günün planı kullanılıyor. Farklıysa saat 00:00'dan başlayarak MW yazın." : "Saat 00:00'dan başlayarak, MW.")),
     kart("GİP fiyatları, TL/MWh", not("Ekranda gördüğünüz fiyatları yazın. Boş saatte işlem yapılmaz. Teslimata 60 dakikadan az kalan saatler kapalıdır."), h("div", { class: "saat-fiyat" }, acik.map((k) => h("label", {}, h("span", {}, ss(k)), k < a.saat + KAPANIS ? h("em", {}, "kapalı") : hucre(k))))))];
 }

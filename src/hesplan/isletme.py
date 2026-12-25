@@ -4,6 +4,7 @@ Kurallar ve kabuller: docs/kararlar/0009-isletme-takvimi.md
 """
 
 import math
+from collections import Counter
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -81,8 +82,10 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
     """Gelen su tahmini ve aralığı, m3/s: {"orta", "az", "cok", "kaynak"}.
 
     İki bağımsız tahmin birleştirilir: yağıştan hesaplanan akış ve GloFAS'ın normale oranı. İkisi de
-    olan günde orta, ikisinin ortalamasıdır; aralık en düşük ve en yüksek tahmindir. Yağışın az ve çok
-    hali hava modellerinin arasındaki farktır. Hiç tahmin olmayan gün normaldir, aralığı yoktur."""
+    olan günde orta, ikisinin ortalamasıdır; aralık en düşük ve en yüksek tahmindir. Ölçüme göre
+    ayarlanmış akış modeli varsa (0035) onun günlerinde yalnız o kullanılır. Yağışın az ve çok
+    hali hava modellerinin arasındaki farktır. Hiç tahmin olmayan gün normaldir, aralığı yoktur; son
+    yağışların etkisi o günlere azalarak taşınır. `kaynak`, her gün gerçekten kullanılan tahminlerdir."""
     akis, normal_yagis = g["akis_m3s"], g.get("yagis_normal_mm")
     hava, nehir, olculen = g.get("hava"), g.get("nehir"), g.get("bugunku_akis_m3s")
     if not (normal_yagis and sum(normal_yagis) > 0):
@@ -94,10 +97,12 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
             dizi = hava.get(f"yagis_{ad}_mm") or [None] * len(hava["tarih"])
             secilen = [y if x is None else x for x, y in zip(dizi, hava["yagis_mm"], strict=True)]
             uc[ad] = gelen_su(akis, gunler, normal_yagis, hava | {"yagis_mm": secilen})
-        son_hava = max(hava["tarih"])
+        ilk_hava, son_hava = min(hava["tarih"]), max(hava["tarih"])
     else:
-        orta, son_hava = gelen_su(akis, gunler), ""
+        orta, ilk_hava, son_hava = gelen_su(akis, gunler), "", ""
         uc = {"az": list(orta), "cok": list(orta)}
+    # Her günün kaynağı: o gün gerçekten kullanılan tahminler
+    kaynaklar = [["yağış tahmini"] if ilk_hava <= d.isoformat() <= son_hava else [] for d in gunler]
     if nehir:
         yil = ay_serisi(akis)
         sira = {t: i for i, t in enumerate(nehir["tarih"])}
@@ -107,16 +112,25 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
                 continue
             normal = float(yil[min(364, d.timetuple().tm_yday - 1)])
             az, o, cok = (normal * nehir[k][i] for k in ("oran_az", "oran", "oran_cok"))
-            if d.isoformat() <= son_hava:
+            if kaynaklar[n]:  # o gün yağış tahmini de var
                 az, o, cok = min(az, uc["az"][n]), (o + orta[n]) / 2, max(cok, uc["cok"][n])
             orta[n], uc["az"][n], uc["cok"][n] = o, az, cok
+            kaynaklar[n].append("GloFAS akarsu tahmini")
+    model = g.get("model")
+    if model:  # havzanın ölçümüne göre ayarlanmış model öbür tahminlerin yerine geçer
+        sira = {t: i for i, t in enumerate(model["tarih"])}
+        for n, d in enumerate(gunler):
+            if (i := sira.get(d.isoformat())) is not None:
+                orta[n], uc["az"][n], uc["cok"][n] = (model[k][i] for k in ("orta", "az", "cok"))
+                kaynaklar[n] = ["ayarlanmış akış modeli"]
     orta, az, cok = (_olcumle(q, olculen) for q in (orta, uc["az"], uc["cok"]))
-    adlar = [a for a, v in (("yağış tahmini", hava), ("GloFAS akarsu tahmini", nehir)) if v]
+    sayilar = Counter(" ve ".join(k) or "mevsim normali" for k in kaynaklar)
+    kaynak = ", ".join(k if len(sayilar) == 1 else f"{k} ({x} gün)" for k, x in sayilar.items())
     return {
         "orta": orta,
         "az": [min(x, y) for x, y in zip(az, orta, strict=True)],
         "cok": [max(x, y) for x, y in zip(cok, orta, strict=True)],
-        "kaynak": " ve ".join(adlar) or "mevsim normali",
+        "kaynak": kaynak,
     }
 
 
@@ -313,7 +327,7 @@ def ortak(g: dict, calistir) -> dict:
                     9.81e-3 * t["turbin_maks_m3s"] * t["net_dusu_m"] * t["verim"], float(guc.max())
                 ),
                 "mwh_hm3": 9.81 / 3.6 * t["net_dusu_m"] * t["verim"],
-                "start_gideri_tl": (t.get("makine") or {}).get("start_gideri_tl") or 0,
+                "start_gideri_tl": _acma_gideri(t.get("makine") or {}),
             }
         )
         santraller.append(
@@ -370,6 +384,16 @@ def _son_hacim(rez: dict, akis: list[float], can: list[float], ort: float) -> fl
     cekis = min(max(0.0, ort - gelen) * gun * 0.0864, (bas - rez["min_hm3"]) * gun / 120)
     acik = max(0.0, sum(c - q for c, q in zip(can, akis, strict=True)) * 0.0864)
     return max(rez["min_hm3"], bas - max(cekis, acik))
+
+
+def _acma_gideri(makine: dict) -> float:
+    """Teklifte karşılanacak açma gideri, TL. Farklı ünitelerde açıp durdurması en pahalı ünite."""
+    if not makine.get("uniteler"):
+        return makine.get("start_gideri_tl") or 0
+    return max(
+        (u.get("start_gideri_tl") or 0) + (u.get("durdurma_gideri_tl") or 0)
+        for u in makine["uniteler"]
+    )
 
 
 def _su_araligi(g, proje, su, son, can_m3s, ort, calistir, ozet) -> dict:

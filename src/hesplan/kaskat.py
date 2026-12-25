@@ -37,6 +37,8 @@ class Kaskat:
     # Gün içi plan: ilk adımlarda satılmış güç (MW) ve ondan sapmanın fiyata oranla cezası
     satilan_mw: tuple[float, ...] | None = None
     sapma_orani: float | tuple[float, ...] = 0.0  # tek değer veya her satılan adım için
+    # Rampa sınırı için, dönemden önceki son adımda en az debilerin üstünde akan su (Makine.en_az_ustu)
+    onceki_ustu_m3s: tuple[float | None, ...] | None = None
     egri_hatasi: float = 1e-3  # planın güç eğrisini en çok ne kadar yüksek sanabileceği, orana göre
 
     def __post_init__(self):

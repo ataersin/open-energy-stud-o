@@ -6,7 +6,7 @@
 - %60'ı, yağışın mevsim normaline oranıyla çarpılır. Oran 3 günlük doğrusal depodan geçer, en çok 10 alınır.
 - Sıcaklık 0 °C altındaysa yağış kar sayılır, akışa geçmez. Hava ısınınca derece başına günde 3 mm erir.
 - Bugün ölçülen akış yazılırsa tahmin ondan başlar, fark 10 günlük üstel hızla kapanır.
-- Bu katsayılar ölçüme göre ayarlanmadı (ölçümle ayarlanan model: [0035](0035-yagis-akis-modeli.md)). Yağışın yönünü ve kabaca büyüklüğünü gösterir.
+- Bu katsayılar ölçüme göre ayarlanmadı (ölçümle ayarlanan model: [0035](0035-yagis-akis-modeli.md); o varsa plan suyu ondan alır). Yağışın yönünü ve kabaca büyüklüğünü gösterir.
 - Hava: Open-Meteo, son 7 gün ve gelecek 16 gün. ECMWF, GFS ve ICON modelleri birlikte istenir; ortalaması beklenen,
   en azı ve en çoğu belirsizliktir. Tablo elle de yazılabilir.
 - Akarsu: GloFAS'ın 30 günlük tahmini (orta, %25 ve %75). Hücre 5 km olduğu için debi değil, aynı hücrenin 10 yıllık

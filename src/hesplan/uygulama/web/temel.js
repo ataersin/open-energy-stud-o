@@ -193,15 +193,19 @@ async function modeliKur(t, v, bekle) {
   });
   u.sifirla();
   if (yeni) await bekle(boruOner());
-  if (yeni && t.mw && !t.debi_m3s) for (let n = 0; n < 2; n++) {  // istenen güç, boru kaybından sonra da çıksın
-    const s = santral(0), kayit = tesis(0).tahmin?.debi_m3s, girdi = JSON.stringify(s.santral), mw = await bekle(gucAl(s));
-    // Güç eski girdiyle hesaplandı: bu sırada santralin herhangi bir değeri yazıldıysa debiye dokunulmaz
-    if (santral(0) !== s || JSON.stringify(s.santral) !== girdi || !kayit || tesis(0).tahmin?.debi_m3s !== kayit) break;
-    if (mw > 0) kayit.deger = s.santral.turbin_maks_m3s = r4(s.santral.turbin_maks_m3s * t.mw / mw);
-  }
+  if (yeni && t.mw && !t.debi_m3s) await gucuTuttur(0, t.mw, bekle);
   await hatKaybiOner(u.secili());
   await u.ciz();
   u.bildir(`${t.ad} kuruldu. Menüde "Kontrol edin" yazan ekranlara sırayla bakın.${uyari}`, !!uyari);
+}
+// İstenen güç, boru kaybı ve kuyruksuyundan sonra da çıksın diye türbin debisini düzeltir
+async function gucuTuttur(i, hedef, bekle) {
+  for (let n = 0; n < 2; n++) {
+    const s = santral(i), kayit = tesis(i).tahmin?.debi_m3s, girdi = JSON.stringify(s.santral), mw = await bekle(gucAl(s));
+    // Güç eski girdiyle hesaplandı: bu sırada santralin herhangi bir değeri yazıldıysa debiye dokunulmaz
+    if (santral(i) !== s || JSON.stringify(s.santral) !== girdi || !kayit || tesis(i).tahmin?.debi_m3s !== kayit) break;
+    if (mw > 0) kayit.deger = s.santral.turbin_maks_m3s = r4(s.santral.turbin_maks_m3s * hedef / mw);
+  }
 }
 
 // Kurulmuş modelde aynı alanlar doğrudan modeli değiştirir
@@ -209,7 +213,7 @@ function modelEkrani() {
   const i = u.secili(), s = santral(), st = s.santral, t = tesis(), farkli = st.makine?.uniteler, ciz = () => setTimeout(u.ciz, 0);
   const ad = h("input", { id: "tb-ad", value: s.ad, maxlength: 60, onchange: () => { u.degistir(() => { s.ad = ad.value.trim() || s.ad; }); u.ciz(); } });
   const yaz = {
-    mw: (x) => { st.turbin_maks_m3s = r4(st.turbin_maks_m3s * x / guc(s)); (t.temel ??= {}).mw = x; turetildi(i, "debi_m3s", "Yazdığınız güç ve düşüden hesaplandı.", dayanak(i, "dusu_m")); }, dusu_m: (x) => { st.net_dusu_m = x; t.baraj.ek_dusu_m = r4(x - ortaSeviye(i)); }, debi_m3s: (x) => { st.turbin_maks_m3s = x; },
+    mw: (x) => { st.turbin_maks_m3s = r4(st.turbin_maks_m3s * x / guc(s)); (t.temel ??= {}).mw = x; turetildi(i, "debi_m3s", "Yazdığınız güç ve düşüden hesaplandı.", dayanak(i, "dusu_m")); u.dene(async () => { await gucuTuttur(i, x, u.bekci()); u.ciz(); })(); }, dusu_m: (x) => { st.net_dusu_m = x; t.baraj.ek_dusu_m = r4(x - ortaSeviye(i)); }, debi_m3s: (x) => { st.turbin_maks_m3s = x; },
     akis_m3s: (x) => { t.akis_m3s = olcekle(t.akis_m3s, x); delete t.sureklilik_m3s; akisiYaz(i); }, baraj_m: (x) => boyutla(i, { yukseklik: x }), hacim_hm3: (x) => boyutla(i, { maks: x }),
   };
   const gizli = [...(farkli ? ["mw", "debi_m3s"] : []), ...(t.baraj.egri ? ["hacim_hm3"] : []), "alan_km2"];
