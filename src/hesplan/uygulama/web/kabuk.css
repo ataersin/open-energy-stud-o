@@ -283,3 +283,8 @@ th .sirala { border: 0; background: none; padding: 0; font: inherit; color: inhe
 .kilavuz-madde { border-bottom: 1px solid var(--cizgi); padding: 7px 0; } .kilavuz-madde summary { cursor: pointer; font-weight: 600; } .kilavuz-madde p, .kilavuz-madde ol { margin: 6px 0; }
 .kilavuz-madde .denklem { display: block; padding: 8px 10px; margin: 6px 0; background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 3px; font-size: 15px; }
 @media (max-width: 900px) { .kilavuz { grid-template-columns: 1fr; } .kilavuz-liste { position: static; } }
+/* Harita katmanları */
+.katman-dugme, .olc-dugme { position: absolute; top: 12px; right: 58px; height: 32px; padding: 0 12px; } .olc-dugme { right: 156px; }
+.katman-panel { position: absolute; top: 50px; right: 58px; display: grid; gap: 6px; padding: 10px 14px; background: var(--kart); border: 1px solid var(--kenar); border-radius: 4px; box-shadow: 0 6px 18px rgb(0 0 0 / .18); font-size: 13.5px; }
+.katman-panel[hidden] { display: none; } .katman-panel label, .katman-panel span { display: flex; align-items: center; gap: 8px; } .katman-panel svg { flex: none; width: 22px; height: 14px; } .katman-panel { max-height: calc(100% - 62px); overflow: auto; white-space: nowrap; } .katman-panel b:not(:first-child) { margin-top: 5px; }
+.gizli-yazi { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

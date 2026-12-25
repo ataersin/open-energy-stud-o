@@ -2703,3 +2703,115 @@ def test_tablo_siralanir_ve_suzulur(sayfa):
     sayfa.get_by_role("button", name="Süz", exact=True).click()
     sayfa.get_by_label("Tabloyu süz").last.fill("bor")
     expect(adlar).to_have_text(["Bor"])
+
+
+def test_model_denetimi_hatayi_bulur_ve_ekranina_goturur(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "proje", "denetci")
+    liste = sayfa.locator("#denetim-listesi tbody tr")
+    expect(liste.and_(sayfa.locator("[data-derece=hata]"))).to_have_count(0)
+    # Başlangıç hacmi gölün alabildiğinden çok: hata, ekranına giden düğmeyle
+    ekrana_git(sayfa, "model", "baraj")
+    kutu = sayfa.locator("main").get_by_label("Başlangıç hacmi")
+    en_cok = float(
+        sayfa.locator("main").get_by_label("En çok hacim").input_value().replace(",", ".")
+    )
+    kutu.fill(str(en_cok * 2).replace(".", ","))
+    kutu.press("Tab")
+    ekrana_git(sayfa, "proje", "denetci")
+    hata = sayfa.locator("#denetim-listesi [data-derece=hata]").first
+    expect(hata).to_contain_text("Başlangıç hacmi")
+    hata.get_by_role("button", name="Ekrana git").click()
+    expect(sayfa.locator("main h1")).to_have_text("Baraj ve göl")
+
+
+def test_soru_isareti_ve_alisilmis_aralik(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "turbin")
+    alan = sayfa.locator("main .alan").filter(has_text="En yüksek verim")
+    expect(alan.locator(".aralik")).to_be_empty()
+    alan.get_by_role("button", name="?").click()
+    expect(alan.get_by_role("note")).to_contain_text("Alışılmış aralık: 75 - 94 %")
+    sayfa.keyboard.press("Escape")
+    expect(alan.get_by_role("note")).to_have_count(0)
+    alan.locator("input").fill("97")
+    alan.locator("input").press("Tab")
+    # Aralık dışı değer yazılır ama uyarılır; hata gibi hesabı durdurmaz
+    expect(alan.locator(".aralik")).to_contain_text("Alışılmış aralığın dışında")
+    expect(sayfa.locator("#calistir")).to_be_enabled()
+
+
+def test_kilavuz_her_ekrani_anlatir_ve_aranir(sayfa):
+    ornegi_ac(sayfa)
+    assert sayfa.evaluate("async () => (await import('./kilavuz.js')).eksikEkranlar()") == []
+    ekrana_git(sayfa, "model", "suyolu")
+    sayfa.keyboard.press("F1")
+    madde = sayfa.locator("[data-madde=suyolu]")
+    expect(madde).to_have_attribute("open", "")
+    expect(madde).to_be_in_viewport()
+    ara = sayfa.get_by_label("Kılavuzda ara")
+    ara.fill("colebrook")
+    expect(sayfa.locator(".kilavuz-govde h2").first).to_have_text("Hesap nasıl yapılır?")
+    ara.fill("yokboylebirsey")
+    expect(sayfa.locator(".kilavuz-govde")).to_contain_text("Sonuç yok")
+
+
+def test_harita_katmanlari_ve_olcum(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "proje", "harita")
+    tuval = sayfa.locator(".harita-kap > canvas")
+
+    def bak():
+        """Çizim durulunca resmi verir."""
+        son = None
+        for _ in range(30):
+            sayfa.wait_for_timeout(200)
+            yeni = tuval.evaluate("t => t.toDataURL()")
+            if yeni == son:
+                return yeni
+            son = yeni
+        raise AssertionError("Harita durulmadı")
+
+    sayfa.wait_for_load_state("networkidle")
+    once = bak()
+    sayfa.get_by_role("button", name="Katmanlar").click()
+    sayfa.get_by_label("Enlem ve boylam ağı").check()
+    agli = bak()
+    assert agli != once
+    sayfa.get_by_label("Enlem ve boylam ağı").uncheck()
+    assert bak() == once
+    sayfa.get_by_role("button", name="Katmanlar").click()
+    olc = sayfa.get_by_role("button", name="Ölç", exact=True)
+    olc.click()
+    tuval.click(position={"x": 100, "y": 200})
+    tuval.click(position={"x": 300, "y": 200})
+    assert bak() != once
+    olc.click()
+    assert bak() == once
+
+
+def test_esyukselti_dogru_yerden_gecer(sayfa):
+    # Düzlem z = 10 x: 100 m eğrisi x = 10'dan, 200 m x = 20'den düşey geçer; beşincisi (500 m) kalındır
+    r = sayfa.evaluate(
+        """async () => { const { esyukselti } = await import('./katman.js'), n = 61, z = new Float32Array(n * n);
+          for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) z[y * n + x] = 10 * x + 0.001;
+          return esyukselti(z, n, 100); }"""
+    )
+    assert {round(x) for x in r["ince"][::2]} == {10, 20, 30, 40, 60}
+    assert {round(x) for x in r["kalin"][::2]} == {50}
+
+
+def test_senaryolar_grafikte_kiyaslanir(sayfa):
+    senaryo_kopyala(sayfa, "Düşük verim")
+    verim_yaz(sayfa, "70")
+    ekrana_git(sayfa, "senaryo", "senaryolar")
+    expect(sayfa.locator("main")).to_contain_text("Sonuçları burada yan yana görünür")
+    sayfa.get_by_role("button", name="Seçilenleri çöz").click()
+    expect(sayfa.locator("footer")).to_contain_text("2 senaryo çözüldü", timeout=30_000)
+    ekrana_git(sayfa, "senaryo", "kiyas")
+    grafik = sayfa.locator("#kiyas-grafik")
+    expect(grafik.locator("svg polyline")).to_have_count(2)
+    grafik.get_by_label("Yalnız farkı çiz").check()
+    expect(grafik.locator("svg polyline")).to_have_count(1)
+    grafik.get_by_label("Çizilen seri").select_option("birikim")
+    expect(grafik.locator(".baslik").first).to_contain_text("Birikimli gelir")

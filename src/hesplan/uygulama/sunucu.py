@@ -78,6 +78,7 @@ DOSYALAR = {
     "/alanbilgi.js": "text/javascript",
     "/denetci.js": "text/javascript",
     "/kilavuz.js": "text/javascript",
+    "/katman.js": "text/javascript",
     "/kosular.js": "text/javascript",
     "/yenilikler.js": "text/javascript",
     "/yenilikler.json": "application/json",

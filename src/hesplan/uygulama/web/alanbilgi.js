@@ -138,11 +138,11 @@ addEventListener("pointerdown", (o) => { if (acikKutu && !o.target.closest(".ala
 addEventListener("keydown", (o) => { if (o.key === "Escape" && acikKutu) { o.stopPropagation(); const d = acikKutu.dugme; kapat(); d.focus(); } }, true);
 export function soruDugmesi(ad, birim, ipucu, bilgi = bilgisi(ad, birim)) {
   if (!bilgi && !ipucu) return null;
-  const d = h("button", { type: "button", class: "soru-im", "aria-label": `${ad}: açıklama`, title: "Bu nedir?", onclick: (o) => {
+  const d = h("button", { type: "button", class: "soru-im", title: "Bu nedir?", onclick: (o) => {
     o.preventDefault(); const ayni = acikKutu?.dugme === d; kapat(); if (ayni) return;
     acikKutu = h("div", { class: "alan-bilgi", role: "note", "aria-label": ad }, h("b", {}, ad), bilgi && h("p", {}, bilgi.ne), ipucu && ipucu !== bilgi?.ne && h("p", {}, ipucu),
       bilgi?.aralik && h("p", {}, h("span", {}, "Alışılmış aralık: "), h("strong", {}, aralikYazisi(bilgi.aralik, birim))), bilgi && h("small", {}, `Dayanak: ${bilgi.dayanak}.`));
     acikKutu.dugme = d; d.closest(".alan").append(acikKutu);
-  } }, "?");
+  } }, h("span", { class: "gizli-yazi" }, `${ad} nedir `), "?");
   return d;
 }

@@ -52,3 +52,14 @@ async function karsilastir([a, b], yer) {
   yer.replaceChildren(kart("Karşılaştırma", h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["", `${adi(a)}, ${zaman(a.zaman)}`, `${adi(b)}, ${zaman(b.zaman)}`, "Fark", "Oran"].map((x) => h("th", {}, x)))), h("tbody", {}, olculer.map((o) => h("tr", {}, h("td", {}, `${OLCULER[o][0]} (${OLCULER[o][1]})`), h("td", {}, yaz(a, o)), h("td", {}, yaz(b, o)), fark(o).map((x) => h("td", {}, x))))))),
     h("h3", {}, "Farklı girdiler"), !farklar ? not("Bu çalıştırmalardan birinin girdileri bellekte yok, yalnız sonuçları karşılaştırıldı.") : farklar.length ? h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Yer", "Girdi", "Önce", "Sonra", "Birim"].map((x, i) => h("th", { class: i < 2 ? "yazi" : null }, x)))), h("tbody", {}, farklar.map((f) => h("tr", {}, h("td", { class: "yazi" }, f.yer), h("td", { class: "yazi" }, f.ad), h("td", {}, f.once), h("td", {}, f.sonra), h("td", {}, f.birim)))))) : not("Girdileri aynı.")));
 }
+
+// Senaryoların plan ve kârlılık sonuçları yan yana: her senaryonun aynı türdeki son çalıştırması
+export function planKiyasi(senaryolar) {
+  const liste = (u.proje().kosular ?? []).filter((k) => k.tur !== "calistir" && k.santral === u.proje().santraller[u.secili()].ad), turler = [...new Set(liste.map(adi))];
+  const bolum = turler.map((tur) => { const son = senaryolar.map((s) => liste.findLast((k) => adi(k) === tur && k.senaryo === s)); return [tur, son]; }).filter(([, son]) => son.filter(Boolean).length > 1);
+  if (!bolum.length) return kart("Plan ve kârlılık sonuçları", not("Senaryoları açıp aynı hesabı çalıştırın (örneğin Kârlılık). Sonuçları burada yan yana görünür."));
+  return kart("Plan ve kârlılık sonuçları", h("div", { class: "tablo" }, h("table", { id: "plan-kiyasi" }, h("thead", {}, h("tr", {}, h("th", { class: "yazi" }, "Sonuç"), senaryolar.map((s) => h("th", {}, s)))), h("tbody", {}, bolum.flatMap(([tur, son]) => [
+    h("tr", { class: "ara" }, h("td", { class: "yazi" }, h("b", {}, tur)), son.map((k) => h("td", {}, k ? zaman(k.zaman) : "yapılmadı"))),
+    ...Object.keys(OLCULER).filter((o) => son.some((k) => k?.olcu[o] != null)).map((o) => { const ilk = son[0]?.olcu[o]; return h("tr", {}, h("td", { class: "yazi" }, `${OLCULER[o][0]} (${OLCULER[o][1]})`), son.map((k, i) => { const x = k?.olcu[o], f = i && x != null && ilk != null && OLCULER[o][1] !== "%" && Math.abs(ilk) > 1e-9 ? 100 * (x - ilk) / Math.abs(ilk) : null; return h("td", {}, k ? yaz(k, o) : "", f !== null && Math.abs(f) >= 0.05 && h("small", {}, ` ${f > 0 ? "+" : "−"}%${sayi(Math.abs(f), 1)}`)); })); })])))),
+    not("Her senaryonun o türdeki son çalıştırmasıdır. Sonradan değiştirilen girdiler için hesabı yineleyin; yüzdeler ilk senaryoya göredir."));
+}

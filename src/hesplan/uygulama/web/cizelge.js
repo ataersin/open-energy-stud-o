@@ -5,7 +5,7 @@ import { grafikDugmesi } from "./grafikarac.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
-const RENKLER = ["var(--g-mavi)", "var(--g-turuncu)", "var(--g-yesil)", "var(--g-mor)", "var(--g-altin)", "var(--g-koyu)"];
+export const RENKLER = ["var(--g-mavi)", "var(--g-turuncu)", "var(--g-yesil)", "var(--g-mor)", "var(--g-altin)", "var(--g-koyu)"];
 const HAZIR = { "Fiyat ve güç": { fiyat: "sol", guc: "sag" }, "Su dengesi": { giris: "sol", turbin: "sol", savak: "sol", hacim: "sag" }, "Göl ve gelir": { seviye: "sol", birikim: "sag" } };
 const durum = { secim: { ...HAZIR["Fiyat ve güç"] }, adim: 1, aralik: null };
 
