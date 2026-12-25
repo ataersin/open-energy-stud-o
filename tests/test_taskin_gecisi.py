@@ -156,3 +156,47 @@ def test_dolarken_kapaklar_gelenden_cok_acilmaz():
     dolma = 0.5 * 1.5e6 / 5 / 3600  # saat
     assert int(np.argmax(h >= 0)) == pytest.approx(dolma, abs=1)
     assert h.max() == 0 and q.max() == pytest.approx(5)
+
+
+def test_kapak_adim_ortasinda_acilinca_su_dengesi():
+    """1.000 m3 boş yer 1 m3/s ile 1.000 saniyede dolar; saatin kalan 2.600 saniyesinde 2.600 m3 çıkar."""
+    saat, gelen, gol = np.array([0.0, 1.0]), np.ones(2), t.Gol([[0, 0], [1, 1]], 1)
+    q, h = t.otele(saat, gelen, gol, t.Savak(1, 2), -0.001)
+    assert h.tolist() == [-0.001, 0] and q.tolist() == [0, 1]
+    assert t.cikan_hacim(saat, gelen, gol, h) == pytest.approx([2600])
+
+
+def test_dolma_ani_adim_boyuna_bagli_degil():
+    """Artan gelen, kapaksız ve kapaklı savak: saatlik çözüm, saniyelik basit toplama ile aynı yere varır."""
+    saat = np.arange(0, 13.0)
+    gelen = np.interp(saat, [0, 6, 12], [2, 40, 5])
+    gol = t.Gol([[0, 0], [1, 1]], 1)  # 1 m = 1 hm3
+    for savak in (t.Savak(4), t.Savak(4, 1.5)):
+        _, h = t.otele(saat, gelen, gol, savak, -0.25)
+        v, cikan = -0.25e6, 0.0
+        for sn in range(12 * 3600):
+            g = np.interp((sn + 0.5) / 3600, saat, gelen)
+            kapasite = 2 * 4 * (max(v, 0) / 1e6 + savak.kapak_m) ** 1.5
+            c = 0.0 if v < 0 else kapasite if v > 0 else min(g, kapasite)
+            c = min(c, g + v) if v >= 0 else c  # göl dolu seviyenin altına boşaltılmaz
+            v, cikan = v + g - c, cikan + c
+        assert h[-1] == pytest.approx(v / 1e6, abs=0.004)
+        assert t.cikan_hacim(saat, gelen, gol, h).sum() == pytest.approx(cikan, rel=0.01)
+
+
+def test_yagis_hic_akmasa_da_kayittaki_tepe_korunur():
+    """CN 60 ilk 33,9 mm'yi emer; 10 mm yağıştan akış çıkmaz. Tepe yine kayıttan gelir."""
+    r = t.deneme(
+        girdi(
+            cn=60,
+            yagis_100_mm=10,
+            taban_m3s=0,
+            debi_kaydi={"yillik_m3s": list(range(100, 130)), "dagilim": "gumbel"},
+        )
+    )
+    # Gumbel, moment: ort 114,5, s 8,803, ölçek 6,864, konum 110,54; Q100 = 110,54 + 4,600 x 6,864
+    assert r["secili"]["yagistan_m3s"] == 0
+    assert r["secili"]["gelen_m3s"] == pytest.approx(142.1, abs=0.1)
+    assert max(r["cikan_m3s"]) > 0 and np.isfinite(r["gelen_m3s"]).all()
+    for s in r["ozet"]:
+        assert s["gelen_m3s"] == pytest.approx(s["kayittan_m3s"])

@@ -1,5 +1,6 @@
 """Beklenen değerler, dizinin kurulduğu kuraldan elle bulunur (kararlar/0053)."""
 
+import json
 from datetime import date, timedelta
 
 import numpy as np
@@ -68,9 +69,22 @@ def test_artik_gun_ve_kisa_bosluk():
     assert q.tolist() == [1, 2, 3, 4, 5]
 
 
+def test_kuru_mevsimde_tahmin_sifir_ve_oran_yok():
+    """Haziran-ekim her yıl kuru: 1 temmuzdan sonraki ilk dört dönem sıfır, son 30 günün oranı tanımsız."""
+    q = dizi(lambda g: 0.0 if 6 <= g.month <= 10 else 1.0)
+    r = tahmin(date(1996, 1, 1), q.tolist())
+    assert r["son_30_gun_m3s"] == 0 and r["son_30_gun_orani"] is None
+    for a in r["aylar"][:4]:  # 1 temmuz - 28 ekim
+        assert a["normal_m3s"] == a["p10_m3s"] == a["p50_m3s"] == a["p90_m3s"] == a["beceri"] == 0
+    olagan = dizi(lambda g: 1.0, date(2026, 11, 28), date(2026, 12, 28)).mean()
+    assert r["aylar"][5]["p50_m3s"] == pytest.approx(olagan, rel=0.01)
+    json.dumps(r, allow_nan=False)
+
+
 @pytest.mark.parametrize(
     ("q", "hata"),
     [
+        (lambda q: 0 * q, "hiç akış yok"),
         (lambda q: q[-9 * 365 :], "en az 12 yıllık"),
         (lambda q: np.r_[q[:-60], np.full(10, np.nan), q[-50:]], "son 90 gününde eksik"),
         (lambda q: -q, "negatif"),

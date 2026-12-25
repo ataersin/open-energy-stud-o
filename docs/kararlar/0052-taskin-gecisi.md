@@ -23,7 +23,9 @@ bu belge ona eklenenleri anlatır.
 Günlük ortalama, taşkının tepesinden küçüktür. Kayıt günlükse Fuller bağıntısı önerilir: `1 + 2,66 A^-0,3` (A km²). Dosyadan
 alınan yıllık en büyükler anlık tepe sayılır, çarpan 1'dir. İkisi de ekrandan değişir.
 
-Kayıt kullanılırken taşkının süresi ve biçimi yağış-akış hesabından gelir, tepesi kayıttaki tekerrür debisine ölçeklenir.
+Kayıt kullanılırken taşkının süresi ve biçimi yağış-akış hesabından gelir, tepesi kayıttaki tekerrür debisine ölçeklenir. Yağıştan bulunan tepe
+kayıttakinin %1'inden azsa (yağışın hemen hepsi emiliyorsa) o biçimin anlamı yoktur; yerine aynı yağışın hiç emilmeyen
+(CN = 100) hidrografı kullanılır. Kayıttaki tepe her durumda korunur.
 
 ## Savak
 
@@ -40,12 +42,15 @@ Q = C L (h + P)^1,5 + Qdip
   hesaplanmaz.
 - Türbinler durmuş sayılır. Göl ağzına kadar dolu başlar; kullanıcı eksik seviye yazabilir.
 
-Göl geçişi, `2V/Δt + Q` eğrisiyle adım adım çözülür (düz havuz, Puls).
+Göl geçişi, `2V/Δt + Q` eğrisiyle adım adım çözülür (düz havuz, Puls). Göl adımın ortasında dolarsa adım
+o anda bölünür: dolana kadar çıkış yoktur, kalan sürede kapaklar açıktır. Bu yüzden o adımda çıkan su, iki uçtaki debinin
+ortalaması değildir; çıkan hacim gelen eksi gölde biriken olarak verilir (`cikan_hm3`).
 
 ## Hangi taşkın esas alınır
 
 Uygulama karar vermez. Büyük barajda proje taşkınını DSİ belirler ve çoğu zaman olası en büyük taşkın da istenir; o burada
-hesaplanmaz. Sonuç ön hesaptır.
+hesaplanmaz. Sonuç ön hesaptır: yalnız su seviyesini baraj tepesi ve hava payıyla karşılaştırır, gövdenin ve savağın yapısal
+güvenliği için bir şey söylemez.
 
 ## Denetim
 

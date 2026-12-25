@@ -67,7 +67,9 @@ def tahmin(ilk: date, debi: list) -> dict:
     n = len(q)
     if not np.isfinite(q[-max(GECMIS) :]).all():
         raise SenaryoHatasi("Kaydın son 90 gününde eksik gün var")
-    taban = max(1e-3 * float(np.nanmean(q)), 1e-9)
+    if np.nanmean(q) <= 0:
+        raise SenaryoHatasi("Kayıtta hiç akış yok. Akarsuyun üstünde başka bir yer seçin")
+    taban = 1e-3 * float(np.nanmean(q))  # bundan az akan dönem kuru sayılır
     birikim = np.r_[0, np.cumsum(q)]  # eksik günden sonrası NaN olmasın diye aşağıda ayrıca bakılır
     if not np.isfinite(q).all():
         birikim = np.r_[0, np.cumsum(np.where(np.isfinite(q), q, 0))]
@@ -118,25 +120,27 @@ def tahmin(ilk: date, debi: list) -> dict:
         s *= math.sqrt(1 + 1 / len(y))
         # Görülmüş yılların çok dışına taşan tahmin güvenilmez
         orta = float(np.clip(orta, y.min() - s, y.max() + s))
+        normali = float(ham[iyi].mean())
+        kuru = normali <= taban
         aylar.append(
             {
                 "ilk": (bugun + timedelta(days=1 + k * GUN)).isoformat(),
                 "son": (bugun + timedelta(days=(k + 1) * GUN)).isoformat(),
-                "normal_m3s": float(ham[iyi].mean()),
-                "p10_m3s": math.exp(orta - Z80 * s),
-                "p50_m3s": math.exp(orta),
-                "p90_m3s": math.exp(orta + Z80 * s),
-                "beceri": float(max(0.0, beceri)),
+                "normal_m3s": 0.0 if kuru else normali,
+                "p10_m3s": 0.0 if kuru else math.exp(orta - Z80 * s),
+                "p50_m3s": 0.0 if kuru else math.exp(orta),
+                "p90_m3s": 0.0 if kuru else math.exp(orta + Z80 * s),
+                "beceri": 0.0 if kuru else float(max(0.0, beceri)),
                 "kapsama": float(np.mean(icinde)),
                 "yil": len(y),
             }
         )
     son30 = float(ortalama(n - 30, 30))
-    onceki = ortalama(gunler - 30, 30)
+    onceki = float(np.nanmean(ortalama(gunler - 30, 30)))
     return {
         "bugun": bugun.isoformat(),
         "son_30_gun_m3s": son30,
-        "son_30_gun_orani": son30 / float(np.nanmean(onceki)),
+        "son_30_gun_orani": son30 / onceki if onceki > taban else None,  # kuru dönemde oran yok
         "aylar": aylar,
         "ortalama_m3s": float(np.nanmean(q)),
     }

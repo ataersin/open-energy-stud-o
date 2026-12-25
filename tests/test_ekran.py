@@ -3244,6 +3244,25 @@ def test_olculmus_taskin_ve_kapakli_savak(sayfa, tmp_path):
     expect(sayfa.locator("main .olculer").first).to_contain_text("24 saatlik yağış")
 
 
+def test_taskin_sonucu_yapisal_guvenlik_onayi_vermez(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "taskin")
+    ana, kart = sayfa.locator("main"), sayfa.locator("main .karar")
+    for tepe, hava, baslik in (
+        ("50", "1", "hava payı yeterli"),
+        ("50", "49,9", "hava payı yetmez"),
+        ("0,1", "0", "barajın üstünden aşar"),
+    ):
+        for ad, x in (("En az hava payı", "0"), ("Dolu göl ile baraj tepesi", tepe)):
+            ana.get_by_label(ad).fill(x)
+            ana.get_by_label(ad).press("Tab")
+        ana.get_by_label("En az hava payı").fill(hava)
+        ana.get_by_label("En az hava payı").press("Tab")
+        expect(kart.locator("h2")).to_contain_text(baslik)
+        expect(kart).to_contain_text("yapısal güvenliği bu sonuca girmez")
+        assert "dayanır" not in ana.inner_text().lower()
+
+
 def test_fiyat_riski_ekrani(sayfa):
     ornegi_ac(sayfa)
     ekrana_git(sayfa, "plan", "fiyatriski")
@@ -3301,3 +3320,21 @@ def test_mevsim_tahmini_ekrani(sayfa):
         "Yok, normal kullanıldı",
     ]
     assert istekler[0]["enlem"] == 38.7 and istekler[0]["beklenen_m3s"] == 20
+    # GloFAS kuru gösterirse: proje akışlıysa oran tanımsız, proje de kuruysa su sıfır
+    aylar[0] |= {"normal_m3s": 0, "p10_m3s": 0, "p50_m3s": 0, "p90_m3s": 0, "beceri": 0}
+    yanit["son_30_gun_orani"] = None
+    for akis, beklenen in ((20, ["20,0", *["–"] * 5]), (0, ["0", "0", "0", "0", "–", "0,0"])):
+        sayfa.evaluate(
+            """async (q) => { const u = (await import("./uygulama.js")).ortak, e = await import("./ekranlar.js");
+            u.degistir(() => { e.tesis().akis_m3s = Array(12).fill(q); }); await u.ciz(); }""",
+            akis,
+        )
+        sayfa.locator("main").get_by_role("button", name="Tahmini yenile").click()
+        expect(satir.first.locator("td").nth(1)).to_have_text(beklenen[0])
+        expect(satir.first.locator("td").nth(3)).to_have_text(beklenen[2])
+        assert satir.first.locator("td").all_inner_texts()[1:7] == beklenen
+        ana = sayfa.locator("main")
+        expect(ana).to_contain_text("Hesaplanamadı: bu mevsimde akarsu kuru")
+        expect(ana.get_by_text("O dönemlerin tahmini hesaplanamadı")).to_have_count(int(akis > 0))
+        for kotu in ("NaN", "Infinity", "∞", "undefined"):
+            assert kotu not in ana.inner_html()

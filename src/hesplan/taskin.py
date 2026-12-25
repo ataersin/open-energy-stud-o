@@ -13,6 +13,9 @@ from hesplan.taskin_frekansi import cozumle
 
 TEKERRUR = (2, 10, 50, 100, 500, 1000, 10000)  # yıl
 SAVAK_KATSAYISI = 2.0  # serbest savak, Q = C L h^1,5 (m^0,5/s)
+EN_AZ_BICIM = (
+    0.01  # yağıştan bulunan tepe kayıttakinin bu payından azsa hidrografın biçimi kullanılmaz
+)
 GUN_DUZELTME = 1.13  # takvim günü yağışından kayan 24 saatlik yağışa
 # SCS boyutsuz birim hidrografı (tepe katsayısı 484): t/Tp, q/qp
 BIRIM_T = np.r_[np.arange(0, 2.05, 0.1), np.arange(2.2, 4.1, 0.2), 4.5, 5.0]
@@ -42,7 +45,7 @@ def akisa_gecen(yagis_mm: np.ndarray, cn: float) -> np.ndarray:
     """SCS eğri numarasıyla yüzey akışına geçen yağış, mm."""
     s = 25400 / cn - 254
     p = np.maximum(np.asarray(yagis_mm, float) - 0.2 * s, 0)
-    return p * p / (p + s)
+    return np.divide(p * p, p + s, out=np.zeros_like(p), where=p > 0)  # CN = 100 iken s = 0
 
 
 def gecis_suresi(boy_km: float, egim: float) -> float:
@@ -102,31 +105,55 @@ class Savak:
 
 def otele(saat, gelen, gol: Gol, savak: Savak | float, ilk_m: float = 0.0):
     """Su yalnız savaktan ve dipsavaktan çıkar, göl ilk_m seviyesinden başlar (dolu seviyeye göre, eksi
-    altında). (çıkan m3/s, dolu seviyenin üstü m)."""
+    altında). (çıkan m3/s, dolu seviyenin üstü m).
+
+    Göl adımın ortasında dolarsa adım o anda bölünür: önce bütün su gölde kalır, sonra kapaklar açılır."""
     if not isinstance(savak, Savak):
         savak = Savak(savak)
-    ust = np.r_[np.linspace(0, 20, 4001), np.linspace(20.1, 200, 1800)]
-    alt = np.linspace(min(ilk_m, 0), 0, 400) if ilk_m < 0 else np.zeros(1)
-    # Göl tam doluyken çıkış, kapaklar açılarak sıfırdan en çoğa kadar her değeri alabilir
-    h, cikis = np.r_[alt, ust], np.r_[np.zeros(len(alt)), savak.en_cok(ust)]
+    h = np.r_[np.linspace(0, 20, 4001), np.linspace(20.1, 200, 1800)]
+    cikis, hacim = savak.en_cok(h), gol.fazla_hacim(h)
+    tutan = float(cikis[0])  # göl tam doluyken kapaklarla geçirilebilen debi
     dt = (saat[1] - saat[0]) * 3600
-    hacim = gol.fazla_hacim(h)
-    denge = 2 * hacim / dt + cikis  # seviyeye göre artar: ters çevrilebilir
+    tam_adim = 2 * hacim / dt + cikis  # seviyeye göre artar: ters çevrilebilir
+
+    def puls(v, g0, g1, q0, sure):
+        """Dolu gölde bir adım: (hacim fazlası m3, seviye m, çıkan m3/s)."""
+        denge = tam_adim if sure == dt else 2 * hacim / sure + cikis
+        sol = g0 + g1 + 2 * v / sure - q0
+        if sol <= tutan:  # kapaklar gelen kadar açık, göl dolu seviyede durur
+            return 0.0, 0.0, min(g1, tutan)
+        seviye = float(np.interp(sol, denge, h))
+        return float(gol.fazla_hacim(seviye)), seviye, float(np.interp(sol, denge, cikis))
+
     seviye, q = np.zeros(len(saat)), np.zeros(len(saat))
     seviye[0], v = ilk_m, float(gol.fazla_hacim(ilk_m))
-    tutan = savak.en_cok(0)  # göl tam doluyken kapaklarla geçirilebilen debi
     if ilk_m >= 0:
         q[0] = min(gelen[0], tutan)
     for i in range(1, len(saat)):
-        sol = max(gelen[i - 1] + gelen[i] + 2 * v / dt - q[i - 1], denge[0])
-        seviye[i], q[i] = np.interp(sol, denge, h), np.interp(sol, denge, cikis)
-        # Göl bu adımda doluyorsa ve kapaklar geleni tutabiliyorsa fazla su adım içinde bırakılmıştır
-        if seviye[i - 1] <= 0 < seviye[i] and max(gelen[i - 1], gelen[i]) <= tutan:
-            seviye[i] = 0.0
-        if seviye[i] == 0 and tutan > 0:  # kapaklar gelen kadar açık, göl dolu seviyede durur
-            q[i] = min(gelen[i], tutan)
-        v = float(gol.fazla_hacim(seviye[i]))
+        g0, g1 = float(gelen[i - 1]), float(gelen[i])
+        if v >= 0:
+            v, seviye[i], q[i] = puls(v, g0, g1, q[i - 1], dt)
+            continue
+        dolan = v + (g0 + g1) / 2 * dt
+        if dolan <= 0:
+            v, seviye[i] = dolan, np.interp(dolan / 1e6, gol.v, gol.z)
+            continue
+        # Dolma anı: v + g0 x + (g1 - g0) x^2 / (2 dt) = 0
+        x = -2 * v / (g0 + math.sqrt(max(0.0, g0 * g0 - 2 * v * (g1 - g0) / dt)))
+        o_an = g0 + (g1 - g0) * x / dt
+        kalan = dt - x
+        if kalan < 1e-6 * dt:
+            v, q[i] = 0.0, min(g1, tutan)
+        else:
+            v, seviye[i], q[i] = puls(0.0, o_an, g1, min(o_an, tutan), kalan)
     return q, seviye
+
+
+def cikan_hacim(saat, gelen, gol: Gol, seviye) -> np.ndarray:
+    """Her adımda çıkan su, m3: gelen eksi gölde biriken. Göl adımın ortasında dolduğunda iki uçtaki
+    debinin ortalaması bu hacmi vermez."""
+    gelen_m3 = np.diff(saat) * 3600 * (gelen[1:] + gelen[:-1]) / 2
+    return gelen_m3 - np.diff(gol.fazla_hacim(seviye))
 
 
 def gereken_genislik(
@@ -225,10 +252,13 @@ def deneme(g: dict) -> dict:
 
     def calis(t):
         saat, gelen = hidrograf(yagis(t), g["alan_km2"], g["cn"], tc, g["taban_m3s"])
-        yagistan = float(gelen.max())
+        yagistan = tepe = float(gelen.max())
         if kayitla:  # hidrografın biçimi yağıştan, tepesi kayıttan
+            if tepe - g["taban_m3s"] <= EN_AZ_BICIM * kayittan[t]:  # yağışın hemen hepsi emiliyor
+                saat, gelen = hidrograf(yagis(t), g["alan_km2"], 100, tc, g["taban_m3s"])
+                tepe = float(gelen.max())
             taban = min(g["taban_m3s"], 0.5 * kayittan[t])
-            kat = (kayittan[t] - taban) / max(yagistan - g["taban_m3s"], 1e-9)
+            kat = (kayittan[t] - taban) / (tepe - g["taban_m3s"])
             gelen = taban + (gelen - g["taban_m3s"]) * kat
         return saat, gelen, *otele(saat, gelen, gol, savak, ilk), yagistan
 
@@ -251,12 +281,15 @@ def deneme(g: dict) -> dict:
             }
         )
     saat, gelen, cikan, seviye, _ = calis(g["tekerrur"])
+    cikan_m3 = cikan_hacim(saat, gelen, gol, seviye)
     son = int(np.searchsorted(saat, 24 + 5 * tc)) + 1
     sec = slice(0, son, max(1, son // 240))
     return {
         "gecis_saat": tc,
         "kaynak": kaynak,
         "frekans": frekans,
+        "gelen_hm3": float(np.trapezoid(gelen, saat)) * 0.0036,
+        "cikan_hm3": float(cikan_m3.sum()) / 1e6,
         "savak_kapasitesi_m3s": float(savak.en_cok(en_cok)),
         "ozet": ozet,
         "secili": next(x for x in ozet if x["tekerrur"] == g["tekerrur"]),
