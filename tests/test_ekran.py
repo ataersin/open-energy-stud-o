@@ -377,6 +377,28 @@ def test_agacta_arama_ve_klavye(sayfa):
     expect(sayfa.locator(".agac")).to_contain_text("Bu adda ekran yok")
 
 
+def test_calisma_kisayollari_gercek_ekranlari_aciyor(sayfa):
+    akis = sayfa.locator("#is-akisi")
+    expect(akis).to_be_visible()
+    sayfa.locator("#yol-sec").select_option("islet")
+    expect(akis).to_contain_text("İşletme çalışması")
+    assert akis.locator("[data-ak-is]").count() == 5
+    akis.locator("[data-ak-is=hidroloji]").click()
+    expect(yaprak(sayfa, "hidroloji")).to_have_attribute("aria-current", "page")
+    expect(akis.locator("[data-ak-is=hidroloji]")).to_have_attribute("aria-current", "page")
+    akis.locator("[data-ak-is=takvim]").click()
+    expect(yaprak(sayfa, "takvim")).to_have_attribute("aria-current", "page")
+    sayfa.locator("#yol-sec").select_option("kur")
+    expect(akis).to_contain_text("Yatırım çalışması")
+    expect(akis.locator("[data-ak-is=takvim]")).to_have_count(0)
+    akis.locator("[data-ak-is=fizibilite]").click()
+    expect(yaprak(sayfa, "fizibilite")).to_have_attribute("aria-current", "page")
+    expect(akis.locator("[data-ak-is=fizibilite]")).to_have_attribute("aria-current", "page")
+    # Kısayol ağacın yerine geçmez; ekran arama yine çalışır.
+    sayfa.get_by_label("Ekran ara").fill("denge")
+    expect(yaprak(sayfa, "denge")).to_be_visible()
+
+
 def test_denetim_motorun_sonucunu_gosterir(sayfa):
     with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
         saatlik_coz(sayfa)
