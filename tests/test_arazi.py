@@ -133,7 +133,7 @@ def test_kenarlar_genis_agdan_ogrenilir():
         const ka = A.akisYonu(kaba), ust = { ag: kaba, akis: ka, alan: A.birikenAlan(kaba, ka) };
         const dere = (y) => (y - 256) * 128 + 64;
         const tek = A.birikenAlan(ince, A.akisYonu(ince))[dere(370)];
-        const s = A.sinirdan(ince, ust), a = A.akisYonu(ince, s.cikis), alan = A.birikenAlan(ince, a, s.ek);
+        const s = A.sinirdan(ince, ust), { akis: a, alan } = A.suYolu(ince, ust);
         const c = A.akarsuyaOturt(ince, alan, 64, 114, 6);
         console.log(JSON.stringify([tek, alan[c], A.yagisAlani(ince, a, c).kenarda, s.cikis[64], s.cikis[127 * 128 + 64]]));"""
     )
@@ -163,3 +163,80 @@ def test_genis_tabanda_golu_eksen_sinirlar():
     # Kesit: ortalama derinlik 5 m (baraj dibinde 10, 60. satırda 0), 21 satır, 21 hücre
     assert v[3] == pytest.approx(21 * 21 * 5 * HUCRE**2 / 1e6, rel=0.15)
     assert v[4] is False
+
+
+def test_kivrilan_akarsu_iki_kez_sayilmaz():
+    """Akarsu ince ağdan çıkıp geri girerse yukarı havzası ikinci girişte yeniden eklenmez."""
+    v = kos(
+        """
+        // Dere x = 160'tan güneye akar, 300. satır çevresinde ince ağın (x 96-223) dışına taşıp döner
+        const X = (y) => 160 + 90 * Math.exp(-(((y - 300) / 18) ** 2));
+        const yer = (x, y) => 400 - 0.5 * y + Math.abs(x - X(y));
+        const kur = (zoom, k, x0, y0, en, boy) => ({ en, boy, zoom, x0: x0 / k, y0: (128 * 2 ** 14 + y0) / k,
+          z: Float32Array.from({ length: en * boy }, (_, i) => yer(x0 + (i % en + 0.5) * k - 0.5, y0 + (Math.floor(i / en) + 0.5) * k - 0.5)) });
+        const ince = kur(14, 1, 96, 256, 128, 128), r = A.suYolu(ince, A.suYolu(kur(12, 4, 0, 0, 80, 160)));
+        console.log(JSON.stringify([270, 370].map((y) => r.alan[A.akarsuyaOturt(ince, r.alan, Math.round(X(y)) - 96, y - 256, 3)])));"""
+    )
+    # Dereye o satıra kadarki dünyadan (320 hücre) çok su gelemez; yamaç dereye eğik iner, bir kısmı daha aşağıda katılır
+    ust, alt = (320 * y * HUCRE**2 / 1e6 for y in (270, 370))
+    assert 0.6 * ust < v[0] < 1.01 * ust
+    assert 0.6 * alt < v[1] < 1.01 * alt
+    assert v[1] > v[0]
+
+
+def test_kapali_havza_komsu_nehre_eklenmez():
+    # Tuz Gölü (38,72 K 33,38 D) çevresinde çanak; doldurulsa bütün suyu güney kenarından taşar
+    v = kos(
+        """
+        const zoom = 8, x0 = Math.round(A.pikselX(33.38, zoom)) - 40, y0 = Math.round(A.pikselY(38.72, zoom)) - 40;
+        const g = { en: 81, boy: 81, zoom, x0, y0, z: Float32Array.from({ length: 81 * 81 }, (_, i) => {
+          const r = Math.hypot(i % 81 - 40, Math.floor(i / 81) - 40); return r < 20 ? 900 + r : 920 - (r - 20); }) };
+        const { alan, akis } = A.suYolu(g), dip = Math.max(...alan);
+        console.log(JSON.stringify([dip, A.satirBoyu(g, 40) / 1000]));"""
+    )
+    assert v[0] == pytest.approx(math.pi * 20**2 * v[1] ** 2, rel=0.1)  # yalnız çanağın alanı
+
+
+SET = """
+    // V vadide barajın gerisinde (25-26. satır) 20 m'lik, gerçekte olmayan set
+    const g = ag(21, 41, (x, y) => 5 * Math.abs(x - 10) + (40 - y) + (y === 25 || y === 26 ? 20 : 0));
+    const s = A.akisYonu(g), alan = A.birikenAlan(g, s), c = 30 * 21 + 10, m = A.yagisAlani(g, s, c).maske;
+    const y = { ...g, z: A.yatakKotu(g, s, alan, 0.0005) };
+"""
+
+
+def test_veride_olmayan_set_golu_kesmez():
+    v = kos(
+        SET + "console.log(JSON.stringify([A.gol(g, s, m, c, 25).hacim_hm3,"
+        "A.gol(y, s, m, c, 25, A.eksen(y, c, 25)).hacim_hm3, y.z[25 * 21 + 10], y.z[c]]))"
+    )
+    derinlik = {
+        (x, y): 25 - (5 * abs(x - 10) + 40 - y)
+        for y in range(16, 31)
+        for x in range(21)
+        if 25 - (5 * abs(x - 10) + 40 - y) > 0
+    }
+    alt = sum(d for (_, y), d in derinlik.items() if y > 26) * HUCRE**2 / 1e6
+    ust = sum(d for (_, y), d in derinlik.items() if y < 25) * HUCRE**2 / 1e6
+    assert v[0] == pytest.approx(alt, rel=0.02)  # düzeltilmezse göl sette durur
+    # Setin içinden yalnız dere yatağı açılır: iki satırda en çok 9 m derinlikte birkaç hücre
+    assert alt + ust < v[1] < alt + ust + 6 * 9 * HUCRE**2 / 1e6
+    assert v[2] <= 20 and v[3] <= 10  # set 35 m'dedir; yatak, üstündeki satırlardan yüksek kalmaz
+
+
+def test_tek_cukur_yatagi_asagi_cekmez():
+    v = kos(
+        "const g = ag(21, 41, (x, y) => 5 * Math.abs(x - 10) + (40 - y) - (x === 10 && y === 15 ? 20 : 0));"
+        "const s = A.akisYonu(g), z = A.yatakKotu(g, s, A.birikenAlan(g, s), 0);"
+        "console.log(JSON.stringify([z[15 * 21 + 10], z[30 * 21 + 10]]))"
+    )
+    assert v == [5, 10]  # çukur (25 - 20 m) yerinde kalır, 15 satır aşağıdaki yatak 10 m'dir
+
+
+def test_baraj_kapali_bogaza_konmaz():
+    v = kos(
+        SET + "const b = (n) => A.acikYatak(g, s, alan, y.z, 25 * 21 + 10, n);"
+        "console.log(JSON.stringify([b(5), b(0), A.acikYatak(g, s, alan, y.z, c)]))"
+    )
+    assert v[0] // 21 in (24, 27) and v[0] % 21 == 10  # setin hemen üstü veya altı
+    assert v[1] == -1 and v[2] == 30 * 21 + 10

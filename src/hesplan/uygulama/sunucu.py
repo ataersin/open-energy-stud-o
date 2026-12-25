@@ -22,9 +22,11 @@ from hesplan import (
     fiyat,
     fizibilite,
     formuller,
+    gol,
     govde,
     gun_ici,
     havza,
+    havza_verimi,
     isletme,
     kot,
     masa,
@@ -52,6 +54,7 @@ DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
+    "/gol.js": "text/javascript",
     "/ag.js": "text/javascript",
     "/topoloji.js": "text/javascript",
     "/temel.js": "text/javascript",
@@ -206,6 +209,12 @@ def _akis(i):
     return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"], i.get("boylam"))
 
 
+def _havza_akisi(i: dict) -> float:
+    """Havzanın yayımlanan ortalama akışı, mm/yıl; bilinmiyorsa Türkiye düzeyinde kabul."""
+    h = havza_verimi.akis_derinligi(i["enlem"], i["boylam"], 0) if "boylam" in i else None
+    return h["havza_mm"] if h else oneri.ILK_AKIS_MM
+
+
 def _ptf_dosya(i: dict) -> dict:
     try:
         dosyalar = [(d["ad"], base64.b64decode(d["veri"], validate=True)) for d in i["dosyalar"]]
@@ -294,13 +303,16 @@ ISLEMLER = {
     "kurulu_guc": lambda i: model.kurulu_guc(i["santral"]),
     "iklim": lambda i: cevrim_ici.iklim(i["enlem"], i["boylam"]),
     "akis": _akis,
+    "gol_dolum": gol.dolum,
     "model_debisi": lambda i: cevrim_ici.model_debisi(
         i["enlem"], i["boylam"], i.get("beklenen_m3s")
     ),
     "tamamla": lambda i: oneri.tamamla(i["yazilan"], i["yeni"] is True, i["kur_tl_usd"]),
     "start_gideri": lambda i: {"tl": oneri.start_gideri_tl(i["unite_mw"], i["kur_tl_usd"])},
     "ilk_yukseklik": lambda i: {
-        "m": oneri.ilk_yukseklik_m(i["egri"], i["dere_kotu_m"], i["alan_km2"], i["en_cok_m"])
+        "m": oneri.ilk_yukseklik_m(
+            i["egri"], i["dere_kotu_m"], i["alan_km2"], i["en_cok_m"], _havza_akisi(i)
+        )
     },
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),

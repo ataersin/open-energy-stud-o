@@ -144,6 +144,7 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Taşkın ve kurak günleri olan günlük akış](docs/kararlar/0040-gunluk-akis.md)
 - [Yağmur ve kar modeli](docs/kararlar/0041-yagmur-ve-kar.md)
 - [Ölçümü olmayan yerde gelen debi](docs/kararlar/0042-gelen-debi.md)
+- [Baraj kurulunca oluşan göl, dolma süresi ve buharlaşma](docs/kararlar/0043-gol.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme

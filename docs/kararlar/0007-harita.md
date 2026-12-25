@@ -32,6 +32,7 @@ dışındaki bölümleri internetsiz çalışır.
 - Göl, barajın yağış alanında su seviyesinden alçak ve baraja bağlı hücrelerdir. Barajın
   hemen gerisinde sınır, yağış alanı yerine baraj eksenidir; geniş vadide göl yamaçlara yayılır. Yükseklik verisinde
   var olan göllerin tabanı değil yüzeyi vardır; bu yüzden onların altındaki hacim sayılmaz.
+- Geniş göl, kayıtlı yükseklik, dolma süresi ve buharlaşma: [0043](0043-gol.md).
 - Yükseklik hatası birkaç metredir. Küçük barajda göl hacmi bundan çok etkilenir.
 
 ## Akış tahmini (`havza.py`)

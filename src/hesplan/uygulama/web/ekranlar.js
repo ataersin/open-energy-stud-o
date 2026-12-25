@@ -265,7 +265,7 @@ function akisKaynagi(t) {
   return ayni ? z.kaynak : "elle";
 }
 function akisNasil(d, t) {
-  const a = d?.akis, tur = akisKaynagi(t), adim = (b, m) => h("li", {}, h("b", {}, b + " "), m), kat = t.akis_izi?.katsayi;
+  const a = d?.akis, tur = akisKaynagi(t), adim = (b, m) => h("li", {}, h("b", {}, b + " "), m), kat = t.akis_izi?.katsayi, kayip = tur !== "elle" && t.gol_kaybi_m3s;
   const ad = { dsi: "Haritadaki yerden, DSİ'nin havza ortalamasıyla tahmin edildi", turc: "Haritadaki yerden, yalnız yağış ve sıcaklıkla (Turc) tahmin edildi", glofas: "GloFAS modelinin son 10 yıl ortalaması kullanılıyor", elle: "Elle yazıldı veya sonradan değiştirildi. Aşağıdaki tahmin adımları bu sayılara uygulanmadı" }[tur];
   const say = tur === "dsi" && a;  // sayılar yalnız kullanılan hesap buysa gösterilir
   return kart("Gelen su nasıl bulunuyor?", h("p", { id: "akis-kaynak" }, h("b", {}, "Bu santralde: "), `${ad}${["dsi", "turc"].includes(tur) && t.akis_izi.yagis === "elle" ? "; yağış ve sıcaklık elle yazıldı" : ""}${tur !== "elle" && kat !== 1 ? `, %${sayi(100 * kat)} düzeltmeyle` : ""}.`),
@@ -274,6 +274,7 @@ function akisNasil(d, t) {
       adim("Yılda kaç mm su aktığını bulur.", `DSİ'nin 25 havza için yayımladığı ortalama akış temel alınır. Yer, çevresinden yağışlı veya kuraksa buna göre biraz artırılır veya azaltılır.${say && a.havza ? ` Burada yılda ${sayi(a.akis_mm)} mm (en yakın havza ${a.havza.havza}).` : ""}`),
       adim("Aylara dağıtır.", "Aylık yağış ve sıcaklıkla kışın kar biriktirilir, ilkbaharda eritilir; toprağın tuttuğu ve buharlaşan su düşülür. Yağış ve sıcaklık NASA POWER'ın uzun yıllar ortalamasıdır."),
       adim("GloFAS ile karşılaştırır.", `Avrupa'nın akarsu modelidir. Çevredeki dokuz hücreden debisi bu hesaba en yakın olan alınır; bu yüzden iki sayının yakın çıkması tek başına kanıt değildir.${say && d.glofas ? ` GloFAS ${debiYaz(d.glofas.ortalama_m3s)}, bu hesap ${debiYaz(a.ortalama_m3s)} m³/s veriyor.` : ""}`),
+      kayip && adim("Gölün kaybını düşer.", `Göl yüzeyinden buharlaşan su, yılda ortalama ${debiYaz(Math.max(0, ort(kayip)))} m³/s, haritadan aktarılırken gelen sudan çıkarıldı.`),
       adim("Günlere dağıtır.", "Fizibilitede taşkınlı ve kurak günler, GloFAS'ta günlük debinin ay içinde ne kadar oynadığına göre üretilir. Önümüzdeki 30 gün için Yağmur ve kar ekranına bakın.")),
     not("Ne kadar güvenilir? Yayımlanmış ölçümü olan 18 istasyonun 16'sında gerçek akış, hesabın 0,6 ile 1,6 katı arasında çıktı. Hesabın katsayısı da bu istasyonlara bakılarak seçildi, yani bağımsız bir sınama henüz yok; istasyonların 15'i Fırat havzasındadır. Küçük havzada ve kaynakların beslediği vadilerde hata çok daha büyük olabilir. Elinizde ölçüm varsa aylık değerleri elle yazın veya Akış modeli ekranına yükleyin."));
 }
