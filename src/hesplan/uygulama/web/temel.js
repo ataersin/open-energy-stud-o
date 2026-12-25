@@ -14,7 +14,7 @@ const TIP = { pelton: "Pelton", francis: "Francis", kaplan: "Kaplan", ozel: "öz
 const DIZI = ["temel", "hidroloji", "baraj", "suyolu", "turbin", "sebeke", "piyasa", "izin"];
 export const dizi = () => yol() === "kur" ? DIZI : DIZI.slice(0, -1);  // çalışan santralin izinleri vardır
 // Santral kurulmadan yalnız bu ekranlar açılır; ötekiler henüz olmayan bir santrali gösterirdi
-const TASLAKTA = ["baslangic", "temel", "harita", "piyasa", "ptf", "ayarlar"];
+const TASLAKTA = ["baslangic", "temel", "harita", "piyasa", "ptf", "ayarlar", "gecmis"];
 export const acikMi = (ekran) => !u.proje().taslak || TASLAKTA.includes(ekran);
 export const DURUM_ADI = { tamam: "Tamam", kontrol: "Kontrol edin", eksik: "Eksik" };
 const izinSayisi = (t) => { const l = IZINLER.flatMap((g) => g.isler); return [l.filter((x) => t.izin?.[x.id] === "tamam").length, l.length]; };

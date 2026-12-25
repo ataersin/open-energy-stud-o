@@ -2204,3 +2204,74 @@ def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
     sayfa.wait_for_function(f"async () => !(await ({tesis})()).gunluk_degisim")
     yeni = sayfa.evaluate(tesis)
     assert "sureklilik_m3s" not in yeni and yeni["akis_m3s"] == t["akis_m3s"]
+
+
+def test_gecmis_ve_yedek(sayfa, tmp_path):
+    """Kaydet, değiştir, kaydet, farkı gör, eski hâli aç, yedekle ve yedekten geri al."""
+    ornegi_ac(sayfa)
+    main, footer = sayfa.locator("main"), sayfa.locator("footer")
+    ekrana_git(sayfa, "proje", "gecmis")
+    expect(sayfa.locator("#gecmis-bos")).to_contain_text("henüz bir ada kaydedilmedi")
+    main.get_by_role("button", name="Şimdi kaydet").click()
+    expect(sayfa.locator("#gecmis-simdi")).to_contain_text("göl 10,0 hm³")
+    tesis = "(await import('./ekranlar.js'))"
+    sayfa.evaluate(f"async () => {{ {tesis}.boyutla(0, {{ maks: 12 }}) }}")
+    sayfa.locator("header").get_by_role("button", name="Kaydet").click()
+    expect(sayfa.locator("#gecmis-simdi")).to_contain_text("göl 17,0 hm³")
+    satir = sayfa.locator("#gecmis tbody tr")
+    expect(satir).to_have_count(1)
+    expect(satir).to_contain_text("göl 10,0 hm³")
+    satir.get_by_role("button", name="Farkı gör").click()
+    expect(sayfa.locator("#gecmis-fark")).to_contain_text("12")
+    satir.get_by_role("textbox").fill("Banka sunumu")
+    satir.get_by_role("textbox").press("Tab")
+    expect(footer).to_contain_text("işaretlendi")
+    main.get_by_role("button", name="Hepsini yedekle").click()
+    expect(footer).to_contain_text("1 proje yedeklendi")
+    satir.get_by_role("button", name="Bu hâli aç").click()
+    expect(footer).to_contain_text("hâli açıldı")
+    hacim = f"async () => {tesis}.hesapGirdisi().rezervuar.maks_hm3"
+    assert sayfa.evaluate(hacim) == 5
+    # Kaydedince 12 hm³ olan kayıt da geçmişe geçer; ikisi de durur
+    sayfa.locator("header").get_by_role("button", name="Kaydet").click()
+    expect(footer).to_contain_text("Kaydedildi")
+    ekrana_git(sayfa, "proje", "gecmis")
+    expect(satir).to_have_count(2)
+    expect(satir.nth(0)).to_contain_text("göl 17,0 hm³")
+    expect(satir.nth(1).get_by_role("textbox")).to_have_value("Banka sunumu")
+    sayfa.locator("#yedekler").get_by_role("button").first.click()
+    expect(sayfa.locator("#yedek-sonuc")).to_contain_text("adıyla ayrı kaydedildi")
+    bozuk = tmp_path / "bozuk.zip"
+    bozuk.write_bytes(b"zip degil")
+    main.locator("input[type=file]").set_input_files(bozuk)
+    expect(footer).to_contain_text("Hiçbir proje değişmedi")
+
+
+def test_plan_karari_konular_ve_santral_tablosu(sayfa):
+    """Planın ilk satırı kararı söyler; uzun ekranlar konulara ayrılır; ağdaki tablo santral seçer."""
+    ornegi_ac(sayfa)
+    main = sayfa.locator("main")
+    ekrana_git(sayfa, "plan", "takvim")
+    karar = sayfa.locator("#gunun-karari")
+    expect(karar).to_be_visible(timeout=30_000)
+    ilk_gun = sayfa.evaluate(
+        "async () => { const v = (await import('./takvim.js')).sonPlan(); return [v.gunler[0], v.sonuc.santraller[0].guc.slice(0, 24)]; }"
+    )
+    uretim = f"{sum(ilk_gun[1]):.1f}".replace(".", ",")
+    expect(karar).to_contain_text(f"{uretim} MWh")
+    for bas, son in ilk_gun[0]["araliklar"]:
+        expect(karar).to_contain_text(f"{bas:02}:00 - {son:02}:00")
+    expect(main.get_by_text("Günlük gelir", exact=True)).to_be_hidden()
+    main.get_by_role("button", name="Grafikler", exact=True).click()
+    expect(main.get_by_text("Günlük gelir", exact=True)).to_be_visible()
+    ekrana_git(sayfa, "ekonomi", "fizibilite")
+    expect(main.get_by_text("Aylık gelir", exact=True)).to_be_visible(timeout=30_000)
+    main.get_by_role("button", name="Su ve üretim").click()
+    expect(main.get_by_text("Debi süreklilik eğrisi")).to_be_visible()
+    expect(main.get_by_text("Aylık gelir", exact=True)).to_be_hidden()
+    ekrana_git(sayfa, "model", "ag")
+    satir = sayfa.locator("#ag-tablo tbody tr")
+    expect(satir).to_have_count(2)
+    satir.nth(1).get_by_role("button").click()
+    expect(sayfa.locator("#ag-tablo tr.secili")).to_have_count(1)
+    assert sayfa.locator("#santral-sec").input_value() == "1"

@@ -16,7 +16,7 @@ from hesplan.kaskat import Kaskat, kaskat_oku
 from hesplan.kaskat_rapor import kaskat_html
 from hesplan.rapor import html, plan_csv, sayi
 from hesplan.senaryo import SenaryoHatasi, senaryo_oku
-from hesplan.uygulama import senaryolar
+from hesplan.uygulama import gecmis, senaryolar
 from hesplan.uygulama.model import (
     coz,
     ekonomi_girdisi,
@@ -28,7 +28,7 @@ from hesplan.uygulama.model import (
 
 UZANTI = ".hes.json"
 DURUMLAR = {"gecti": "Geçti", "kaldi": "Kaldı", "belirsiz": "Belirsiz", "bilgi": "Bilgi"}
-OTOMATIK = "otomatik-kayit.json"
+OTOMATIK, ONCEKI_OTOMATIK = "otomatik-kayit.json", "otomatik-kayit.onceki.json"
 WINDOWS_ADLARI = {
     "CON",
     "PRN",
@@ -49,7 +49,7 @@ def ana_klasor() -> Path:
     return Path(ozel) if ozel else Path.home() / "HES Planlayici"
 
 
-def _dosya(ad: str) -> Path:
+def dosya(ad: str) -> Path:
     temiz = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", ad if isinstance(ad, str) else "").strip(" .")[
         :80
     ]
@@ -67,15 +67,26 @@ def listele() -> list[dict]:
     return [{"ad": y.name.removesuffix(UZANTI), "zaman": y.stat().st_mtime} for y in dosyalar]
 
 
-def kaydet(proje: dict, uzerine_yaz: bool) -> dict:
-    """Var olan başka bir projenin üzerine ancak `uzerine_yaz` ile yazar."""
-    yol = _dosya(proje.get("ad"))
+def kaydet(proje: dict, uzerine_yaz: bool, acilan_iz: str | None = None) -> dict:
+    """Var olan başka bir projenin üzerine ancak `uzerine_yaz` ile yazar.
+
+    acilan_iz: projenin açıldığı andaki dosya izi. Dosya o zamandan beri başka bir pencerede veya bilgisayarda
+    değiştiyse yazmaz, bildirir. Üzerine yazılan kayıt her durumda geçmişe kopyalanır."""
+    yol = dosya(proje.get("ad"))
     if yol.exists() and not uzerine_yaz:
         return {"var": True, "ad": yol.name.removesuffix(UZANTI)}
+    veri = _metin(proje)
+    if yol.exists():
+        eski = yol.read_bytes()
+        if acilan_iz and eski != veri and gecmis.iz(eski) != acilan_iz:
+            return {"var": True, "degisti": True, "ad": yol.name.removesuffix(UZANTI)}
+        _eskiyi_sakla(yol)
+        if eski != veri:
+            gecmis.sakla(yol)
     yol.parent.mkdir(parents=True, exist_ok=True)
-    _eskiyi_sakla(yol)
-    _yaz(yol, proje)
-    return {"var": False, "ad": yol.name.removesuffix(UZANTI), "yol": str(yol)}
+    yaz(yol, veri)
+    ad = yol.name.removesuffix(UZANTI)
+    return {"var": False, "ad": ad, "yol": str(yol), "iz": gecmis.iz(veri)}
 
 
 def _eskiyi_sakla(yol: Path) -> None:
@@ -92,13 +103,28 @@ def _eskiyi_sakla(yol: Path) -> None:
 
 
 def ac(ad: str) -> dict:
-    yol = _dosya(ad)
+    return ac_izli(ad)["proje"]
+
+
+def ac_izli(ad: str) -> dict:
     try:
-        return denetle(json.loads(yol.read_text(encoding="utf-8-sig")))
+        veri = dosya(ad).read_bytes()
     except FileNotFoundError:
         raise SenaryoHatasi(f"Proje bulunamadı: {ad}") from None
+    return {"proje": coz_metin(veri, dosya(ad).name), "iz": gecmis.iz(veri)}
+
+
+def oku(yol: Path) -> dict:
+    return coz_metin(yol.read_bytes(), yol.name)
+
+
+def coz_metin(veri: bytes, ad: str) -> dict:
+    try:
+        return denetle(json.loads(veri.decode("utf-8-sig")))
     except (json.JSONDecodeError, UnicodeDecodeError):
-        raise SenaryoHatasi(f"{yol.name} okunamadı, dosya bozulmuş olabilir") from None
+        raise SenaryoHatasi(
+            f"{ad} okunamadı, dosya bozulmuş olabilir. Geçmiş ve yedek ekranında eski hâllerine bakın."
+        ) from None
 
 
 def denetle(proje) -> dict:
@@ -124,19 +150,35 @@ def denetle(proje) -> dict:
 def otomatik_kaydet(proje: dict) -> None:
     """Pencere kapansa da son hâl kaybolmasın diye ayrı bir dosyaya yazar."""
     ana_klasor().mkdir(parents=True, exist_ok=True)
-    _yaz(ana_klasor() / OTOMATIK, proje)
+    yaz(ana_klasor() / OTOMATIK, _metin(proje))
 
 
 def otomatik_ac() -> dict | None:
-    try:
-        return denetle(json.loads((ana_klasor() / OTOMATIK).read_text(encoding="utf-8")))
-    except (OSError, ValueError):  # yoksa veya yarım kalmışsa yeni projeyle açılır
-        return None
+    """Son çalışma. Dosya bozuksa bir önceki açılıştaki hâli, o da yoksa None (yeni projeyle açılır)."""
+    yol, onceki = ana_klasor() / OTOMATIK, ana_klasor() / ONCEKI_OTOMATIK
+    for y in (yol, onceki):
+        try:
+            veri = y.read_bytes()
+            proje = coz_metin(veri, y.name)
+        except (OSError, ValueError):
+            continue
+        if y == yol:
+            yaz(onceki, veri)
+        return proje
+    return None
 
 
-def _yaz(yol: Path, proje: dict) -> None:
+def _metin(proje: dict) -> bytes:
+    return json.dumps(proje, ensure_ascii=False).encode()
+
+
+def yaz(yol: Path, veri: bytes) -> None:
+    yol.parent.mkdir(parents=True, exist_ok=True)
     gecici = yol.with_name(yol.name + ".yeni")  # yarıda kalan yazma eski dosyayı bozmasın
-    gecici.write_text(json.dumps(proje, ensure_ascii=False), encoding="utf-8")
+    with gecici.open("wb") as f:
+        f.write(veri)
+        f.flush()
+        os.fsync(f.fileno())  # elektrik kesilirse adı değişen dosya boş kalmasın
     gecici.replace(yol)
 
 
@@ -170,7 +212,7 @@ def disa_aktar(proje: dict, kayit: dict | None = None) -> Path:
 
     kayit: ekrandaki simülasyonun ad, senaryo, zaman, gelir_tl, kaynaklar ve künyesi."""
     kaskat, plan, ayri, duz = coz(proje)
-    klasor = ana_klasor() / (_dosya(proje.get("ad")).name.removesuffix(UZANTI) + " - rapor")
+    klasor = ana_klasor() / (dosya(proje.get("ad")).name.removesuffix(UZANTI) + " - rapor")
     klasor.mkdir(parents=True, exist_ok=True)
     # Aynı adlı önceki rapordan kalan yatırım ve santral dosyası yeni raporun parçası sanılmasın
     # Yalnız uygulamanın yazdığı tam adlar silinir; plan_1_notlar.csv gibi dosyalar kullanıcınındır
@@ -234,7 +276,7 @@ def belge_yaz(proje_adi: str, ad: str, metin: str) -> Path:
     """Tek dosyayı rapor klasörüne yazar. Uzantı yalnız html, csv veya json olabilir."""
     if Path(ad).name != ad or Path(ad).suffix not in (".html", ".csv", ".json") or "\\" in ad:
         raise SenaryoHatasi("Dosya adı geçersiz")
-    klasor = ana_klasor() / (_dosya(proje_adi).name.removesuffix(UZANTI) + " - rapor")
+    klasor = ana_klasor() / (dosya(proje_adi).name.removesuffix(UZANTI) + " - rapor")
     klasor.mkdir(parents=True, exist_ok=True)
     # Excel Türkçe harfleri tanısın diye CSV'nin başına BOM konur
     kod = "utf-8-sig" if ad.endswith(".csv") else "utf-8"

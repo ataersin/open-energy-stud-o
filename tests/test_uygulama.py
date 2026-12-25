@@ -133,10 +133,13 @@ def test_ad_klasorden_cikamaz(klasor, ad):
 def test_bozuk_otomatik_kayit_acilisi_engellemez(klasor):
     depo.otomatik_kaydet(model.yeni_proje())
     assert depo.otomatik_ac() == model.yeni_proje()
-    (klasor / depo.OTOMATIK).write_text('{"yarim', encoding="utf-8")
-    assert depo.otomatik_ac() is None
-    (klasor / depo.OTOMATIK).write_text("[]", encoding="utf-8")
-    assert depo.otomatik_ac() is None
+    # Bozuk dosyada son sağlam açılışın hâli gelir, o da bozuksa yeni projeyle açılır
+    for bozuk in ('{"yarim', "[]"):
+        (klasor / depo.OTOMATIK).write_text(bozuk, encoding="utf-8")
+        assert depo.otomatik_ac() == model.yeni_proje()
+    for bozuk in ('{"yarim', "[]"):
+        (klasor / depo.ONCEKI_OTOMATIK).write_text(bozuk, encoding="utf-8")
+        assert depo.otomatik_ac() is None
 
 
 @pytest.mark.parametrize(
