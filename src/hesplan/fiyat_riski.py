@@ -41,9 +41,10 @@ def fiyat_riski(g: dict, calistir) -> dict:
     sabit = fiyat @ guc - gider
     esik = CALISMA_ESIGI * guc.max()  # yalnız suyun artığını kullanan saat çalışma sayılmaz
     calisan, bilen = np.zeros(len(guc)), np.zeros(len(sec))
-    for k, yol in enumerate(sec):
-        iptal.denetle()
-        r = calistir(proje | {"fiyat_tl_mwh": fiyat[yol].tolist()})
+    planlar = iptal.kollarda(
+        lambda yol: calistir(proje | {"fiyat_tl_mwh": fiyat[yol].tolist()}), sec
+    )
+    for k, (yol, r) in enumerate(zip(sec, planlar, strict=True)):
         calisan += np.array(r["santraller"][0]["guc"]) > max(esik, 1e-6)
         # Değişken düşüde plan yaklaşıktır; elde daha iyisi varken kötüsü sayılmaz
         bilen[k] = max(r["ozet"]["gelir_tl"], sabit[yol])

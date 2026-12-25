@@ -3273,7 +3273,7 @@ def test_fiyat_riski_ekrani(sayfa):
     )
     sayfa.locator("main").get_by_role("button", name="Hesapla", exact=True).click()
     tablo = sayfa.locator("#fiyat-riski")
-    expect(tablo).to_be_visible(timeout=60000)
+    expect(tablo).to_be_visible(timeout=150_000)  # yedi günlük plan sekiz kez çözülür
     expect(tablo).to_contain_text("Sağlam")
     expect(sayfa.locator("main")).to_contain_text("Fiyat geçmişi uydurma")
     # Girdi değişince eski sonuç gösterilmez
