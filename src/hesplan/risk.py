@@ -11,11 +11,12 @@ import numpy as np
 from hesplan import fizibilite as fz
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.ekonomi import Proje
+from hesplan.gunluk_akis import YIL_SAPMASI
 from hesplan.havza import aylik_akis
 
 DENEME = 5000
 KATLAR = (0.0, 0.3, 0.6, 0.8, 1.0, 1.25, 1.6, 2.2, 3.0)  # yıllık planın çözüldüğü akış katları
-VARSAYIM_DEGISKENLIK = 0.25  # geçmiş yıllar bilinmiyorsa yıllık akışın standart sapması / ortalama
+VARSAYIM_DEGISKENLIK = YIL_SAPMASI  # geçmiş yıllar bilinmiyorsa
 SEDIMENT_T_M3 = 1.1  # göl tabanına çöken malzemenin kuru birim ağırlığı
 
 
