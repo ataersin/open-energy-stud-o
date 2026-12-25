@@ -14,7 +14,7 @@ const DAR = matchMedia("(max-width: 1399px)");  // bu genişliğin altında sağ
 
 // Bütün ekranlar buradadır, veri girişinin sırasıyla. ek: ayrıntı isteyenin açtığı ekranlar
 export const AGAC = [
-  { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita"], ek: ["ayarlar"] },
+  { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita", "ag"], ek: ["ayarlar"] },
   { id: "su", ad: "Su", simge: "hidroloji", ekranlar: ["hidroloji"], ek: ["yagisakis", "suozellik"] },
   { id: "model", ad: "Santral", simge: "baraj", ekranlar: ["baraj", "suyolu", "turbin", "sebeke"], ek: ["kotlar", "govde", "taskin", "denge", "turbinici", "dinamik"] },
   { id: "piyasa", ad: "Piyasa", simge: "piyasa", ekranlar: ["piyasa"], ek: ["ptf", "karne", "teklif", "gip", "takip"] },
@@ -66,7 +66,7 @@ export function agacCiz() {
       if (g.id !== "model" || p.taslak) return hepsi();
       // Her santral bir daldır; ekranlar yalnız seçili santralin altında açılır
       return [...p.santraller.map((s, i) => h("li", {}, h("button", { class: "dal", "aria-expanded": String(i === u.secili()), onclick: () => u.santralSec(i) }, s.ad), i === u.secili() && h("ul", {}, hepsi()))),
-        !aranan && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralEkle() }, "Aşağıya santral ekle")), !aranan && p.santraller.length > 1 && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralSil() }, "Bu santrali sil"))];
+        !aranan && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralEkle() }, "En alta santral ekle")), !aranan && p.santraller.length > 1 && h("li", {}, h("button", { class: "yaprak ek", onclick: () => u.santralSil() }, "Bu santrali sil"))];
     };
     return h("li", { class: "grup" + (g === aktif ? " aktif" : "") }, h("button", { class: "grup-adi", "aria-expanded": String(grupAcik), onclick: () => { if (acik.has(g.id)) acik.delete(g.id); else acik.add(g.id); agacCiz(); $(`[data-grup=${g.id}]`)?.focus(); }, "data-grup": g.id }, ikon(g.simge), h("span", {}, h("b", {}, g.ad), metin && h("small", { class: tamam === false ? "eksik" : null }, metin))),
       grupAcik && h("ul", {}, yapraklar()));

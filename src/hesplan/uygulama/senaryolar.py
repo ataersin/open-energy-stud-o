@@ -217,6 +217,7 @@ BOLUMLER = {
 }
 # Yazılmamış sayılan değerler. Öbür varsayılanları ekran, karşılaştırmadan önce iki girdide de yazar.
 ESDEGER = [("sabit_dusu", False)]
+GORUNUM = {"sema_yeri", "seri_izi"}  # çizimdeki yer ve iç işaretler girdi değildir
 SERILER = {"fiyat_tl_mwh", "giris_m3s", "can_suyu_m3s", "gecmis_birakilan_m3s"}
 
 
@@ -293,7 +294,7 @@ def _satir(yer, ad, birim, once, sonra) -> dict:
 def _sade(x):
     """Boş kayıt ile hiç yazılmamış alan aynıdır; düşü ayarı yazılmadıysa göl seviyesini izler."""
     if isinstance(x, dict):
-        sade = {k: _sade(v) for k, v in x.items() if (k, v) not in ESDEGER}
+        sade = {k: _sade(v) for k, v in x.items() if (k, v) not in ESDEGER and k not in GORUNUM}
         return {k: v for k, v in sade.items() if v is not None} or None
     if isinstance(x, list):
         return [_sade(v) for v in x] or None

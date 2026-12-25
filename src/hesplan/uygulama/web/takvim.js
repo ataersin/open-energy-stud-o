@@ -52,7 +52,7 @@ function girdi(i = u.secili()) {
 // Akarsudaki bütün santraller, seçili santralin takvimiyle
 export function ortakGirdi() {
   const { gun, baslangic, ptf, ortalama_fiyat_tl_mwh } = girdi();
-  return { gun: Math.min(gun, 7), baslangic, ptf, ortalama_fiyat_tl_mwh, santraller: u.proje().santraller.map((s, i) => { const { ptf: _, ...g } = girdi(i); return i ? { ...g, ulasim_saat: Math.round(s.ulasim_saat ?? 0) } : g; }) };
+  return { gun: Math.min(gun, 7), baslangic, ptf, ortalama_fiyat_tl_mwh, baglantilar: baglar(u.proje()).map((b) => ({ ust: b.ust, alt: b.alt, ulasim_saat: Math.round(b.ulasim_saat) })), santraller: u.proje().santraller.map((_, i) => { const { ptf: _p, ...g } = girdi(i); return g; }) };
 }
 const anahtar = () => u.projeNo() + JSON.stringify(girdi());
 
