@@ -15,14 +15,15 @@ const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1];
 
 // Çukurları doldurur (priority-flood) ve her hücrenin suyunu hangi komşuya verdiğini bulur.
 // sira: alttan yukarıya; her hücrenin alıcısı sirada kendisinden öncedir. Çıkış hücrelerinin alıcısı yoktur (-1).
-// cikis: suyun ağdan çıkabildiği kenar hücreleri (sinirdan). Verilmezse bütün kenar çıkıştır.
+// cikis: suyun ağdan çıkabildiği hücreler (sinirdan, kapaliHavzalar). Verilmezse bütün kenar çıkıştır.
 export function akisYonu(ag, cikis = null) {
   const { z, en, boy } = ag, n = en * boy;
   const dolu = new Float32Array(n), kaynak = new Int32Array(n).fill(-1), sira = new Int32Array(n), gorulen = new Uint8Array(n);
-  // İkili yığın: (yükseklik, giriş sırası)
+  // İkili yığın: (dolmuş yükseklik, gerçek yükseklik, giriş sırası). İkincisi, dolan çukurda suyun yamaçtan
+  // değil vadinin en alçak yerinden geçmesini sağlar.
   const yigin = new Int32Array(n + 1), no = new Uint32Array(n);
   let adet = 0, sayac = 0, k = 0;
-  const once = (a, b) => dolu[a] < dolu[b] || (dolu[a] === dolu[b] && no[a] < no[b]);
+  const once = (a, b) => dolu[a] !== dolu[b] ? dolu[a] < dolu[b] : z[a] !== z[b] ? z[a] < z[b] : no[a] < no[b];
   const ekle = (c) => {
     no[c] = sayac++;
     let i = ++adet;
@@ -45,6 +46,7 @@ export function akisYonu(ag, cikis = null) {
   const kenar = (c) => { if (!gorulen[c] && (!cikis || cikis[c])) { gorulen[c] = 1; dolu[c] = z[c]; ekle(c); } };
   for (let x = 0; x < en; x++) { kenar(x); kenar((boy - 1) * en + x); }
   for (let y = 0; y < boy; y++) { kenar(y * en); kenar(y * en + en - 1); }
+  if (cikis) for (let c = 0; c < n; c++) if (cikis[c]) kenar(c);  // kapalı havzanın dibi ağın içindedir
   while (adet) {
     const c = cikar(), x = c % en, y = (c - x) / en;
     sira[k++] = c;
@@ -84,9 +86,7 @@ export function sinirdan(ag, ust) {
       const n = ust.akis.alici[h];
       if (n < 0) break;
       h = n;
-      const u = ic(h);
-      if (u < -3) break;
-      if (u > derin) { sonuc = false; break; }
+      if (ic(h) > derin) { sonuc = false; break; }  // dışarı çıksa da ağa geri dönen akarsu burada çıkmış sayılmaz
     }
     bellek.set(c, sonuc);
     return sonuc;
@@ -103,17 +103,53 @@ export function sinirdan(ag, ust) {
   for (let x = 0; x < en; x++) { kenar(x, 0); kenar(x, boy - 1); }
   for (let y = 1; y < boy - 1; y++) { kenar(0, y); kenar(en - 1, y); }
   if (!cikis.includes(1)) cikis[enAlcak] = 1;
-  const ek = [];
-  for (const [u, c] of giren) {
-    let km2 = 0;
-    const ux = u % U.en, uy = Math.floor(u / U.en);
-    for (let d = 0; d < 8; d++) {
-      const a = ux + DX[d], b = uy + DY[d], m = b * U.en + a;
-      if (a >= 0 && b >= 0 && a < U.en && b < U.boy && ust.akis.alici[m] === u && ic(m) < 0) km2 += ust.alan[m];
-    }
-    if (km2) ek.push([c, km2]);
+  return { cikis, giren: [...giren], derinlik: ic };
+}
+
+// Suyu denize ulaşmayan havzaların en alçak yerleri: [enlem, boylam]. Çukur doldurma, bu havzaları taşırıp yandaki nehre
+// bağlar; Tuz Gölü ve Konya Ovası Kızılırmak'ın alanını 45.000 km2'den çok büyütüyordu. Bu noktalarda su ağdan çıkar.
+const KAPALI = [
+  [38.72, 33.38], [37.5, 33.75], [38.52, 31.42], [38.6, 42.85], [37.72, 30.17], [37.83, 29.87], [37.7, 45.3],
+];
+function kapaliHavzalar(ag, cikis) {
+  const { en, boy } = ag, s = cikis ?? new Uint8Array(en * boy);
+  if (!cikis) { for (let x = 0; x < en; x++) s[x] = s[(boy - 1) * en + x] = 1; for (let y = 0; y < boy; y++) s[y * en] = s[y * en + en - 1] = 1; }
+  for (const [e, b] of KAPALI) {
+    const x = Math.floor(pikselX(b, ag.zoom) - ag.x0), y = Math.floor(pikselY(e, ag.zoom) - ag.y0);
+    if (x > 0 && y > 0 && x < en - 1 && y < boy - 1) s[y * en + x] = 1;
   }
-  return { cikis, ek };
+  return s;
+}
+
+// İnce ağın akışı ve toplama alanları; ust: bir üstteki kaba ağın aynı sonucu.
+// Dışarıdan gelen su, kaba ağın toplama alanından içeride zaten bulunan su çıkarılarak bulunur. Kenar boyunca kıvrılan
+// akarsu ağa birden çok kez girer; çıkarma yapılmazsa her girişte bütün havzası yeniden sayılır.
+export function suYolu(ag, ust = null) {
+  if (!ust) { const akis = akisYonu(ag, kapaliHavzalar(ag, null)); return { ag, akis, alan: birikenAlan(ag, akis) }; }
+  const s = sinirdan(ag, ust), akis = akisYonu(ag, kapaliHavzalar(ag, s.cikis)), U = ust.ag, k = 2 ** (U.zoom - ag.zoom), giris = new Map(s.giren), kabaKm2 = new Float64Array(U.boy);
+  for (let y = 0; y < U.boy; y++) kabaKm2[y] = (satirBoyu(U, y) / 1000) ** 2;
+  const kaba = (c) => Math.floor((ag.y0 + Math.floor(c / ag.en) + 0.5) * k - U.y0) * U.en + Math.floor((ag.x0 + c % ag.en + 0.5) * k - U.x0);
+  const icinde = Uint8Array.from({ length: U.en * U.boy }, (_, c) => s.derinlik(c) >= 0 ? 1 : 0), cikislar = [];
+  s.cikis.forEach((v, c) => { if (v && akis.alici[c] < 0) cikislar.push([c, kaba(c)]); });
+  let ek = [], alan = null;
+  for (let tur = 0; tur < 6; tur++) {
+    alan = birikenAlan(ag, akis, ek);
+    if (tur && !giris.size) break;
+    const cikan = new Map(), su = new Float64Array(U.en * U.boy), yeni = [];
+    if (tur) for (const [c, u] of cikislar) cikan.set(u, (cikan.get(u) ?? 0) + alan[c]);
+    for (let i = ust.akis.sira.length - 1; i >= 0; i--) {
+      const u = ust.akis.sira[i], h = ust.akis.alici[u];
+      if (icinde[u]) su[u] += kabaKm2[Math.floor(u / U.en)];
+      const c = giris.get(u);
+      if (c !== undefined && ust.alan[u] > su[u]) { yeni.push([c, ust.alan[u] - su[u]]); su[u] = ust.alan[u]; }
+      if (h >= 0) su[h] += Math.max(0, su[u] - (cikan.get(u) ?? 0));
+    }
+    const fark = yeni.reduce((t, [, v], i) => t + Math.abs(v - (ek[i]?.[1] ?? 0)), 0), toplam = yeni.reduce((t, [, v]) => t + v, 0);
+    ek = yeni;
+    if (tur && fark <= 0.001 * toplam) break;
+    alan = birikenAlan(ag, akis, ek);
+  }
+  return { ag, akis, alan };
 }
 
 // Her hücreden geçen suyun toplandığı alan, km2. ek: ağın dışından gelen su, [hücre, km2]
@@ -123,6 +159,47 @@ export function birikenAlan(ag, akis, ek = []) {
   for (const [c, km2] of ek) alan[c] += km2;
   for (let i = akis.sira.length - 1; i >= 0; i--) { const c = akis.sira[i], h = akis.alici[c]; if (h >= 0) alan[h] += alan[c]; }
   return alan;
+}
+
+// Akarsu yatağı düzeltilmiş yükseklik. Uydu verisi dar boğazda yamacı yatağın üstüne taşır; vadiyi olmayan bir set
+// kapatıyor görünür ve göl orada durur. Akarsu aşağıya doğru yükselemeyeceği için, en az `esik_km2` alanın suyunu
+// taşıyan her hücre, üstündeki en alçak yatak kotuna indirilir. Yamaçlara dokunulmaz.
+// Verideki tek tük derin hatalar yatağı aşağı çekmesin diye, bir kot ancak aşağıya doğru beş hücre sürerse sayılır.
+export function yatakKotu(ag, akis, alan, esik_km2 = 1) {
+  const z = Float32Array.from(ag.z), { en } = ag, { sira, alici } = akis, yatak = new Float32Array(z.length).fill(Infinity);
+  for (let i = sira.length - 1; i >= 0; i--) {
+    const c = sira[i], h = alici[c];
+    if (alan[c] < esik_km2) continue;
+    let q = ag.z[c];
+    for (let k = 0, m = h; k < 4 && m >= 0; k++, m = alici[m]) q = Math.max(q, ag.z[m]);
+    yatak[c] = Math.min(yatak[c], q);
+    z[c] = Math.min(z[c], yatak[c]);
+    if (h < 0) continue;
+    yatak[h] = Math.min(yatak[h], yatak[c]);
+    // Çapraz adımda köşedeki iki hücreden alçak olanı da açılır; göl yalnız kenar komşusundan yayılır
+    const dx = h % en - c % en, dy = Math.floor(h / en) - Math.floor(c / en);
+    if (dx && dy) { const a = ag.z[c + dx] <= ag.z[c + dy * en] ? c + dx : c + dy * en; z[a] = Math.min(z[a], yatak[c]); }
+  }
+  return z;
+}
+
+// Yatağın yükseklik verisinde göründüğü en yakın yer: akarsu boyunca iki yöne en çok `adim` hücre aranır. Boğaz veride
+// kapalıysa (ham kot yataktan `fark` m'den çok yüksek) baraj ekseni orada anlamsız kısa çıkar. Bulunamazsa -1.
+export function acikYatak(ag, akis, alan, yatak, c, adim = 40, fark = 10) {
+  const acik = (h) => ag.z[h] - yatak[h] <= fark;
+  let alt = c, ust = c;
+  for (let i = 0; i <= adim; i++) {
+    if (ust >= 0 && acik(ust)) return ust;
+    if (alt >= 0 && acik(alt)) return alt;
+    if (alt >= 0) alt = akis.alici[alt];
+    if (ust >= 0) {  // en çok su getiren komşu
+      const x = ust % ag.en, y = Math.floor(ust / ag.en);
+      let en = -1;
+      for (let d = 0; d < 8; d++) { const a = x + DX[d], b = y + DY[d], m = b * ag.en + a; if (a >= 0 && b >= 0 && a < ag.en && b < ag.boy && akis.alici[m] === ust && (en < 0 || alan[m] > alan[en])) en = m; }
+      ust = en >= 0 && alan[en] > 0.5 * alan[c] ? en : -1;
+    }
+  }
+  return -1;
 }
 
 // Tıklanan yerin yakınındaki en büyük akarsu hücresi; hedef verilirse toplama alanı ona en yakın olan hücre

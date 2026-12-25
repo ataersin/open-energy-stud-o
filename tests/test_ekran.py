@@ -1612,6 +1612,35 @@ def test_araziye_uymayan_baraj_modele_aktarilmaz(sayfa, monkeypatch, sorun, meti
     expect(yaprak(sayfa, "harita")).to_have_attribute("aria-current", "page")
 
 
+def test_golun_seviyesi_dolmasi_ve_buharlasmasi(sayfa, monkeypatch):
+    monkeypatch.setattr(cevrim_ici, "karo", vadi_karosu)
+    p = proje() | {"harita": {"barajlar": [harita_baraji("Tek", 35.0, 500)]}}
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: p)
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "harita")
+    kart = sayfa.locator("#gol-karti")
+    expect(kart.locator("#gol-dolum tbody tr")).to_have_count(3)
+    expect(kart.locator("#gol-seviye")).to_contain_text("30,0 m su: 2,5 hm³")
+    # 5 m3/s'den can suyu 0,5 çıkınca ekimde günde 0,389 hm3 gelir; 2,5 hm3 yedinci günde dolar
+    expect(kart.locator("#gol-dolum tbody tr").nth(1)).to_contain_text("7 gün")
+    # Su yarıya inince hacim eğriden okunur, haritadaki göl küçülür (dere kotu 500 m, 15 m su)
+    kart.get_by_label("Göldeki su seviyesi").evaluate(
+        "(e) => { e.value = 50; e.dispatchEvent(new Event('input')); }"
+    )
+    expect(kart.locator("#gol-seviye")).to_contain_text("15,0 m su: 0,45 hm³")
+    kart.get_by_label("Su tutmaya başlanan ay").select_option(label="Temmuz")
+    expect(kart).to_contain_text("Kapaklar temmuz başında kapanır")
+    # Aktarımda gölün net kaybı akıştan düşülür
+    sayfa.get_by_role("button", name="Modele aktar").click()
+    sayfa.locator("dialog").get_by_role("button", name="Modeli kur").click()
+    expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
+    t = sayfa.evaluate("async () => (await import('./ekranlar.js')).tesis()")
+    assert any(t["gol_kaybi_m3s"])
+    assert t["akis_m3s"] == pytest.approx([5 - k for k in t["gol_kaybi_m3s"]], rel=1e-3)
+    ekrana_git(sayfa, "su", "hidroloji")
+    expect(sayfa.locator("#akis-nasil")).to_contain_text("Gölün kaybını düşer")
+
+
 def degerlerle_basla(sayfa):
     sayfa.get_by_role("button", name="HES Planlayıcı").click()
     sayfa.get_by_role("button", name="Konum olmadan, değerlerle başla").click()
