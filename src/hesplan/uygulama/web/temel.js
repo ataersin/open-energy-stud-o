@@ -71,7 +71,7 @@ export function oneriler(ekran, i = u.secili()) {
 }
 async function yagistanDagit(i) {
   const t = tesis(i), a = await u.beklerken(iklimBicimi(t.konum));
-  u.degistir(() => { t.akis_m3s = olcekle(a.bicim, ort(t.akis_m3s)); t.yagis_mm = a.yagis; delete t.rejim; delete t.sureklilik_m3s; akisiYaz(i); });
+  u.degistir(() => { t.akis_m3s = olcekle(a.bicim, ort(t.akis_m3s)); t.yagis_mm = a.yagis; delete t.rejim; delete t.sureklilik_m3s; delete t.gunluk_degisim; akisiYaz(i); });
 }
 async function iklimBicimi(konum) {  // yağış, akışın mevsimlere dağılımını verir; büyüklük ortalamaya uydurulur
   const k = await u.istek("iklim", konum), a = await u.istek("akis", { yagis_mm: k.yagis_mm, sicaklik: k.sicaklik, olcum_kotu: k.kot_m, hedef_kot: k.kot_m, enlem: konum.enlem, alan_km2: 1000 });

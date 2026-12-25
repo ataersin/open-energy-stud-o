@@ -1227,9 +1227,12 @@ def test_konumsuz_yeni_santral_adim_adim(sayfa):
     # Boru kaybından sonra da istenen güç çıkar
     expect(sayfa.locator("[data-grup=model]")).to_contain_text("12 MW")
     # Alttaki düğme veri ekranlarını birer birer, menüdeki sırayla açar
-    for ekran in ("hidroloji", "baraj", "suyolu", "turbin", "sebeke", "piyasa", "izin"):
+    sirali = ("hidroloji", "baraj", "suyolu", "turbin", "sebeke", "piyasa", "izin")
+    for no, ekran in enumerate(sirali, start=2):
         sayfa.locator(".adim-cubugu .ana").click()
         expect(yaprak(sayfa, ekran)).to_have_attribute("aria-current", "page")
+        # Ağaç, sayfadan önce yenilenir; eski sayfanın düğmesine basılmasın
+        expect(sayfa.locator(".adim-cubugu")).to_contain_text(f"{no} / 8")
     sayfa.locator(".adim-cubugu .ana").click()
     expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
     # Tahmin edilen değer elle değişince artık tahmin sayılmaz
@@ -1883,3 +1886,21 @@ def test_csv_serisi_baglanti_degisince_ezilmez(sayfa):
     _, sonra = seriler()
     assert sonra["giris_m3s"] == once["giris_m3s"]
     assert sonra["can_suyu_m3s"] == [4.25] * len(once["giris_m3s"])
+
+
+def test_karlilik_bolgenin_gunluk_akisini_kullanir(sayfa):
+    main, uretim = sayfa.locator("main"), {}
+    for bolge in ("duz", "guneydogu"):
+        ekrana_git(sayfa, "model", "hidroloji")
+        main.get_by_label("Aylara dağılım").select_option(bolge)
+        ekrana_git(sayfa, "ekonomi", "fizibilite")
+        expect(main).to_contain_text(
+            {"duz": "Akış yıl boyunca aynı kabul edildi", "guneydogu": "bölgedeki akarsulardan"}[
+                bolge
+            ],
+            timeout=30_000,
+        )
+        uretim[bolge] = main.locator(".olculer").first.inner_text()
+    assert uretim["duz"] != uretim["guneydogu"]
+    ekrana_git(sayfa, "model", "hidroloji")
+    expect(main.get_by_label("Aylara dağılım")).to_have_value("guneydogu")

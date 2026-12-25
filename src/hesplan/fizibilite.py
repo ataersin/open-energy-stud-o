@@ -15,6 +15,7 @@ from scipy.optimize import linprog
 from hesplan import fiyat, su_yolu
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.ekonomi import Proje, degerlendir, karlilik
+from hesplan.gunluk_akis import AY, AY_SON, ay_ici_degisim, gunlere_dagit, yil_paylari
 from hesplan.havza import hat_kaybi
 from hesplan.kuyruksuyu import Dere, dere_denetle, dere_derinligi
 from hesplan.makine import boru_kaybi_m, kuyruksuyundan_bagimsiz, santral_gucu_mw
@@ -29,8 +30,6 @@ from hesplan.uniteler import (
 
 ADIM_SAAT = 3  # yıl bu adımla planlanır
 DUSU_TURU = 6  # değişken düşüde en çok yeniden çözüm
-AY_SON = (31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365)
-AY = np.repeat(np.arange(12), np.diff((0, *AY_SON)))  # 365 günün ayı
 CELIK_GERILMESI_PA = 140e6
 CELIK_KG_M3 = 7850
 PURUZLULUK_MM = 0.1
@@ -418,10 +417,30 @@ def _kur(g: dict) -> float:
 
 def _girdi(g: dict):
     akis = ay_serisi(g["akis_m3s"])
+    if (cv := ay_ici_degisim(g.get("akis_degisim"))) is not None:
+        akis = gunlere_dagit(akis, cv)
     ort = float(akis.mean())
     can = np.minimum(akis, g.get("can_suyu_orani", 0.1) * ort)
     yil_f, kaynak = yil_fiyati(g.get("ptf"), g.get("ortalama_fiyat_tl_mwh"))
     return akis, can, yil_f, kaynak
+
+
+def _yillar(g: dict) -> list[tuple[float, float]]:
+    """Üretimin ortalandığı yıllar: (akış katı, payı). Akış değişimi verilmemişse tek normal yıl."""
+    return yil_paylari(g.get("yil_katlari")) if g.get("akis_degisim") else [(1.0, 1.0)]
+
+
+def _yil_carpani(yillar, uretim) -> tuple[float, float]:
+    """Kurak, normal ve sulu yılların ortalama enerjisi ve geliri / normal yılınki.
+
+    uretim(kat): akışı kat kadar olan yılın (enerji, gelir) çifti."""
+    if len(yillar) == 1:
+        return 1.0, 1.0
+    degerler = [(pay, uretim(kat)) for kat, pay in yillar]
+    normal = degerler[0][1]  # ilk sıradaki normal yıl
+    return tuple(
+        sum(p * x[i] for p, x in degerler) / normal[i] if normal[i] else 1.0 for i in (0, 1)
+    )
 
 
 @dataclass(frozen=True)
@@ -695,7 +714,30 @@ def fizibilite(g: dict) -> dict:
         guc = egri.uret(plan)
         return plan, guc, *_aylik(plan, guc)
 
-    y, guc, enerji, ham_gelir = planla_yil()
+    yillar = _yillar(g)
+    planlar, sigmayan = {1.0: planla_yil()}, []
+
+    def yil(kat):
+        if kat not in planlar:
+            try:
+                planlar[kat] = planla_yil(kat)
+            except SavakYetmez:
+                # Yalnız duyarlılıkta denenen çok sulu yıl: üretim en sulu hesaplanan yılınki sayılır
+                en_sulu = max(k for k, _ in yillar)
+                if len(yillar) == 1 or kat <= en_sulu:
+                    raise
+                sigmayan.append(kat)
+                planlar[kat] = yil(en_sulu)
+        return planlar[kat]
+
+    y = yil(1.0)[0]  # göl ve suyun değeri normal yıldan gösterilir
+
+    def ortala(deger, x_akis=1.0):
+        return sum(pay * deger(*yil(kat * x_akis)) for kat, pay in yillar)
+
+    enerji, ham_gelir = ortala(lambda p, w, e, t: e), ortala(lambda p, w, e, t: t)
+    guc = ortala(lambda p, w, e, t: w)
+    savak, hacim = ortala(lambda p, *_: p["savak_hm3"]), ortala(lambda p, *_: p["hacim"])
     kalemler = maliyet(g, o, o["debi"], o["cap"], mw)
     birim = BIRIM | {a: v for a, v in (g.get("birim") or {}).items() if v is not None}
     yatirim = sum(x for _, x in kalemler) * kur
@@ -717,8 +759,9 @@ def fizibilite(g: dict) -> dict:
         return degerlendir(p).npv_tl
 
     def akisla(kat):
-        _, _, e_kat, g_kat = planla_yil(kat)
-        return e_kat.sum() / enerji.sum(), g_kat.sum() / ham_gelir.sum()
+        """Bütün yılların akışı kat kadar olunca ortalama enerji ve gelirin oranı."""
+        e_kat, g_kat = (ortala(lambda *x, i=i: x[i].sum(), kat) for i in (2, 3))
+        return e_kat / enerji.sum(), g_kat / ham_gelir.sum()
 
     tornado = [
         ("Fiyat, %20", npv(x_gelir=0.8), npv(x_gelir=1.2)),
@@ -740,14 +783,17 @@ def fizibilite(g: dict) -> dict:
         "ortalama_satis_tl_mwh": float(gelir.sum() / enerji.sum()) if enerji.sum() > 0 else None,
         "ortalama_fiyat_tl_mwh": float(yil_f.mean()),
         "fiyat_kaynagi": kaynak,
-        "savak_orani": float(y["savak_hm3"].sum()) / gelen if gelen > 0 else 0.0,
-        "calisma_saati": y["saat"],
+        "savak_orani": float(savak.sum()) / gelen if gelen > 0 else 0.0,
+        "calisma_saati": ortala(lambda p, *_: p["saat"]),
+        "yillar": yillar,
+        # Akış duyarlılığında savağın geçiremediği yılın akış katı; o yılın üretimi vekildir
+        "savak_yetmeyen_kat": min(sigmayan, default=None),
         "aylik": {
             "enerji_mwh": enerji.tolist(),
             "gelir_tl": gelir.tolist(),
-            "savak_hm3": y["savak_hm3"].tolist(),
+            "savak_hm3": savak.tolist(),
             "gelen_hm3": (np.bincount(AY, akis, 12) * 0.0864).tolist(),
-            "hacim_hm3": y["hacim"].tolist(),
+            "hacim_hm3": hacim.tolist(),
         },
         "hacim_gun": y["hacim_gun"].tolist(),
         "saatlik_guc_mw": _saat_dagilimi(guc, 24 // ADIM_SAAT).tolist(),
@@ -771,10 +817,30 @@ def tasarim(g: dict) -> dict:
 
     Tarama yaklaşıktır: her türbin debisinde su planı tek çapla çözülür, öteki çaplar aynı planla
     değerlendirilir. Bu plan her çapta uygulanabilir olduğundan bulunan NPV gerçeğinden yüksek olamaz.
+    Kurak ve sulu yılın etkisi taramada sabit düşüyle yaklaşık bulunur (0040).
     Sonra en iyi TAM_ADAY aday kendi eğrisiyle yeniden çözülür (`tam`)."""
     o, kur, oran = _oku(g), _kur(g), _oran(g)
     akis, can, yil_f, _ = _girdi(g)
     isletme_orani = (BIRIM | (g.get("birim") or {}))["isletme_orani"]
+    yillar = _yillar(g)
+
+    def planla(debi, egri, kayip, rez, egri_dusu, tam=False):
+        """Normal yılın planı ve öbür yılların etkisi. Taramada bu etki sabit düşüyle bulunur."""
+
+        def plan(kat, h):
+            q = akis * kat
+            can_kat = np.minimum(q, can)
+            with _yil_adi(kat):
+                return _yil_plani(debi, rez, q, can_kat, yil_f, h, kayip, egri, g["santral"])
+
+        normal = plan(1.0, egri_dusu)
+
+        def uretim(kat):
+            h = egri_dusu if tam else None
+            p = normal if kat == 1 and h is egri_dusu else plan(kat, h)
+            return [float(x.sum()) for x in _aylik(p, egri.uret(p))]
+
+        return normal | {"carpan": _yil_carpani(yillar, uretim)}
 
     def npv(debi, cap, plan, o2, g2):
         egri = _guc(o2, debi, cap, g2)
@@ -783,7 +849,8 @@ def tasarim(g: dict) -> dict:
         mw = egri.mw
         yatirim = sum(x for _, x in maliyet(g2, o2, debi, cap, mw)) * kur
         aylik = _aylik(plan, egri.uret(plan))
-        enerji, gelir = float(aylik[0].sum()), float(aylik[1].sum()) * oran
+        enerji, gelir = (float(x.sum()) * c for x, c in zip(aylik, plan["carpan"], strict=True))
+        gelir *= oran
         if enerji <= 0:
             return None
         e = degerlendir(_ekonomi(g2, yatirim, enerji, gelir, yatirim * isletme_orani))
@@ -802,7 +869,7 @@ def tasarim(g: dict) -> dict:
     ort = float(akis.mean())
     if g.get("yer"):  # yalnız yere göre öneri: yükseklik ve güç birlikte
         debiler = sorted({_yuvarla(ort * x) for x in (0.7, 1, 1.6, 2.5)})
-        return {"yer": _yer_tara(g, o, akis, can, yil_f, npv, debiler), "ortalama_m3s": ort}
+        return {"yer": _yer_tara(g, o, planla, npv, debiler), "ortalama_m3s": ort}
     debiler = {_yuvarla(ort * x) for x in (0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4)}
     debiler = sorted({d for d in debiler if abs(d / o["debi"] - 1) > 0.05} | {o["debi"]})
     # Kayıp her debide şimdiki boruda olduğu kadar alınır; güç sonra gerçek çapla hesaplanır
@@ -815,9 +882,7 @@ def tasarim(g: dict) -> dict:
         if e is None:
             continue
         try:
-            planlar[d] = _yil_plani(
-                d, g["rezervuar"], akis, can, yil_f, dusu, kayip, e, g["santral"]
-            )
+            planlar[d] = planla(d, e, kayip, g["rezervuar"], dusu)
         except SavakYetmez:
             if d == o["debi"]:
                 raise
@@ -838,32 +903,33 @@ def tasarim(g: dict) -> dict:
         ]
     if not noktalar:
         raise SenaryoHatasi("Denenen hiçbir boyutta üretim çıkmadı")
-    for i in sorted(range(len(noktalar)), key=lambda i: -noktalar[i]["npv_tl"])[:TAM_ADAY]:
-        d, c = noktalar[i]["debi_m3s"], noktalar[i]["cap_m"]
-        plan = _yil_plani(
-            d,
-            g["rezervuar"],
-            akis,
-            can,
-            yil_f,
-            dusu,
-            _kayip(o, d, c),
-            _guc(o, d, c, g),
-            g["santral"],
-        )
-        # Değişken düşüde çözüm yereldir; taramanın planı daha iyi çıkarsa o kalır
-        noktalar[i] = max(npv(d, c, plan, o, g), noktalar[i], key=lambda n: n["npv_tl"]) | {
-            "tam": True
-        }
-    en_iyi = max((n for n in noktalar if n["tam"]), key=lambda n: n["npv_tl"])
+    kesin_yil = len(yillar) > 1  # kurak ve sulu yıl da adayın kendi eğrisi ve düşüsüyle çözülür
+
+    def tam_coz(d, c):
+        plan = planla(d, _guc(o, d, c, g), _kayip(o, d, c), g["rezervuar"], dusu, tam=True)
+        return npv(d, c, plan, o, g) | {"tam": True}
+
+    adaylar = sorted(range(len(noktalar)), key=lambda i: -noktalar[i]["npv_tl"])[:TAM_ADAY]
+    for i in adaylar:
+        n = tam_coz(noktalar[i]["debi_m3s"], noktalar[i]["cap_m"])
+        # Değişken düşüde çözüm yereldir; aynı yıllarda taramanın planı daha iyi çıkarsa o kalır
+        if not kesin_yil and noktalar[i]["npv_tl"] > n["npv_tl"]:
+            n = noktalar[i] | {"tam": True}
+        noktalar[i] = n
     simdiki = None
     if o["debi"] in planlar:  # tarama planı zaten bu çapla çözüldü
         simdiki = npv(o["debi"], o["cap"], planlar[o["debi"]], o, g)
+        if simdiki and kesin_yil:
+            simdiki = tam_coz(o["debi"], o["cap"])
+            for i, n in enumerate(noktalar):  # şimdiki boyut da kesin kıyasa girer
+                if (n["debi_m3s"], n["cap_m"]) == (o["debi"], o["cap"]):
+                    noktalar[i] = simdiki
+    en_iyi = max((n for n in noktalar if n["tam"]), key=lambda n: n["npv_tl"])
     return {
         "noktalar": noktalar,
         "en_iyi": en_iyi,
         "simdiki": simdiki,
-        "yukseklik": _yukseklik_tara(g, o, akis, can, yil_f, npv),
+        "yukseklik": _yukseklik_tara(g, o, planla, npv),
     }
 
 
@@ -907,9 +973,7 @@ def su_yolu_incele(g: dict) -> dict:
     return su_yolu.incele(girdi | ek) | {"kalinlik_mm": kalinlik}
 
 
-def _yukseklik_tara(
-    g, o, akis, can, yil_f, npv, debi=None, cap=None, paylar=None, tipler=None
-) -> list[dict]:
+def _yukseklik_tara(g, o, planla, npv, debi=None, cap=None, paylar=None, tipler=None) -> list[dict]:
     """Baraj alçaldıkça düşü, hacim ve gövde birlikte küçülür. Haritadaki eğrinin üstüne çıkılmaz."""
     baraj = g.get("baraj") or {}
     egri, h = baraj.get("egri"), baraj.get("yukseklik_m")
@@ -950,7 +1014,7 @@ def _yukseklik_tara(
         if e is None:
             continue
         try:
-            plan = _yil_plani(debi, rez, akis, can, yil_f, dusu(alt, ust), kayip, e, g["santral"])
+            plan = planla(debi, e, kayip, rez, dusu(alt, ust))
         except SavakYetmez:
             continue
         denenen = []
@@ -964,7 +1028,7 @@ def _yukseklik_tara(
     return sonuc
 
 
-def _yer_tara(g, o, akis, can, yil_f, npv, debiler) -> list[dict]:
+def _yer_tara(g, o, planla, npv, debiler) -> list[dict]:
     """Her baraj yüksekliği için en iyi güç ve gövde tipi. Arazi eğrisi yoksa V vadi kabulü."""
     baraj = g.get("baraj") or {}
     h = baraj.get("yukseklik_m")
@@ -981,7 +1045,7 @@ def _yer_tara(g, o, akis, can, yil_f, npv, debiler) -> list[dict]:
         # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
         cap = o["cap"] and round(o["cap"] * math.sqrt(debi / o["debi"]), 2)
         for x in _yukseklik_tara(
-            g | {"baraj": baraj}, o, akis, can, yil_f, npv, debi, cap, paylar, ("beton", "dolgu")
+            g | {"baraj": baraj}, o, planla, npv, debi, cap, paylar, ("beton", "dolgu")
         ):
             onceki = en_iyi.get(x["yukseklik_m"])
             if onceki is None or x["npv_tl"] > onceki["npv_tl"]:

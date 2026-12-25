@@ -141,6 +141,7 @@ kadarına ulaşılacağına dair sizin varsayımınızdır.
 - [Eksik değerlerin hesabı ve tahmini](docs/kararlar/0036-eksik-deger-onerileri.md)
 - [Adım adım veri girişi ve tek Çalıştır düğmesi](docs/kararlar/0037-adim-adim-veri-girisi.md)
 - [Kolları birleşen akarsular ve santral ağı](docs/kararlar/0039-havza-agi.md)
+- [Taşkın ve kurak günleri olan günlük akış](docs/kararlar/0040-gunluk-akis.md)
 - [Yol haritası](docs/yol-haritasi.md)
 
 ## Geliştirme

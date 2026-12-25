@@ -16,9 +16,11 @@ import urllib.request
 from datetime import UTC, date, datetime
 from importlib.resources import files
 from itertools import pairwise
+from statistics import pvariance
 
 from hesplan.denetim import SenaryoHatasi
 from hesplan.fizibilite import ay_serisi
+from hesplan.gunluk_akis import EN_BUYUK_DEGISIM
 from hesplan.havza import AY_GUN, hat_kaybi
 from hesplan.risk import yil_katlari
 from hesplan.uygulama import depo
@@ -232,11 +234,12 @@ def model_debisi(enlem: float, boylam: float) -> dict:
 
 
 def debi_coz(veri: dict) -> dict:
-    aylar, hepsi = [[] for _ in range(12)], []
+    aylar, hepsi, yil_ay = [[] for _ in range(12)], [], {}
     try:
         for gun, q in zip(veri["daily"]["time"], veri["daily"]["river_discharge"], strict=True):
             if q is not None:
                 aylar[int(gun[5:7]) - 1].append(q)
+                yil_ay.setdefault(gun[:7], []).append(q)
                 hepsi.append(q)
     except (KeyError, TypeError, ValueError):
         raise SenaryoHatasi("GloFAS beklenen biçimde yanıt vermedi") from None
@@ -244,11 +247,17 @@ def debi_coz(veri: dict) -> dict:
         raise SenaryoHatasi("GloFAS'ta bu yer için akarsu debisi yok")
     debi = [sum(a) / len(a) for a in aylar]
     hepsi.sort(reverse=True)
+    # Ay içi iniş çıkış: her yılın o ayında standart sapma / ortalama, yılların kareli ortalaması
+    kare = [[] for _ in range(12)]
+    for ay, q in yil_ay.items():
+        ort = sum(q) / len(q)
+        kare[int(ay[5:7]) - 1].append(pvariance(q, ort) / ort**2 if ort > 0 else 0.0)
     return {
         "debi_m3s": debi,
         "ortalama_m3s": sum(d * g for d, g in zip(debi, AY_GUN, strict=True)) / sum(AY_GUN),
         # Debi süreklilik eğrisi: günlük debilerin büyükten küçüğe %0, %1, ... %100 noktaları
         "sureklilik_m3s": [hepsi[round(i / 100 * (len(hepsi) - 1))] for i in range(101)],
+        "gunluk_degisim": [min(EN_BUYUK_DEGISIM, math.sqrt(sum(k) / len(k))) for k in kare],
     }
 
 
