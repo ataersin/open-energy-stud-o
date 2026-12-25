@@ -59,3 +59,13 @@ def test_gol_kendi_barajina_verilir():
     ]
     liste.gol_alanlari(barajlar, [(48.0, alt, "Alt Barajı Gölü"), (23.0, ust, None)])
     assert [b[6] for b in barajlar] == [48.0, 23.0, None, None]
+
+
+def test_siniri_gecen_su_alinir():
+    bati, guney, dogu, kuzey = liste.KUTU
+    orta = (guney + kuzey) / 2
+    assert liste.kutuda(bati - 0.1, orta, bati + 0.2, orta + 0.1)  # batıdan giren ırmak
+    assert liste.kutuda(dogu - 0.1, guney - 0.3, dogu + 0.4, guney + 0.1)  # köşedeki göl
+    assert liste.kutuda(bati - 1, guney - 1, dogu + 1, kuzey + 1)  # kutuyu içine alan
+    assert not liste.kutuda(bati - 0.3, orta, bati - 0.1, orta + 0.1)
+    assert not liste.kutuda(bati + 1, kuzey + 0.1, bati + 2, kuzey + 0.2)

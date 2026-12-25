@@ -22,12 +22,17 @@
   <label>Çalışma türü <select id="yol-sec"></select></label>
   <label id="santral-kutu">Santral <select id="santral-sec"></select></label>
   <label>Senaryo <select id="senaryo-sec"></select></label>
-  <button id="durdur" hidden>Durdur</button>
-  <button id="calistir" class="ana">Planı hesapla</button>
   <button id="panel-dugme" aria-controls="panel" aria-expanded="false">Denetim</button>
 </div>
 <div id="govde">
-  <nav aria-label="Proje ağacı"></nav>
+  <nav aria-label="Proje ağacı">
+    <div id="hesap" role="group" aria-label="Hesap">
+      <label for="hesap-sec">Ne hesaplansın?</label>
+      <select id="hesap-sec"></select>
+      <button id="calistir" class="ana">Çalıştır</button>
+      <button id="durdur" hidden>Durdur</button>
+    </div>
+  </nav>
   <main tabindex="-1"></main>
   <div id="panel-kulp" role="separator" aria-orientation="vertical" aria-label="Sağ panelin genişliği" tabindex="0"></div>
   <aside id="panel" aria-label="Sağ panel"></aside>

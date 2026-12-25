@@ -6,8 +6,10 @@ import functools
 import json
 import os
 import re
+import struct
 import threading
 import time
+import zlib
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,7 +21,7 @@ from test_yagis_akis import veri as yagis_akis_verisi
 from hesplan.denetim import SenaryoHatasi
 from hesplan.makine import kurulu_guc_mw
 from hesplan.senaryo import Santral
-from hesplan.uygulama import epias, model
+from hesplan.uygulama import cevrim_ici, epias, model, pencere
 from hesplan.uygulama import sunucu as sunucu_modulu
 from hesplan.uygulama.sunucu import Sunucu
 
@@ -103,6 +105,8 @@ def ekrana_git(p, grup, ekran):
     """Sol ağaçta grubu açar, ekranı seçer."""
     if p.locator(f"[data-grup={grup}]").get_attribute("aria-expanded") == "false":
         p.locator(f"[data-grup={grup}]").click()
+    if not yaprak(p, ekran).count():  # ayrıntı ekranları "İsteğe bağlı" satırının altındadır
+        p.locator(f"[data-ek={grup}]").click()
     yaprak(p, ekran).click()
     expect(yaprak(p, ekran)).to_have_attribute("aria-current", "page")
 
@@ -334,14 +338,12 @@ def ekran_kodlari(p):
 
 def test_butun_ekranlar_agacta_ve_aciliyor(sayfa):
     agac = sayfa.evaluate(
-        "async () => (await import('/kabuk.js')).AGAC.flatMap((g) => g.ekranlar.map((e) => [g.id, e]))"
+        "async () => (await import('/kabuk.js')).AGAC.flatMap((g) => [...g.ekranlar, ...g.ek].map((e) => [g.id, e]))"
     )
-    # Başlangıç ekranı "HES Planlayıcı" düğmesinden, sihirbaz başlangıç ekranından açılır
-    assert sorted(e for _, e in agac) == sorted(
-        set(ekran_kodlari(sayfa)) - {"baslangic", "sihirbaz"}
-    )
+    # Başlangıç ekranı "HES Planlayıcı" düğmesinden açılır
+    assert sorted(e for _, e in agac) == sorted(set(ekran_kodlari(sayfa)) - {"baslangic"})
     saatlik_coz(sayfa)
-    ekrana_git(sayfa, "proje", "genel")
+    ekrana_git(sayfa, "model", "turbin")
     sayfa.locator("main").get_by_label("En yüksek verim").fill("80")
     sayfa.keyboard.press("Tab")
     saatlik_coz(sayfa)  # karşılaştırma ekranı iki simülasyon ister
@@ -389,7 +391,7 @@ def test_girdi_degisince_sonuc_eski_gorunur(sayfa):
     expect(sayfa.locator("#sonuc-durumu")).to_have_text("Güncelliğini yitirdi")
     expect(sayfa.locator("#senaryo-sec")).to_contain_text("(eski sonuç)")
     # Paneldeki alan ayrı bir kopya değildir: kendi ekranında da aynı değer görünür
-    ekrana_git(sayfa, "proje", "genel")
+    ekrana_git(sayfa, "model", "turbin")
     expect(sayfa.locator("main").get_by_label("En yüksek verim")).to_have_value("50")
 
 
@@ -486,13 +488,13 @@ def test_eski_planin_veri_kaynagi_degismez(sayfa):
 
 def test_iki_yol_korunur(sayfa):
     sayfa.locator("#yol-sec").select_option(label="Yeni santral")
-    expect(sayfa.locator("#calistir")).to_have_text("Mantıklı mı? Hesapla")
+    expect(sayfa.locator("#hesap-sec option:checked")).to_have_text("Kârlılık (yatırım)")
     sayfa.locator("#yol-sec").select_option(label="Santralimi işlet")
-    expect(sayfa.locator("#calistir")).to_have_text("Planı hesapla")
+    expect(sayfa.locator("#hesap-sec option:checked")).to_have_text("Günlük plan")
 
 
 def verim_yaz(p, deger):
-    ekrana_git(p, "proje", "genel")
+    ekrana_git(p, "model", "turbin")
     kutu = p.locator("main").get_by_label("En yüksek verim")
     kutu.fill(deger)
     kutu.press("Tab")
@@ -519,7 +521,7 @@ def test_senaryolar_birbirini_degistirmez(sayfa):
     expect(fark).to_have_count(1)
     expect(fark.locator("td")).to_have_text(["1. santral", "En yüksek verim", "90", "70", "%"])
     sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
-    ekrana_git(sayfa, "proje", "genel")
+    ekrana_git(sayfa, "model", "turbin")
     expect(main.get_by_label("En yüksek verim")).to_have_value("90")
     # Geri al, yalnız açık senaryonun değişikliklerini geri alır
     verim_yaz(sayfa, "85")
@@ -536,6 +538,7 @@ def test_senaryolar_birbirini_degistirmez(sayfa):
     # Pencere, proje okunmadan kapanır; durum yazısı değişince yeni proje ekrandadır
     expect(sayfa.locator("footer")).not_to_contain_text("Kaydedildi")
     expect(sayfa.locator("#senaryo-sec option:checked")).to_have_text("Düşük verim")
+    ekrana_git(sayfa, "model", "turbin")
     expect(main.get_by_label("En yüksek verim")).to_have_value("70")
     sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
     expect(main.get_by_label("En yüksek verim")).to_have_value("90")
@@ -981,7 +984,7 @@ def test_farkli_uniteler_girilir_ve_saat_saat_gorunur(sayfa):
     debi.press("Tab")
     # Santralin debisi ünitelerin toplamıdır: 20 + 10
     ekrana_git(sayfa, "proje", "genel")
-    expect(sayfa.locator("main")).to_contain_text("Türbin debisi (30,0 m³/s)")
+    expect(sayfa.locator("#veri-durumu")).to_contain_text("türbin debisi 30,0 m³/s")
     ekrana_git(sayfa, "model", "turbin")
     yasak = ikinci.get_by_label("Yasak debiler, m³/s")
     yasak.fill("3,5-9")
@@ -1087,3 +1090,478 @@ def test_akis_modeli_dosyadan_ayarlanir(sayfa):
     expect(sayfa.locator("main input").first).to_be_visible()
     degerler = sayfa.locator("main input").evaluate_all("l => l.map((e) => e.value)")
     assert ocak in degerler
+
+
+def test_konumsuz_yeni_santral_adim_adim(sayfa):
+    sayfa.get_by_role("button", name="HES Planlayıcı").click()
+    sayfa.get_by_role("button", name="Konum olmadan, değerlerle başla").click()
+    sayfa.get_by_role("button", name="Kaydetmeden devam et").click()
+    # Santral yokken ona bağlı ekranlar ve hesap kapalıdır, uydurma santral görünmez
+    expect(yaprak(sayfa, "temel")).to_have_attribute("aria-current", "page")
+    expect(yaprak(sayfa, "turbin")).to_be_disabled()
+    expect(yaprak(sayfa, "genel")).to_be_disabled()
+    kur = sayfa.get_by_role("button", name="Modeli kur")
+    expect(kur).to_be_disabled()
+    main = sayfa.locator("main")
+    main.get_by_label("Kurulu güç").fill("12")
+    main.get_by_label("Düşü").fill("50")
+    sayfa.keyboard.press("Tab")
+    # Q = 12000 / (9,81 x 50 x 0,9) = 27,18; ortalama akış yarısı
+    expect(main.locator("[data-alan=debi_m3s] input")).to_have_attribute("placeholder", "27,18")
+    expect(main.locator("[data-alan=akis_m3s] input")).to_have_attribute("placeholder", "13,59")
+    expect(main.locator("[data-alan=akis_m3s]")).to_contain_text("Tahmin")
+    kur.click()
+    expect(yaprak(sayfa, "turbin")).to_be_enabled()
+    expect(main.locator("[data-alan=akis_m3s]")).to_contain_text("Tahmin")
+    # Boru kaybından sonra da istenen güç çıkar
+    expect(sayfa.locator("[data-grup=model]")).to_contain_text("12 MW")
+    # Alttaki düğme veri ekranlarını birer birer, menüdeki sırayla açar
+    for ekran in ("hidroloji", "baraj", "suyolu", "turbin", "sebeke", "piyasa", "izin"):
+        sayfa.locator(".adim-cubugu .ana").click()
+        expect(yaprak(sayfa, ekran)).to_have_attribute("aria-current", "page")
+    sayfa.locator(".adim-cubugu .ana").click()
+    expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
+    # Tahmin edilen değer elle değişince artık tahmin sayılmaz
+    ekrana_git(sayfa, "su", "hidroloji")
+    expect(main.locator(".oneri")).to_contain_text("uygulamanın tahmini")
+    main.get_by_label("Yıllık ortalama akış").fill("20")
+    sayfa.keyboard.press("Tab")
+    expect(main.locator(".oneri")).not_to_contain_text("uygulamanın tahmini")
+    main.get_by_role("button", name="Kontrol ettim").click()
+    expect(yaprak(sayfa, "hidroloji")).to_have_attribute("data-durum", "tamam")
+    sayfa.locator("#calistir").click()
+    expect(main.locator(".karar")).to_be_visible(timeout=60_000)
+
+
+def test_uygulama_eksikleri_doldurur(sayfa):
+    ekrana_git(sayfa, "model", "turbin")
+    sayfa.locator("#turbin-tipi").select_option("")
+    expect(yaprak(sayfa, "turbin")).to_have_attribute("data-durum", "eksik")
+    ekrana_git(sayfa, "proje", "genel")
+    satir = sayfa.locator("#veri-durumu tr[data-ekran=turbin]")
+    expect(satir).to_contain_text("Eksik")
+    sayfa.get_by_role("button", name="Eksikleri uygulama doldursun").click()
+    expect(satir).to_contain_text("2 ünite, Francis")  # 50 m düşü
+    expect(satir).to_contain_text("Kontrol edin")
+    satir.get_by_role("button").click()
+    expect(sayfa.locator("#turbin-tipi")).to_have_value("francis")
+
+
+def test_secilen_hesap_calisir(sayfa):
+    ekrana_git(sayfa, "model", "turbin")
+    sayfa.locator("#hesap-sec").select_option(label="3 günlük plan")
+    sayfa.locator("#calistir").click()
+    expect(yaprak(sayfa, "takvim")).to_have_attribute("aria-current", "page")
+    expect(sayfa.locator("#panel")).to_contain_text("3 günlük plan", timeout=60_000)
+    # Plan ekranında başka süre seçilirse kutu da onu gösterir
+    sayfa.get_by_role("button", name="Günlük", exact=True).click()
+    expect(sayfa.locator("#hesap-sec option:checked")).to_have_text("Günlük plan")
+
+
+def test_sifir_akis_ortalama_yazilinca_duz_dagilir(sayfa):
+    ekrana_git(sayfa, "su", "hidroloji")
+    main = sayfa.locator("main")
+    for k in range(12):
+        ay = main.locator(f"[id='ay-akış-{k}']")
+        ay.fill("0")
+        ay.press("Tab")
+    main.get_by_label("Yıllık ortalama akış").fill("10")
+    sayfa.keyboard.press("Tab")
+    for k in range(12):
+        expect(main.locator(f"[id='ay-akış-{k}']")).to_have_value("10")
+
+
+def test_beklerken_senaryo_degisirse_oneri_yazilmaz(sayfa, monkeypatch):
+    senaryo_kopyala(sayfa, "Öbür")
+    ekrana_git(sayfa, "model", "turbin")
+    gider = sayfa.locator("main").get_by_label("Bir açılışın gideri")
+    onceki = gider.input_value()
+    sayfa.locator("#turbin-tipi").select_option("")
+    birak = threading.Event()
+    asil = sunucu_modulu.ISLEMLER["tamamla"]
+
+    def yavas(istek):
+        birak.wait(20)
+        return asil(istek)
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "tamamla", yavas)
+    with sayfa.expect_request("**/api/tamamla"):
+        sayfa.get_by_role("button", name="Türbini öner").click()
+    sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
+    expect(gider).to_have_value(onceki)
+    with sayfa.expect_response("**/api/tamamla"):
+        birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("hiçbir şey değişmedi")
+    expect(gider).to_have_value(onceki)
+    sayfa.locator("#senaryo-sec").select_option(label="Öbür")
+    expect(sayfa.locator("#turbin-tipi")).to_have_value("")
+
+
+def test_yeni_baraj_yandaki_kaydin_yuksekligini_almaz(sayfa):
+    bul = """async ([secili, enlem]) => {
+        const { kayitliBaraj } = await import('/harita.js');
+        const liste = [["Yakın", 38, 28, "baraj", null, 120], ["HES", 38, 28, "hes", 50, null]];
+        return kayitliBaraj(liste, secili ? [liste[0]] : null, enlem, 28)?.[0] ?? null; }"""
+    # Bir derece enlem 111 km: 0,008 derece yaklaşık 900 m, 0,001 derece 111 m
+    assert sayfa.evaluate(bul, [False, 38.008]) is None
+    assert sayfa.evaluate(bul, [True, 38.008]) == "Yakın"
+    assert sayfa.evaluate(bul, [False, 38.001]) == "Yakın"
+    assert sayfa.evaluate(bul, [True, 38.05]) is None
+
+
+# ---- Uzun süren işler ve taslak ----
+def vadi_karosu(z, x, y):
+    """Sentetik arazi: 39. enlemde batıya inen vadi, yanları %30 eğimli. Terrarium renkleriyle PNG."""
+    n = 256 * 2**z
+    boylam = (x * 256 + np.arange(256) + 0.5) / n * 360 - 180
+    enlem = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (y * 256 + np.arange(256) + 0.5) / n))))
+    kot = 500 + 300 * (boylam[None, :] - 35) + 0.3 * 111_000 * np.abs(enlem[:, None] - 39)
+    v = np.round((np.clip(kot, 0, 8000) + 32768) * 256).astype(np.uint32)
+    renk = np.stack([v >> 16, v >> 8 & 255, v & 255], axis=2).astype(np.uint8)
+    ham = b"".join(b"\0" + satir.tobytes() for satir in renk)
+
+    def parca(ad, veri):
+        return struct.pack(">I", len(veri)) + ad + veri + struct.pack(">I", zlib.crc32(ad + veri))
+
+    baslik = struct.pack(">IIBBBBB", 256, 256, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + parca(b"IHDR", baslik)
+        + parca(b"IDAT", zlib.compress(ham, 1))
+        + parca(b"IEND", b"")
+    )
+
+
+def harita_baraji(ad, boylam, alan_km2, **ek):
+    dere = 500 + 300 * (boylam - 35)
+    return {
+        "ad": ad,
+        "enlem": 39.0,
+        "boylam": boylam,
+        "dere_kotu_m": dere,
+        "alan_km2": alan_km2,
+        "ortalama_kot_m": dere + 200,
+        "en_az_oran": 0.6,
+        "santral": None,
+        "yukseklik_m": 30,
+        "egri": [[dere + 10, 0.1, 0.02], [dere + 20, 0.8, 0.1], [dere + 30, 2.5, 0.3]],
+        "gol_tasti": False,
+        "kret_m": 200,
+        "eksen": None,
+        "iklim": {
+            "yagis_mm": [50] * 12,
+            "sicaklik": [10] * 12,
+            "kot_m": dere,
+            "kaynak": "elle",
+        },
+        "akis": {
+            "debi_m3s": [alan_km2 / 100] * 12,
+            "akis_mm": [26] * 12,
+            "yagis_mm": 600,
+            "akis_yil_mm": 315,
+        },
+    } | ek
+
+
+def ornegi_ac(sayfa):
+    sayfa.get_by_role("button", name="HES Planlayıcı").click()
+    sayfa.get_by_text("Örnek projeyle dene").click()
+    sayfa.get_by_role("button", name="Tek santral, 24 saat").click()
+    sayfa.get_by_role("button", name="Kaydetmeden devam et").click()
+    expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
+
+
+def test_haritadan_aktarim_baska_senaryoya_yazmaz(sayfa, monkeypatch):
+    birak = threading.Event()
+    birak.set()
+
+    def karo(z, x, y):
+        birak.wait(30)
+        return vadi_karosu(z, x, y)
+
+    monkeypatch.setattr(cevrim_ici, "karo", karo)
+    barajlar = [harita_baraji("Üst", 35.1, 300), harita_baraji("Alt", 35.0, 500)]
+    monkeypatch.setitem(
+        sunucu_modulu.ISLEMLER, "ornek", lambda i: proje() | {"harita": {"barajlar": barajlar}}
+    )
+    ornegi_ac(sayfa)
+    senaryo_kopyala(sayfa, "Öbür")
+    ekrana_git(sayfa, "model", "harita")
+    aktar = sayfa.get_by_role("button", name="Modele aktar")
+    kur = sayfa.locator("dialog").get_by_role("button", name="Modeli kur")
+    footer, santraller = sayfa.locator("footer"), sayfa.locator("[data-grup=model]")
+    expect(aktar).to_be_enabled(timeout=30_000)
+    birak.clear()  # öbür barajın çevresi daha yüklenmedi
+    aktar.click()
+    expect(sayfa.locator("main")).to_contain_text("Model hazırlanıyor")
+    sayfa.locator("#senaryo-sec").select_option(label="Baz senaryo")
+    birak.set()
+    expect(footer).to_contain_text("hiçbir şey değişmedi", timeout=30_000)
+    expect(kur).to_be_hidden()
+    expect(santraller).not_to_contain_text("Üst")
+
+    # Aynı senaryoda haritadaki değer değişirse eski liste yazılmaz
+    sayfa.locator("#senaryo-sec").select_option(label="Öbür")
+    gider, asil = threading.Event(), sunucu_modulu.ISLEMLER["start_gideri"]
+
+    def yavas(istek):
+        gider.wait(20)
+        return asil(istek)
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "start_gideri", yavas)
+    aktar.click()
+    with sayfa.expect_request("**/api/start_gideri"):
+        kur.click(timeout=30_000)
+    ad = sayfa.locator("#h-ad")
+    ad.fill("Yeni ad")
+    ad.press("Tab")
+    gider.set()
+    expect(footer).to_contain_text("bu sırada değişti")
+    expect(santraller).not_to_contain_text("Yeni ad")
+
+    # Araya bir şey girmeyince aynı barajlar aktarılır
+    aktar.click()
+    kur.click(timeout=30_000)
+    expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
+    expect(sayfa.locator("main")).to_contain_text("Yeni ad")
+
+
+@pytest.mark.parametrize(
+    ("sorun", "metin"),
+    [({"gol_tasti": True}, "dışına taşıyor"), ({"kret_m": None}, "kapanmıyor")],
+)
+def test_araziye_uymayan_baraj_modele_aktarilmaz(sayfa, monkeypatch, sorun, metin):
+    monkeypatch.setattr(cevrim_ici, "karo", vadi_karosu)
+    p = proje() | {"harita": {"barajlar": [harita_baraji("Taşan", 35.0, 500, **sorun)]}}
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: p)
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "harita")
+    sayfa.get_by_role("button", name="Modele aktar").click()
+    expect(sayfa.locator("footer")).to_contain_text(metin)
+    expect(sayfa.locator("dialog")).to_be_hidden()
+    expect(yaprak(sayfa, "harita")).to_have_attribute("aria-current", "page")
+
+
+def degerlerle_basla(sayfa):
+    sayfa.get_by_role("button", name="HES Planlayıcı").click()
+    sayfa.get_by_role("button", name="Konum olmadan, değerlerle başla").click()
+    sayfa.get_by_role("button", name="Kaydetmeden devam et").click()
+    return sayfa.locator("main")
+
+
+def test_model_ekrandaki_son_degerle_kurulur(sayfa, monkeypatch):
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Düşü").fill("50")
+    main.get_by_label("Kurulu güç").fill("12")
+    sayfa.keyboard.press("Tab")
+    expect(main.locator("[data-alan=debi_m3s] input")).to_have_attribute("placeholder", "27,18")
+    birak, asil = threading.Event(), sunucu_modulu.ISLEMLER["tamamla"]
+
+    def yavas(istek):
+        birak.wait(20)
+        return asil(istek)
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "tamamla", yavas)
+    main.get_by_label("Kurulu güç").fill("24")
+    with sayfa.expect_request("**/api/tamamla"):  # ekranda hâlâ 12 MW'ın önerisi var
+        sayfa.get_by_role("button", name="Modeli kur").click()
+    birak.set()
+    expect(yaprak(sayfa, "turbin")).to_be_enabled()
+    expect(sayfa.locator("[data-grup=model]")).to_contain_text("24 MW")
+    # Geçersiz son değerle kurulmaz
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Kurulu güç").fill("12")
+    sayfa.keyboard.press("Tab")
+    expect(sayfa.get_by_role("button", name="Modeli kur")).to_be_enabled()
+    main.get_by_label("Kurulu güç").fill("on iki")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(sayfa.locator("footer")).to_contain_text("Kırmızı kutulardaki")
+    expect(yaprak(sayfa, "turbin")).to_be_disabled()
+
+
+def test_kurulum_surerken_acilan_proje_degismez(sayfa, monkeypatch):
+    birak, asil = threading.Event(), sunucu_modulu.ISLEMLER["kurulu_guc"]
+    bekleyen = threading.Event()
+
+    def yavas(istek):
+        if abs(istek["santral"]["turbin_maks_m3s"] - 27.18) < 0.01:
+            bekleyen.set()
+            birak.wait(20)
+        return asil(istek)
+
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Düşü").fill("50")
+    main.get_by_label("Kurulu güç").fill("12")
+    sayfa.keyboard.press("Tab")
+    expect(main.locator("[data-alan=debi_m3s] input")).to_have_attribute("placeholder", "27,18")
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "kurulu_guc", yavas)
+    with sayfa.expect_request("**/api/kurulu_guc"):
+        sayfa.get_by_role("button", name="Modeli kur").click()
+    assert bekleyen.wait(10)
+    ornegi_ac(sayfa)
+    with sayfa.expect_response("**/api/kurulu_guc"):
+        birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("hiçbir şey değişmedi")
+    ekrana_git(sayfa, "model", "turbin")
+    debi = main.get_by_label("En büyük türbin debisi")
+    assert debi.input_value() == f"{proje()['santraller'][0]['santral']['turbin_maks_m3s']:g}"
+
+
+def test_taslakta_rapor_ornek_santrali_cozmez(sayfa, monkeypatch):
+    cagrilan = []
+    for ad in ("calistir", "disa_aktar", "takvim", "fizibilite"):
+        monkeypatch.setitem(sunucu_modulu.ISLEMLER, ad, lambda i, ad=ad: cagrilan.append(ad))
+    sayfa.get_by_role("button", name="HES Planlayıcı").click()
+    sayfa.get_by_role("button", name="Santral bilgilerimi gir").click()
+    sayfa.get_by_role("button", name="Kaydetmeden devam et").click()
+    expect(yaprak(sayfa, "temel")).to_have_attribute("aria-current", "page")
+    sayfa.locator("[data-is=rapor]").click()
+    expect(sayfa.locator("footer")).to_contain_text("Santral henüz yok")
+    sayfa.wait_for_timeout(300)
+    assert cagrilan == []
+
+
+def test_tahminden_tureyen_deger_tahmin_kalir(sayfa):
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Ortalama akış").fill("4")
+    sayfa.keyboard.press("Tab")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    etiket = lambda alan: main.locator(f"[data-alan={alan}] .etiket")
+    expect(yaprak(sayfa, "turbin")).to_be_enabled()
+    expect(etiket("akis_m3s")).to_have_text("Yazıldı")
+    for alan in ("mw", "dusu_m", "debi_m3s", "baraj_m", "hacim_hm3"):
+        expect(etiket(alan)).to_have_text("Tahmin")
+    # Baraj yüksekliği yazılınca yalnız o yazılmış sayılır; ondan çıkanlar tahmin kalır
+    baraj = main.get_by_label("Baraj yüksekliği")
+    baraj.fill("30")
+    baraj.press("Tab")
+    expect(etiket("baraj_m")).to_have_text("Yazıldı")
+    for alan in ("mw", "dusu_m", "debi_m3s", "hacim_hm3"):
+        expect(etiket(alan)).to_have_text("Tahmin")
+    expect(main.locator("[data-alan=hacim_hm3]")).to_contain_text("V biçimli vadi")
+    expect(main.locator("[data-alan=mw]")).to_contain_text("tahmindir")
+    # Düşü ve debi de yazılınca güç artık yalnız hesaptır
+    for ad, x in (("Düşü", "80"), ("Türbin debisi", "8,5")):
+        kutu = main.get_by_label(ad)
+        kutu.fill(x)
+        kutu.press("Tab")
+        expect(main.get_by_label(ad)).to_have_value(x)
+    expect(etiket("mw")).to_have_text("Hesaplandı")
+
+
+def geciken(monkeypatch, islem, tut=lambda istek: True):
+    """İşlemin cevabını `birak` verilene kadar bekletir."""
+    birak, bekleyen, asil = threading.Event(), threading.Event(), sunucu_modulu.ISLEMLER[islem]
+
+    def yavas(istek):
+        if tut(istek):
+            bekleyen.set()
+            birak.wait(20)
+        return asil(istek)
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, islem, yavas)
+    return birak, bekleyen
+
+
+def guc_yaz(sayfa, mw):
+    kutu = sayfa.locator("main").get_by_label("Kurulu güç")
+    kutu.fill(mw)
+    with sayfa.expect_response("**/api/tamamla"):
+        kutu.press("Tab")
+    return kutu
+
+
+def test_kurulum_surerken_geri_alinan_taslak_korunur(sayfa, monkeypatch):
+    degerlerle_basla(sayfa)
+    guc_yaz(sayfa, "12")
+    guc = guc_yaz(sayfa, "24")
+    birak, bekleyen = geciken(monkeypatch, "tamamla", lambda i: i["yazilan"]["mw"] == 24)
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    assert bekleyen.wait(10)
+    sayfa.locator("[data-is=geri]").click()
+    expect(guc).to_have_value("12")
+    birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("hiçbir şey değişmedi")
+    expect(guc).to_have_value("12")
+    expect(yaprak(sayfa, "turbin")).to_be_disabled()
+
+
+def test_senaryoya_geri_donunce_eski_is_surmez(sayfa, monkeypatch):
+    senaryo_kopyala(sayfa, "Öbür")
+    ekrana_git(sayfa, "model", "turbin")
+    tip = sayfa.locator("#turbin-tipi")
+    tip.select_option("")
+    birak, bekleyen = geciken(monkeypatch, "tamamla")
+    sayfa.get_by_role("button", name="Türbini öner").click()
+    assert bekleyen.wait(10)
+    for ad in ("Baz senaryo", "Öbür"):
+        sayfa.locator("#senaryo-sec").select_option(label=ad)
+    birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("hiçbir şey değişmedi")
+    expect(tip).to_have_value("")
+
+
+def test_kurulum_surerken_yazilan_dusu_debiyi_degistirmez(sayfa, monkeypatch):
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Düşü").fill("50")
+    guc_yaz(sayfa, "12")
+    # Boru kaybı yüzünden debi 27,18'den büyütülür; ikinci güç isteği bekletilir
+    istenen = []
+
+    def ikinci(istek):
+        s = istek["santral"]
+        if s["net_dusu_m"] != 50 or s["turbin_maks_m3s"] < 27.2:
+            return False
+        istenen.append(s["turbin_maks_m3s"])
+        return True
+
+    birak, bekleyen = geciken(monkeypatch, "kurulu_guc", ikinci)
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    assert bekleyen.wait(10)
+    expect(yaprak(sayfa, "turbin")).to_be_enabled()  # model ekranı çizildi, güç isteği sürüyor
+    dusu = main.get_by_label("Düşü")
+    dusu.fill("100")
+    dusu.press("Tab")
+    birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("kuruldu")
+    expect(dusu).to_have_value("100")
+    expect(main.get_by_label("Türbin debisi")).to_have_value(f"{istenen[0]:g}".replace(".", ","))
+    expect(main.locator("[data-alan=dusu_m] .etiket")).to_have_text("Yazıldı")
+    expect(main.locator("[data-alan=debi_m3s] .etiket")).not_to_have_text("Yazıldı")
+
+
+def test_baska_ekranda_yazilan_deger_tahmin_kalmaz(sayfa):
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Kurulu güç").fill("5")
+    sayfa.keyboard.press("Tab")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(yaprak(sayfa, "turbin")).to_be_enabled()
+    etiket = lambda alan: main.locator(f"[data-alan={alan}] .etiket")
+    alanlar = {
+        "akis_m3s": ("hidroloji", "Yıllık ortalama akış"),
+        "hacim_hm3": ("baraj", "Göl hacmi (dolu)"),
+        "debi_m3s": ("turbin", "En büyük türbin debisi"),
+        "baraj_m": ("baraj", "Baraj yüksekliği"),
+    }
+    for alan in alanlar:
+        expect(etiket(alan)).not_to_have_text("Yazıldı")
+    for alan, (ekran, ad) in alanlar.items():
+        ekrana_git(sayfa, "model", ekran)
+        kutu = main.get_by_label(ad)
+        eski = kutu.input_value()
+        for x in (f"{2 * float(eski.replace(',', '.')):g}".replace(".", ","), eski):
+            kutu.fill(x)
+            kutu.press("Tab")
+            expect(kutu).to_have_value(x)
+        ekrana_git(sayfa, "model", "temel")
+        expect(etiket(alan)).to_have_text("Yazıldı")
+        expect(etiket("dusu_m")).to_have_text("Tahmin")
+
+
+def test_paket_denemesinin_komutlari_calisir(sayfa):
+    """Kurulum dosyasının kendini denemesi menüde olmayan bir ekranı aramasın."""
+    sayfa.evaluate(pencere.BAS)
+    expect(sayfa.locator("#sonuc-durumu")).to_have_text("Güncel", timeout=60_000)
+    sayfa.evaluate(pencere.SAATLIK_SEC)
+    sayfa.evaluate(pencere.BAS)
+    expect(yaprak(sayfa, "sonuc")).to_have_attribute("aria-current", "page", timeout=60_000)

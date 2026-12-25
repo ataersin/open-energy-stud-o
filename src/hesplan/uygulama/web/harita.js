@@ -268,10 +268,11 @@ function yakinlas(d, px = tuval.clientWidth / 2, py = tuval.clientHeight / 2) {
 }
 
 // ---- Baraj ----
+// is(bekle): her uzun adım bekle(...) ile beklenir; bu sırada başka proje veya senaryo açılırsa iş bırakılır
 async function mesgulken(metin, is) {
   if (mesgul) return;
   mesgul = metin; panelCiz(); u.bildir(metin);
-  try { u.bildir(await is() || "Hazır."); } catch (e) { u.bildir(e.message, true); } finally { mesgul = ""; zeminEski = true; panelCiz(); cizdir(); }
+  try { u.bildir(await is(u.bekci()) || "Hazır."); } catch (e) { u.bildir(e.message, true); } finally { mesgul = ""; zeminEski = true; panelCiz(); cizdir(); }
 }
 // Seçili barajın çevresini üç ölçekte yükler ve yağış alanını bulur.
 async function hazirla(enlem, boylam, oturtma) {
@@ -289,23 +290,30 @@ async function golHesapla(yukseklik) {
   return { yukseklik_m: yukseklik, egri: g.egri, gol_tasti: g.kenarda, kret_m: g.eksen?.boy_m ?? null, eksen: e ?? null };
 }
 const EN_COK_ILK_M = 60;
-const barajKoy = async (enlem, boylam) => { await mesgulken("Yağış alanı ve göl hesaplanıyor", async () => {
+// Yeni baraj, gerçek bir barajın yüksekliğini ancak o baraj seçiliyken veya tam onun üstüne konunca alır
+const ayniYer = 0.25, seciliYer = 1.5;  // km
+export function kayitliBaraj(barajlar, secili, enlem, boylam) {
+  const yakin = (liste, km) => liste.filter((b) => b?.[5]).map((b) => [uzaklik(b[1], b[2], enlem, boylam), b]).filter(([x]) => x < km).sort((a, b) => a[0] - b[0])[0]?.[1];
+  return yakin(secili ?? [], seciliYer) ?? yakin(barajlar.filter((b) => b[3] === "baraj"), ayniYer);
+}
+const barajKoy = async (enlem, boylam) => { await mesgulken("Yağış alanı ve göl hesaplanıyor", async (bekle) => {
   gecici = {};
-  const g = await hazirla(enlem, boylam, Math.round(Math.min(48, Math.max(8, 9 * 2 ** (13 - gorunum.zoom))))), no = harita().barajlar.length + 1;
+  const g = await bekle(hazirla(enlem, boylam, Math.round(Math.min(48, Math.max(8, 9 * 2 ** (13 - gorunum.zoom)))))), no = harita().barajlar.length + 1;
   // Küçük başlar: göl bir yıllık suyun onda birini geçmez, vadi kapanır (docs/kararlar/0007-harita.md)
-  let gol = await golHesapla(EN_COK_ILK_M), { m } = await u.istek("ilk_yukseklik", { egri: gol.egri, dere_kotu_m: g.baraj.kot, alan_km2: g.baraj.alan_km2, en_cok_m: EN_COK_ILK_M });
-  if (m < EN_COK_ILK_M) gol = await golHesapla(m);
-  const kayitli = mevcut?.barajlar.find((b) => b[5] && uzaklik(b[1], b[2], g.enlem, g.boylam) < 1);  // burada gerçek baraj varsa onun yüksekliği
-  if (kayitli) { m = Math.round(kayitli[5]); gol = await golHesapla(m); }
-  while (!kayitli && (!gol.kret_m || gol.gol_tasti) && m > 5) { m = Math.max(5, Math.round(0.7 * m)); gol = await golHesapla(m); }
+  let gol = await bekle(golHesapla(EN_COK_ILK_M)), { m } = await bekle(u.istek("ilk_yukseklik", { egri: gol.egri, dere_kotu_m: g.baraj.kot, alan_km2: g.baraj.alan_km2, en_cok_m: EN_COK_ILK_M }));
+  if (m < EN_COK_ILK_M) gol = await bekle(golHesapla(m));
+  const kayitli = kayitliBaraj(mevcut?.barajlar ?? [], mevcutSecili && [mevcutSecili, esi(mevcutSecili)], g.enlem, g.boylam);
+  if (kayitli) { m = Math.round(kayitli[5]); gol = await bekle(golHesapla(m)); }
+  while (!kayitli && (!gol.kret_m || gol.gol_tasti) && m > 5) { m = Math.max(5, Math.round(0.7 * m)); gol = await bekle(golHesapla(m)); }
   yaz((p) => p.barajlar.push({ ad: `Baraj ${no}`, enlem: g.enlem, boylam: g.boylam, dere_kotu_m: g.baraj.kot, alan_km2: g.baraj.alan_km2, ortalama_kot_m: g.baraj.ortalama_m, alan_eksik: g.baraj.kenarda, cozunurluk_m: pikselBoyu(g.enlem, g.genisAg.zoom), en_az_oran: 0.6, santral: null, ...gol }));
   secili = harita().barajlar.length - 1; kip = "gez"; yeni = true; mevcutSecili = null;
-}); if (yeni) { yeni = false; await iklimAl(); } };
-let yeni = false;  // yer yeni konduysa yağış ve akış kendiliğinden alınır
+  if (kayitli && (!gol.kret_m || gol.gol_tasti)) kayitUyarisi = `Kayıttaki ${sayi(m)} m yükseklik bu noktada araziye uymuyor: ${golSorunu(gol)} Yüksekliği azaltın veya baraj yerini kaydırın.`;
+}); if (yeni) { yeni = false; await iklimAl(); if (kayitUyarisi) { u.bildir(kayitUyarisi, true); kayitUyarisi = ""; } } };
+let kayitUyarisi = "", yeni = false;  // yer yeni konduysa yağış ve akış kendiliğinden alınır
 const barajSec = (i) => { ucKapat(); secili = i; const d = baraj(); if (!d) return panelCiz(); gorunum.enlem = d.enlem; gorunum.boylam = d.boylam; if (gorunum.zoom < 11) gorunum.zoom = 12; nehirleriIste(); return mesgulken("Baraj yükleniyor", async () => { await hazirla(d.enlem, d.boylam, 1); await golHesapla(d.yukseklik_m); }); };
-const santralKoy = (enlem, boylam) => mesgulken("Santral yeri bulunuyor", async () => {
-  const d = baraj(); await hazirla(d.enlem, d.boylam, 1);
-  const ag = gecici.yakinAg, [x, y] = agPiksel(ag, enlem, boylam), s = await isle("asagi", { x, y });
+const santralKoy = (enlem, boylam) => mesgulken("Santral yeri bulunuyor", async (bekle) => {
+  const d = baraj(); await bekle(hazirla(d.enlem, d.boylam, 1));
+  const ag = gecici.yakinAg, [x, y] = agPiksel(ag, enlem, boylam), s = await bekle(isle("asagi", { x, y }));
   if (s.piksel > 60) throw new Error("Santral, barajın altındaki akarsuya yakın olmalı. Dereye daha yakın bir yer seçin.");
   const [e, l] = agYer(ag, s.x, s.y);
   yaz(() => { d.santral = { enlem: e, boylam: l, kot_m: s.kot, akarsu_m: s.akarsu_m, boru_m: s.kus_ucusu_m }; delete d.hat; }); kip = "gez";
@@ -325,21 +333,22 @@ const secilenAkis = (d) => (d.akis_kaynagi === "glofas" && d.glofas ? d.glofas.d
 // Boru çapı, m: hız 4 m/s'yi, sürtünme kaybı (f = 0,016) düşünün %6'sını geçmez
 const boruCapi = (q, boy, dusu) => Math.ceil(10 * Math.max(0.2, Math.sqrt(q / Math.PI), (8 * 0.016 * boy * q * q / (Math.PI ** 2 * 9.81 * 0.06 * dusu)) ** 0.2)) / 10;
 const tipSec = (dusu) => dusu > 300 ? "pelton" : dusu > 35 ? "francis" : "kaplan";
-async function akisHesapla(d) {
+async function akisHesapla(d, bekle = u.bekci()) {
   const { yagis_mm, sicaklik, kot_m } = d.iklim;
-  const akis = await u.istek("akis", { yagis_mm, sicaklik, olcum_kotu: kot_m, hedef_kot: d.ortalama_kot_m, enlem: d.enlem, alan_km2: d.alan_km2 });
+  const akis = await bekle(u.istek("akis", { yagis_mm, sicaklik, olcum_kotu: kot_m, hedef_kot: d.ortalama_kot_m, enlem: d.enlem, alan_km2: d.alan_km2 }));
   yaz(() => { d.akis = akis; });
 }
-const iklimAl = () => mesgulken("Uzun yıllar yağış ve sıcaklığı alınıyor", async () => {
-  const d = baraj(), iklim = await u.istek("iklim", { enlem: d.enlem, boylam: d.boylam });
+const iklimAl = () => mesgulken("Uzun yıllar yağış ve sıcaklığı alınıyor", async (bekle) => {
+  const d = baraj(), iklim = await bekle(u.istek("iklim", { enlem: d.enlem, boylam: d.boylam }));
   yaz(() => { d.iklim = { ...iklim, kaynak: "NASA POWER" }; });
-  await akisHesapla(d);
-  try { const g = await u.istek("model_debisi", { enlem: d.enlem, boylam: d.boylam }); yaz(() => { d.glofas = g; delete d.glofas_hata; }); } catch (e) { yaz(() => { delete d.glofas; d.glofas_hata = e.message; }); }
+  await akisHesapla(d, bekle);
+  const g = await bekle(u.istek("model_debisi", { enlem: d.enlem, boylam: d.boylam }).catch((e) => ({ hata: e.message })));
+  yaz(() => { if (g.hata) { delete d.glofas; d.glofas_hata = g.hata; } else { d.glofas = g; delete d.glofas_hata; } });
 });
 // Tam güçteki kayıp oranı; havza.py'deki hat_kaybi ile aynı kural
 const hatKaybi = (mw, km, kv) => (kv < 100 ? 0.12 : kv < 300 ? 0.06 : 0.03) * km * mw * 1e6 / (kv * 1e3 * 0.95) ** 2;
-const hatBul = () => mesgulken("Yakındaki iletim hatları aranıyor", async () => {
-  const d = baraj(), b = boyutlar(d), s = d.santral ?? d, r = await u.istek("hat", { enlem: s.enlem, boylam: s.boylam, guc_mw: b.mw ?? 10 });
+const hatBul = () => mesgulken("Yakındaki iletim hatları aranıyor", async (bekle) => {
+  const d = baraj(), b = boyutlar(d), s = d.santral ?? d, r = await bekle(u.istek("hat", { enlem: s.enlem, boylam: s.boylam, guc_mw: b.mw ?? 10 }));
   if (!r.hatlar.length) throw new Error(`${r.yaricap_km} km içinde, gerilimi yazılı bir hat bulunamadı. Uzaklığı elle yazabilirsiniz.`);
   yaz(() => { d.hatlar = r.hatlar; d.hat = r.hatlar.find((x) => x.onerilen) ?? r.hatlar[0]; });
 });
@@ -352,26 +361,31 @@ export function aylikSeri(p, akis) {
     return +(akis[(a + 12) % 12] * (1 - f) + akis[(a + 1) % 12] * f).toPrecision(5);
   });
 }
-async function modeleAktar() {
+// Göl incelenen alandan taşıyorsa veya vadi kapanmıyorsa hacim ve gövde boyu gerçek değildir
+const golSorunu = (d) => d.gol_tasti ? "Göl incelenen alanın dışına taşıyor." : !d.kret_m ? "Vadi bu yükseklikte kapanmıyor." : "";
+async function modeleAktar(bekle) {
+  const girdi = JSON.stringify(harita().barajlar);
   const liste = harita().barajlar.map((d) => ({ d, b: boyutlar(d) })).sort((a, b) => a.d.alan_km2 - b.d.alan_km2);
   const eksik = liste.find(({ b }) => !b.akis);
   if (eksik) throw new Error(`${eksik.d.ad}: önce akışı tahmin edin veya aylık yağışı yazın.`);
   const kotu = liste.find(({ b }) => b.dusu <= 1 || b.hacim <= 0);
   if (kotu) throw new Error(`${kotu.d.ad}: düşü veya göl hacmi çok küçük. Baraj yüksekliğini artırın.`);
+  const uymayan = liste.find(({ d }) => golSorunu(d));
+  if (uymayan) throw new Error(`${uymayan.d.ad}: ${golSorunu(uymayan.d)} Hacim ve gövde boyu bilinmeden model kurulmaz. Yüksekliği azaltın veya baraj yerini kaydırın.`);
   const p = u.proje(), yol = [];
   for (let i = 1; i < liste.length; i++) {
     gecici = {};
     const alt = liste[i].d, ust = liste[i - 1].d;
-    await hazirla(alt.enlem, alt.boylam, 1);
-    const [x, y] = agPiksel(gecici.genisAg, ust.enlem, ust.boylam), m = await isle("ustten", { x, y });
+    await bekle(hazirla(alt.enlem, alt.boylam, 1));
+    const [x, y] = agPiksel(gecici.genisAg, ust.enlem, ust.boylam), m = await bekle(isle("ustten", { x, y }));
     if (m === null) throw new Error(`${ust.ad} suyunu ${alt.ad} barajına vermiyor. Model tek akarsu üzerindeki barajları destekler; ayrı kollardaki barajlar için ayrı proje açın.`);
     yol.push(m);
     const ustKot = ust.santral?.kot_m ?? ust.dere_kotu_m, fark = liste[i].b.maks - ustKot;
     if (fark > 5) throw new Error(`${alt.ad} gölü, ${ust.ad} santralini ${sayi(fark)} m su altında bırakıyor. ${alt.ad} yüksekliğini azaltın veya barajları ayırın.`);
   }
-  const dolu = p.calismalar.length || p.harita.aktarildi;
-  if (!dolu && !await u.soru("Model haritadan kurulsun mu?", "Şimdiki santrallerin yerine haritadaki barajlar yazılır. Fiyat ve dönem aynı kalır. Geri al düğmesiyle dönebilirsiniz.", [["Vazgeç", false], ["Modeli kur", true, true]])) return;
-  const gider = await Promise.all(liste.map(({ b }) => u.istek("start_gideri", { unite_mw: Math.max(0.01, b.mw / 2), kur_tl_usd: p.fizibilite?.kur_tl_usd ?? 51.4 })));  // iki ünite
+  if (!p.taslak && !await bekle(u.soru("Model haritadan kurulsun mu?", "Şimdiki santrallerin yerine haritadaki barajlar yazılır. Fiyat ve dönem aynı kalır. Geri al düğmesiyle dönebilirsiniz.", [["Vazgeç", false], ["Modeli kur", true, true]]))) return;
+  const gider = await bekle(Promise.all(liste.map(({ b }) => u.istek("start_gideri", { unite_mw: Math.max(0.01, b.mw / 2), kur_tl_usd: p.fizibilite?.kur_tl_usd ?? 51.4 }))));  // iki ünite
+  if (JSON.stringify(harita().barajlar) !== girdi) throw new Error("Haritadaki değerler bu sırada değişti. Yeniden aktarın.");
   const n = p.fiyat_tl_mwh.length, dt = p.adim_saat, r3 = (x) => +x.toPrecision(5), seri = (akis) => aylikSeri(p, akis);
   u.degistir((q) => {
     let onceki = 0;
@@ -394,16 +408,16 @@ async function modeleAktar() {
     q.tesisler = liste.map(({ d, b }, i) => ({
       ...(q.tesisler?.[i] ? { izin: q.tesisler[i].izin } : { izin: {} }), akis_m3s: b.akis.map(r3), can_orani: 0.1, yagis_mm: d.iklim?.yagis_mm ?? null, ...(d.iklim ? { hava_c: d.iklim.sicaklik } : {}), konum: { enlem: d.enlem, boylam: d.boylam },
       ...(d.akis_kaynagi === "glofas" && d.glofas?.sureklilik_m3s ? { sureklilik_m3s: d.glofas.sureklilik_m3s.map((x) => x * (d.akis_katsayisi ?? 1)) } : {}),
-      baraj: { tip: d.kret_m && d.kret_m < 4 * d.yukseklik_m ? "beton" : "dolgu", yukseklik_m: d.yukseklik_m, tepe_boyu_m: Math.round(d.kret_m ?? 6 * d.yukseklik_m), en_az_oran: d.en_az_oran, ek_dusu_m: r3(d.dere_kotu_m - (d.santral?.kot_m ?? d.dere_kotu_m)), egri: d.egri, dere_kotu_m: d.dere_kotu_m },
+      baraj: { tip: d.kret_m && d.kret_m < 4 * d.yukseklik_m ? "beton" : "dolgu", yukseklik_m: d.yukseklik_m, tepe_boyu_m: Math.round(d.kret_m), en_az_oran: d.en_az_oran, ek_dusu_m: r3(d.dere_kotu_m - (d.santral?.kot_m ?? d.dere_kotu_m)), egri: d.egri, dere_kotu_m: d.dere_kotu_m },
       hat: d.hat ? { kv: d.hat.kv, km: r3(d.hat.uzaklik_km) } : { kv: b.mw > 40 ? 154 : 34.5, km: 10 },
     }));
-    q.harita.aktarildi = true;
+    q.harita.aktarildi = true; delete q.taslak;
     const tl = liste.reduce((t, { d }) => t + baglanti(d), 0);
     if (q.ekonomi) q.ekonomi.yatirim_tl[0] = Math.max(0, q.ekonomi.yatirim_tl[0] - (q.harita.baglanti_tl ?? 0)) + tl;
     q.harita.baglanti_tl = tl;
   });
   u.git("genel");
-  return `${liste.length} santral modele yazıldı. Değerler yaklaşıktır. Sıradaki adım: HES açılsın mı?`;
+  return `${liste.length} santral modele yazıldı. Değerler yaklaşıktır. Eksik ve tahmin değerler Özet ekranında.`;
 }
 
 // ---- Panel ----
@@ -458,7 +472,7 @@ function barajPaneli(d) {
   const ad = h("input", { id: "h-ad", value: d.ad, maxlength: 60, onchange: () => { yaz(() => { d.ad = ad.value.trim() || d.ad; }); panelCiz(); cizdir(); } });
   const deger = h("b", {}, `${d.yukseklik_m} m`), surgu = h("input", { type: "range", min: 5, max: 250, step: 1, value: d.yukseklik_m, disabled: kapali, "aria-label": "Baraj yüksekliği", oninput: () => {
     deger.textContent = `${surgu.value} m`; clearTimeout(kaydirSayac);
-    kaydirSayac = setTimeout(async () => { try { await hazirla(d.enlem, d.boylam, 1); const g = await golHesapla(+surgu.value); yaz(() => Object.assign(d, g)); zeminEski = true; panelCiz(); cizdir(); if (uc) ucGoster(); } catch (e) { u.bildir(e.message, true); } }, 250);
+    kaydirSayac = setTimeout(async () => { const bekle = u.bekci(); try { await bekle(hazirla(d.enlem, d.boylam, 1)); const g = await bekle(golHesapla(+surgu.value)); yaz(() => Object.assign(d, g)); zeminEski = true; panelCiz(); cizdir(); if (uc) ucGoster(); } catch (e) { u.bildir(e.message, true); } }, 250);
   } });
   const alan = (k, ek) => u.sayiAlani({ ...ek, deger: d[k], yaz: (x) => { if (x === null) delete d[k]; else d[k] = x; setTimeout(panelCiz, 0); } });
   const parca = [

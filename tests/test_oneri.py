@@ -12,28 +12,44 @@ def deger(r, ad):
 
 def test_guc_ve_dusuden_kalani():
     r = oneri.tamamla({"mw": 8.829, "dusu_m": 50}, True, 40)
-    # Q = 8829 / (9,81 x 50 x 0,9) = 20; akış 20 / 2; baraj 50 / 0,8; hacim 10 x 0,864
+    # Q = 8829 / (9,81 x 50 x 0,9) = 20; akış 20 / 2; 50 MW altı ve 30 m üstü: 20 m bağlama, bir günlük su
     assert deger(r, "debi_m3s") == (pytest.approx(20), "hesap")
     assert deger(r, "akis_m3s") == (pytest.approx(10), "tahmin")
-    assert deger(r, "baraj_m") == (pytest.approx(62.5), "tahmin")
-    assert deger(r, "hacim_hm3") == (pytest.approx(8.64), "tahmin")
+    assert deger(r, "baraj_m") == (20, "tahmin")
+    assert deger(r, "hacim_hm3") == (pytest.approx(0.864), "tahmin")
     assert deger(r, "mw") == (8.829, "siz")
     assert (r["unite_sayisi"], r["turbin_tipi"], r["uyarilar"]) == (2, "francis", [])
     # Ünite 4,4145 MW: (150 + 44,145) x 40 = 7.766 TL, iki basamak
     assert r["start_gideri_tl"] == 7800
 
 
+def test_buyuk_santralde_dusuyu_baraj_saglar():
+    # Q = 88290 / (9,81 x 50 x 0,9) = 200; akış 100; baraj 50 / 0,8; hacim 10 gün x 8,64 hm3
+    r = oneri.tamamla({"mw": 88.29, "dusu_m": 50}, True, 40)
+    assert deger(r, "baraj_m") == (pytest.approx(62.5), "tahmin")
+    assert deger(r, "hacim_hm3") == (pytest.approx(86.4), "tahmin")
+
+
+def test_tahminden_hesaplanan_tahmindir():
+    # Yalnız akış yazıldı: Q = 8 ve H = 100 kabul; P = 9,81 x 8 x 100 x 0,9 / 1000
+    r = oneri.tamamla({"akis_m3s": 4}, True, 40)
+    assert deger(r, "mw") == (pytest.approx(7.063, abs=0.001), "tahmin")
+    assert "türbin debisi ve net düşü tahmindir" in r["alanlar"]["mw"]["neden"]
+    olculen = oneri.tamamla({"debi_m3s": 8, "dusu_m": 100}, True, 40)
+    assert deger(olculen, "mw") == (pytest.approx(7.063, abs=0.001), "hesap")
+
+
 def test_akis_ve_dusuden_guc():
     r = oneri.tamamla({"akis_m3s": 4, "dusu_m": 100, "hacim_hm3": None}, True, 40)
     assert deger(r, "debi_m3s") == (8, "tahmin")
-    assert deger(r, "mw") == (pytest.approx(7.063, abs=0.001), "hesap")
+    assert deger(r, "mw") == (pytest.approx(7.063, abs=0.001), "tahmin")  # debisi tahmin
     assert deger(oneri.tamamla({"akis_m3s": 4, "dusu_m": 100}, False, 40), "debi_m3s")[0] == 10
 
 
 def test_guc_ve_akistan_dusu():
     # Q = 20; H = 17658 / (9,81 x 20 x 0,9) = 100
     r = oneri.tamamla({"mw": 17.658, "akis_m3s": 10}, True, 40)
-    assert deger(r, "dusu_m") == (pytest.approx(100), "hesap")
+    assert deger(r, "dusu_m") == (pytest.approx(100), "tahmin")  # debisi tahmin
 
 
 def test_gol_alanindan_hacim():

@@ -16,7 +16,10 @@ DUSU_ORANI = 0.8  # net düşü / baraj yüksekliği
 DEPO_GUN = 10  # göl hacmi yazılmadıysa: ortalama akışın bu kadar günlük suyu
 DEPO_USSU = 2.5  # V vadide hacim, derinliğin bu üssüyle artar
 SAPTIRMA_DUSUSU_M = 120.0  # bundan yüksek düşüde baraj değil, küçük bağlama ve uzun boru varsayılır
+KUCUK_SAPTIRMA_DUSUSU_M = 30.0  # küçük santralde yüksek gövde pahalıdır, sınır daha düşüktür
+KUCUK_SANTRAL_MW = 50.0
 BAGLAMA_M = 20.0
+BAGLAMA_GUN = 1  # bağlama gölü yalnız gün içini dengeler
 ILK_AKIS_MM = 230.0  # Türkiye ortalaması düzeyinde yıllık akış yüksekliği, kabul
 TUTARLILIK = 0.15  # güç, düşü ve debi birlikte yazılınca kabul edilen fark
 
@@ -77,7 +80,12 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
     def d(ad):
         return v[ad]["deger"] if ad in v else None
 
-    def koy(ad, deger, kaynak, neden):
+    def koy(ad, deger, kaynak, neden, girdiler=()):
+        # Tahminden hesaplanan değer de tahmindir; kullanıcı onu ölçülmüş sanmasın
+        kaba = [x for x in girdiler if v[x]["kaynak"] == "tahmin"]
+        if kaba:
+            adlar = " ve ".join(ALANLAR[x][0].lower() for x in kaba)
+            kaynak, neden = "tahmin", f"{neden} Dayandığı {adlar} tahmindir."
         v[ad] = {"deger": float(f"{deger:.4g}"), "kaynak": kaynak, "neden": neden}
 
     kat = YENI_DEBI_KATI if yeni else MEVCUT_DEBI_KATI
@@ -97,6 +105,7 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
                 d("mw") * 1000 / (9.81 * d("debi_m3s") * VERIM),
                 "hesap",
                 "Güç ve türbin debisinden hesaplandı.",
+                ("mw", "debi_m3s"),
             )
         elif "baraj_m" in v:
             koy("dusu_m", DUSU_ORANI * d("baraj_m"), "tahmin", "Baraj yüksekliğinin %80'i.")
@@ -113,6 +122,7 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
             d("mw") * 1000 / (9.81 * d("dusu_m") * VERIM),
             "hesap",
             "Güç ve düşüden hesaplandı.",
+            ("mw", "dusu_m"),
         )
     if "mw" not in v:
         koy(
@@ -120,23 +130,27 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
             _guc(d("debi_m3s"), d("dusu_m")),
             "hesap",
             "9,81 × debi × düşü × 0,90 verim / 1000.",
+            ("debi_m3s", "dusu_m"),
         )
     if "akis_m3s" not in v:
         koy(
             "akis_m3s",
             d("debi_m3s") / kat,
             "tahmin",
-            f"Türbin debisinin {kat_metni} katı büyük seçildiği kabul edildi.",
+            f"Türbin debisi ortalama akışın {kat_metni} katı kabul edildi.",
         )
     dusu = d("dusu_m")
+    depo_gun = DEPO_GUN
     if "baraj_m" not in v:
-        if dusu > SAPTIRMA_DUSUSU_M and "hacim_hm3" not in v and "alan_km2" not in v:
+        sinir = KUCUK_SAPTIRMA_DUSUSU_M if d("mw") < KUCUK_SANTRAL_MW else SAPTIRMA_DUSUSU_M
+        if dusu > sinir and "hacim_hm3" not in v and "alan_km2" not in v:
             koy(
                 "baraj_m",
                 BAGLAMA_M,
                 "tahmin",
-                "Yüksek düşü genellikle küçük bir bağlama ve uzun boruyla elde edilir.",
+                "Bu büyüklükte düşü genellikle küçük bir bağlama ve uzun boruyla elde edilir.",
             )
+            depo_gun = BAGLAMA_GUN
         else:
             koy(
                 "baraj_m",
@@ -155,9 +169,9 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
         else:
             koy(
                 "hacim_hm3",
-                d("akis_m3s") * 0.0864 * DEPO_GUN,
+                d("akis_m3s") * 0.0864 * depo_gun,
                 "tahmin",
-                f"Ortalama akışın {DEPO_GUN} günlük suyu kabul edildi.",
+                f"Ortalama akışın {depo_gun} günlük suyu kabul edildi.",
             )
     if "alan_km2" not in v:
         koy(
