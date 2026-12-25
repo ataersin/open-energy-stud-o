@@ -2495,11 +2495,10 @@ def test_sekmeler_ve_yan_yana_ekran(sayfa):
 
 def test_calistirma_gecmisi_girdilere_doner(sayfa):
     ornegi_ac(sayfa)
-    ekrana_git(sayfa, "plan", "takvim")
 
-    def kos():
-        with sayfa.expect_response("**/api/takvim"):
-            sayfa.get_by_role("button", name="Hesabı başlat").click()
+    def kos():  # günlük plan, ekranı açılınca kendiliğinden hesaplanır
+        with sayfa.expect_response("**/api/takvim", timeout=30_000):
+            ekrana_git(sayfa, "plan", "takvim")
 
     tesis = "async () => (await import('./ekranlar.js')).tesis().can_orani"
     kos()
@@ -2509,7 +2508,6 @@ def test_calistirma_gecmisi_girdilere_doner(sayfa):
     can.fill("30")
     can.press("Tab")
     assert sayfa.evaluate(tesis) == pytest.approx(0.3)
-    ekrana_git(sayfa, "plan", "takvim")
     kos()
     ekrana_git(sayfa, "senaryo", "kosular")
     satir = sayfa.locator("#kosular tbody tr")
