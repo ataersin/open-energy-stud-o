@@ -43,7 +43,7 @@ def program(g: dict) -> dict:
         if not a <= x <= b:
             raise SenaryoHatasi(f"{ad} {a:g} ile {b:g} arasında olmalı")
     m, qu = 4 * n, np.repeat(u, 4, axis=0)
-    ust, alt = qu @ np.array(ustler), qu @ np.array(altlar)
+    ust = qu @ np.array(ustler)
     cf = ceyrek_fiyati(fiyat)
     # Değişkenler: p (4n), |fark| (4n - 1), eksik (n), fazla (n)
     N = m + (m - 1) + 2 * n
@@ -52,8 +52,9 @@ def program(g: dict) -> dict:
     sinir = []
     for k in range(m):
         komsu = qu[max(0, k - gec) : k + gec + 1]
-        gecis = (komsu.min(axis=0) < qu[k]).any()
-        sinir.append((0.0 if gecis else min(alt[k], e[k // 4]), ust[k]))
+        # Açılmakta veya durmakta olan ünitenin en az yükü aranmaz, süreklice çalışanlarınki aranır
+        alt = float(komsu.min(axis=0) @ np.array(altlar))
+        sinir.append((min(alt, e[k // 4]), ust[k]))
     adim = [15 * rampa * max(ust[k], ust[k + 1], min(ustler)) for k in range(m - 1)]
     sinir += [(0, a) for a in adim] + [(0, None)] * (2 * n)
     Aeq, beq = np.zeros((n, N)), e

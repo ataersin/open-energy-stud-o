@@ -26,7 +26,17 @@ function ayar() {
 // Ölçüme göre ayarlanan modelin tahmini; model yeniden ayarlandıysa veya kötü çıktıysa kullanılmaz
 const modelKullanilir = (t) => t.akis_modeli && t.akis_modeli.karar !== "kullanma" && t.akis_modeli.enlem != null;
 export const modelTahmini = (a, t) => a.model && modelKullanilir(t) ? { tarih: a.model.tarih, orta: a.model.orta, az: a.model.az, cok: a.model.cok } : null;
-const suKaynaklari = (a, t) => modelTahmini(a, t) ? [a.model.kaynak] : [a.hava?.kaynak, a.nehir?.kaynak].filter(Boolean);
+// Modelin tahmin ettiği günlerin sayısı; takvim ileri alınınca model kalan günleri görmez
+const modelGunu = (a, t) => { const m = modelTahmini(a, t); return m ? Array.from({ length: a.gun }, (_, i) => ekle(a.baslangic, i)).filter((g) => m.tarih.includes(g)).length : 0; };
+const suKaynaklari = (a, t) => {
+  const n = modelGunu(a, t), obur = [a.hava?.kaynak, a.nehir?.kaynak].filter(Boolean);
+  return !n ? obur : n === a.gun ? [a.model.kaynak] : [`${a.model.kaynak} (ilk ${n} gün)`, `kalan ${a.gun - n} gün ${obur.join(" ve ") || "mevsim normali"}`];
+};
+const suOzeti = (a, t) => {
+  const n = modelGunu(a, t), obur = a.hava || a.nehir ? "hava ve akarsu tahmini" : "mevsim normali";
+  if (n) return "ölçüme göre ayarlanmış akış modeli" + (n < a.gun ? ` ${n} günü görüyor, kalan ${a.gun - n} gün ${obur}. Tahmini yenileyin` : "");
+  return obur + (modelTahmini(a, t) ? ". Ayarlanmış modelin eski tahmini bu günleri görmüyor, yenileyin" : "");
+};
 function girdi(i = u.secili()) {
   const g = hesapGirdisi(i), s = u.proje().santraller[i], t = tesis(i), a = { hacim_hm3: s.rezervuar.baslangic_hm3, ...(i === u.secili() ? ayar() : t.isletme) };
   return { ad: s.ad, gun: a.gun, baslangic: a.baslangic, akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, santral: g.santral, rezervuar: g.rezervuar, baslangic_hm3: a.hacim_hm3, son_hacim_hm3: a.son_hacim_hm3 ?? null, kural: t.kural?.uygula ? kuralAyari(i) : null, dusu_egrisi: dusuEgrisi(i),
@@ -82,9 +92,11 @@ export function takvimEkrani() {
     u.bildir("Hava ve akarsu tahminleri alınıyor");
     const [hava, nehir] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", t.konum)]));
     let model = null, modelHatasi = "";
+    const ayarlanan = JSON.stringify(t.akis_modeli);
     if (modelKullanilir(t)) {  // model bugünden başlar, hava tahmini alınamadıysa geçmiş yılların havasıyla yürür
       const bas = u.acilis().bugun, gun = Math.max(31, Math.round((Date.parse(a.baslangic) - Date.parse(bas)) / 864e5) + a.gun);
-      try { model = await u.beklerken(u.istek("akis_tahmin", { ...t.konum, modeli: t.akis_modeli, baslangic: bas, gun, hava: hava.status === "fulfilled" ? hava.value : null })); } catch (e) { modelHatasi = e.message; }
+      try { model = await u.beklerken(u.istek("akis_tahmin", { ...t.konum, modeli: t.akis_modeli, baslangic: bas, gun, hava: hava.status === "fulfilled" ? hava.value : null })); } catch (e) { if (e.gecis) throw e; modelHatasi = e.message; }
+      if (JSON.stringify(t.akis_modeli) !== ayarlanan) throw new Error("Akış modeli bu sırada yeniden ayarlandı. Eski modelin tahmini alınmadı, yeniden deneyin.");
     }
     if (hava.status === "rejected" && nehir.status === "rejected" && !model) throw hava.reason;
     degis(() => {
@@ -113,7 +125,7 @@ export function takvimEkrani() {
   return [ust,
     h("section", { class: "kart kosullar" }, h("div", { class: "kosul-alanlari" }, h("div", { class: "alan genis" }, h("label", { for: "t-bas" }, "İlk gün"), tarih), doluluk, alan(a, "bugunku_akis", { ad: "Ölçülen akış", birim: "m³/s", alt: 0, bos: true, ipucu: "Boşsa mevsim normali. Yazarsanız tahmin bu değerden başlar ve on günde normale yaklaşır." }), h("div", { class: "alan genis" }, h("label", { for: "t-son" }, "Dönem sonunda göl"), amac)),
       kaynak("Fiyat", !ptf ? "örnek biçim, gerçek PTF değil" : ptf.sentetik ? "uydurma geçmişten tahmin" : ptf.kaynak === "epias" ? "EPİAŞ geçmişinden; açıklanan günler gerçek, kalanı tahmin" : "yüklediğiniz PTF geçmişinden", ptf && !ptf.sentetik, h("button", { class: "sade", onclick: () => u.git("piyasa") }, ptf && !ptf.sentetik ? "Piyasa ekranı" : "Gerçek fiyatı al")),
-      kaynak("Su", modelTahmini(a, t) ? "ölçüme göre ayarlanmış akış modeli" : a.hava || a.nehir ? "hava ve akarsu tahmini" : "mevsim normali", suKaynaklari(a, t).length, h("button", { class: "sade", onclick: havaAl }, suKaynaklari(a, t).length ? "Tahmini yenile" : "Hava tahminini al"))),
+      kaynak("Su", suOzeti(a, t), suKaynaklari(a, t).length, h("button", { class: "sade", onclick: havaAl }, suKaynaklari(a, t).length ? "Tahmini yenile" : "Hava tahminini al"))),
     hesapliyor ? h("p", { class: "bilgi suruyor" }, a.gun > 7 ? "Hesaplanıyor. Aylık plan bir dakikayı bulabilir." : "Hesaplanıyor…") : sonuc ? null : hata?.k === k ? h("p", { class: "bilgi hata" }, hata.metin) : h("p", { class: "bilgi" }, "Bu plan henüz hesaplanmadı. Sol alttaki Çalıştır düğmesine basın."),
     ...(sonuc ? plan(sonuc, s, a, degis) : []), hava,
     a.gunluk.length > 0 && kart("Onaylanan günler", h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Gün", "Üretim MWh", "Gelir TL", "Gün sonu hacim hm³"].map((x) => h("th", {}, x)))), h("tbody", {}, a.gunluk.toReversed().map((g) => h("tr", {}, h("td", {}, kisa(g.tarih)), h("td", {}, sayi(g.enerji_mwh, 1)), h("td", {}, sayi(g.gelir_tl)), h("td", {}, sayi(g.son_hacim_hm3, 2)))))),

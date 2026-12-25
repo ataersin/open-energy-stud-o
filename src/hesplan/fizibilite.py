@@ -16,7 +16,7 @@ from hesplan import fiyat, su_yolu
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.ekonomi import Proje, degerlendir, karlilik
 from hesplan.havza import hat_kaybi
-from hesplan.kuyruksuyu import dere_denetle, dere_derinligi
+from hesplan.kuyruksuyu import Dere, dere_denetle, dere_derinligi
 from hesplan.makine import boru_kaybi_m, kuyruksuyundan_bagimsiz, santral_gucu_mw
 from hesplan.senaryo import Santral, _dusu_egrisi
 from hesplan.uniteler import (
@@ -539,7 +539,7 @@ def _boru(o, debi, cap) -> dict:
     else:
         kayip = _boru_kaybi(o, debi, cap)
         boru = {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": kayip}
-    return boru | {"dere": None, "rampa_m3s_saat": None}  # kuyruksuyu ayrıca düşülür
+    return boru | {"dere": None, "rampa_m3s_saat": None}  # eş ünitede kuyruksuyu ayrıca düşülür
 
 
 def _farkli_egri(o, debi, cap, makine, iletim, bakimda=None):
@@ -555,11 +555,15 @@ def _farkli_egri(o, debi, cap, makine, iletim, bakimda=None):
         )
         for u in uniteler
     )
+    # Verim, düşü sınırı ve etiket net düşüye bakar; kuyruksuyu bu yüzden eğri çizilirken düşülür
+    dere = o["dere"] and Dere(
+        **{k: o["dere"][k] for k in ("genislik_m", "egim", "manning")}, ortalama_m3s=o["ort_akis"]
+    )
     santral = Santral(
         net_dusu_m=o["brut"],
         verim=ortalama_verim(uniteler),
         turbin_maks_m3s=toplam_debi_m3s(uniteler),
-        makine={**makine, "uniteler": uniteler, **_boru(o, debi, cap)},
+        makine={**makine, "uniteler": uniteler, **_boru(o, debi, cap), "dere": dere},
         iletim_kaybi_orani=iletim or 0.0,
     )
 
@@ -567,10 +571,8 @@ def _farkli_egri(o, debi, cap, makine, iletim, bakimda=None):
         en_iyi = {0.0: 0.0}
         for _, debiler, gucler in egriler:
             for q, p in zip(debiler, gucler, strict=True):
-                hq = o["brut"] - _boru_kaybi(o, float(q), cap)
-                p = isaret * float(p) * (hq - _kuyruk_yukselmesi(o, float(q))) / hq
                 q = round(float(q), 9)
-                en_iyi[q] = max(p, en_iyi.get(q, -math.inf))
+                en_iyi[q] = max(isaret * float(p), en_iyi.get(q, -math.inf))
         return sorted(en_iyi.items())
 
     egriler = guc_egrileri(santral, nokta=EGRI_NOKTASI + 1)

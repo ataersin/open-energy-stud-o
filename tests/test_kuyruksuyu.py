@@ -221,3 +221,106 @@ def test_gun_ici_plan_rampaya_uyar():
     ustu = np.array(r["turbin"]) - 5 * np.array(r["unite"])
     assert np.abs(np.diff(ustu)).max() <= 2 + 1e-6
     assert max(r["turbin"]) == pytest.approx(20, abs=0.05)
+
+
+def _yillik_iki_unite(uniteler):
+    return {
+        "santral": {
+            "net_dusu_m": 50,
+            "verim": 0.9,
+            "turbin_maks_m3s": Q2,
+            "makine": {"uniteler": uniteler},
+        },
+        "rezervuar": {"min_hm3": 1, "maks_hm3": 2},
+        "akis_m3s": [Q1] * 12,
+        "can_suyu_orani": 0,
+        "ortalama_fiyat_tl_mwh": 2000,
+        "gerceklesme_orani": 1,
+        "kur_tl_usd": 50,
+        "dere": {k: DERE[k] for k in ("genislik_m", "egim", "manning")},
+    }
+
+
+def test_yillik_egride_once_net_dusu_sonra_etiket():
+    # 50 m'de 24,8, 49 m'de 24,3 MW: ikisi de 20 MW etiketi aşar, kuyruksuyu gücü düşürmez
+    u = [
+        {
+            "kimlik": k,
+            "turbin_tipi": "sabit",
+            "verim": 0.9,
+            "debi_min_m3s": 3,
+            "debi_maks_m3s": Q2 / 2,
+            "etiket_mw": 10,
+        }
+        for k in "AB"
+    ]
+    assert fizibilite.fizibilite(_yillik_iki_unite(u))["guc_mw"] == pytest.approx(20, rel=1e-6)
+
+
+def test_yillik_egride_verim_net_dusuden_okunur():
+    # Tam debide verim 40 m'de 0,70, 60 m'de 0,86. Net düşü 49 m: 0,70 + 0,16 x 9/20 = 0,772
+    tablo = {
+        "debi_m3s": [10, 30, Q2],
+        "dusu_m": [40, 60],
+        "verim": [[0.6, 0.65, 0.7], [0.7, 0.8, 0.86]],
+    }
+    u = {
+        "kimlik": "A",
+        "turbin_tipi": "ozel",
+        "debi_min_m3s": 10,
+        "debi_maks_m3s": Q2,
+        "performans": tablo,
+    }
+    r = fizibilite.fizibilite(_yillik_iki_unite([u]))
+    assert r["guc_mw"] == pytest.approx(9.81 * Q2 * 49 * 0.772 / 1000, rel=1e-4)
+
+
+def test_yenilenen_plan_onceki_saatin_debisinden_surer():
+    # 2 ünite, her biri 5-10 m3/s. Önceki saatte 2 ünite 11 m3/s: en az debinin üstünde 1 m3/s.
+    # R = 2 iken ilk saat en çok 10 + 3 = 13 m3/s; önceki debi bilinmese pahalı saatte 20 olurdu
+    makine = Makine("sabit", 2, en_az_debi_orani=0.5, rampa_m3s_saat=2)
+    s = Santral(100, 0.9, 20, makine=makine)
+    t = gun_ici._Tesis(s, Rezervuar(1.0, 3.0, 2.0), 1.5, 0.0)
+    ortak = (t, 2.0, [2] * 3, [9.0] * 6, [0.0] * 6, np.array([5000.0] + [1000.0] * 5))
+    q, u = gun_ici._planla(*ortak, onceki=11.0)
+    assert (q[0], u[0]) == (pytest.approx(13, abs=1e-4), 2)
+    ustu = np.r_[1.0, q - 5 * np.array(u)]
+    assert np.abs(np.diff(ustu)).max() <= 2 + 1e-6
+    assert gun_ici._planla(*ortak)[0][0] == pytest.approx(20, abs=1e-4)
+    # Aynı bilgiyle, sınırı aşan eski plan daha çok kazansa da seçilmez
+    eski = gun_ici._planla(*ortak)
+    q, _ = gun_ici._yenile(*ortak, None, eski, 11.0)
+    assert q[0] == pytest.approx(13, abs=1e-4)
+
+
+def test_denemede_gerceklesen_saatler_rampaya_uyar():
+    g = {
+        "santral": {
+            "net_dusu_m": 100,
+            "verim": 0.9,
+            "turbin_maks_m3s": 20,
+            "makine": {
+                "turbin_tipi": "sabit",
+                "unite_sayisi": 2,
+                "en_az_debi_orani": 0.5,
+                "rampa_m3s_saat": 2,
+            },
+        },
+        "rezervuar": {"min_hm3": 1.0, "maks_hm3": 5.0},
+        "hacim_hm3": 3.0,
+        "son_hacim_hm3": 3.0,
+        "akis_m3s": [9.0] * 12,
+        "can_suyu_orani": 0,
+        "ortalama_fiyat_tl_mwh": 2000,
+        "baslangic": "2026-03-10",
+        "unite": 1,
+        "sure_saat": 24,
+        "deneme_gunu": 2,
+        "su_hatasi": 0.0,
+        "fiyat_hatasi": 0.3,
+    }
+    r = gun_ici.deneme(g)
+    assert [x["sonuc"]["yenilenen"]["hizli_saat"] for x in r["gunler"]] == [0, 0]
+    y = r["ayrinti"]["yenilenen"]  # sabit verim ve düşü: 1 m3/s, 0,8829 MW
+    ustu = np.array(y["guc"]) / 0.8829 - 5 * np.array(y["unite"])
+    assert np.abs(np.diff(ustu)).max() <= 2 + 1e-4

@@ -12,6 +12,7 @@ Tarih: 2026-12-25. Durum: geçerli (#44). Yıllık hesaptaki kuyruksuyu (0021) s
   net düşüyü kullanır.
 - Dere genişliği, eğimi ve pürüzlülüğü Göl kotları ekranındadır. Genişlik yazılmazsa `4,8 √Q` ile kestirilir.
 - Bütün üniteler Pelton ise `Δ = 0`: çark kuyruksuyunun üstünde, havada döner. Yıllık hesap da aynı kuralı kullanır.
+- Farklı ünitelerde verim, düşü sınırı ve etiket gücü, kuyruksuyu düşülmüş net düşüyle okunur.
 - Ayarlardaki "sabit düşü" seçilirse göl seviyesi gibi kuyruksuyu da hesaba katılmaz.
 - Savaklanan su, can suyu, yandan katılan dere, aşağıdaki barajın kabartması ve suyun yayılma süresi sayılmaz.
 - Türbin seçilmemişse (sabit verimli doğrusal model) kuyruksuyu hesaplanmaz.
@@ -24,7 +25,8 @@ Tarih: 2026-12-25. Durum: geçerli (#44). Yıllık hesaptaki kuyruksuyu (0021) s
   ünite en az debisine, duracak ünite en az debisinden sıfıra bir adımda geçebilir; yoksa hiçbir ünite açılamazdı.
 - Bu yüzden toplam debi, ünite açılıp kapanırken `R` artı o ünitenin en az debisi kadar değişebilir.
 - Dönemden önceki debi bilinmediği için ilk adım bağlanmaz. Savak ve can suyu sınıra girmez.
-- Gün içi denemede su yetmeyip plan bozulursa sınır aşılabilir. Yıllık hesaplar sınırı kullanmaz.
+- Gün içi denemede yenilenen planın ilk saati, bir önceki saatte gerçekten geçen debiden sürer. Su
+  yetmez veya göl dolarsa sınır aşılabilir; böyle saatler sayılıp ekranda yazılır. Yıllık hesaplar sınırı kullanmaz.
 - Üniteler dakikalar içinde yüklenebildiği için saatlik planda ayrıca MW sınırı yoktur; dakikalık yük değişimi 15
   dakikalık programdadır (0024).
 

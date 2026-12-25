@@ -1184,6 +1184,23 @@ def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
     expect(sayfa.locator("#sonuc-durumu")).to_have_text("Güncel", timeout=60_000)
     expect(sayfa.locator("#panel .veri-kaynagi").first).to_contain_text("ayarlanmış akış modeli")
 
+    # Takvim modelin son gününü aşınca kalan günlerin kaynağı ayrı yazılır
+    son = date.fromisoformat(istekler[0]["baslangic"]) + timedelta(days=istekler[0]["gun"] - 1)
+    ilk_gun = sayfa.locator("#t-bas")
+    ilk_gun.fill((son - timedelta(days=1)).isoformat())
+    ilk_gun.press("Tab")
+    expect(su).to_contain_text("2 günü görüyor, kalan 5 gün mevsim normali")
+    # Model cevabı beklenirken geri alınırsa eski cevap projeye yazılmaz
+    birak, bekleyen = geciken(monkeypatch, "akis_tahmin")
+    sayfa.get_by_role("button", name="Tahmini yenile").click()
+    assert bekleyen.wait(10)
+    sayfa.locator("[data-is=geri]").click()
+    geri_alinan = ilk_gun.input_value()
+    birak.set()
+    expect(sayfa.locator("footer")).to_contain_text("hiçbir şey değişmedi")
+    expect(ilk_gun).to_have_value(geri_alinan)
+    expect(su).not_to_contain_text("kalan")
+
 
 def test_konumsuz_yeni_santral_adim_adim(sayfa):
     sayfa.get_by_role("button", name="HES Planlayıcı").click()

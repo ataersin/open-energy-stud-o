@@ -135,3 +135,15 @@ def test_takvimde_su_araligi(hedef):
         < r["gunler"][2]["gelen_cok_m3s"]
     )
     assert isletme.takvim(g, model.calistir)["aralik"] is None
+
+
+def test_modelin_gormedigi_gunlerin_kaynagi_ayri_yazilir():
+    # Modelin son günü planın ilk günü: 20 m3/s; öbür iki gün mevsim normali 3 m3/s
+    model_ = {k: [20.0] for k in ("orta", "az", "cok")} | {"tarih": ["2026-01-31"]}
+    g = {"akis_m3s": [3.0] * 12, "model": model_}
+    gunler = [date(2026, 1, 31) + timedelta(days=i) for i in range(3)]
+    s = isletme.su_tahmini(g, gunler)
+    assert s["orta"] == pytest.approx([20, 3, 3])
+    assert s["kaynak"] == "ayarlanmış akış modeli (1 gün), kalan 2 gün mevsim normali"
+    assert isletme.su_tahmini(g, gunler[:1])["kaynak"] == "ayarlanmış akış modeli"
+    assert isletme.su_tahmini(g, gunler[1:])["kaynak"] == "mevsim normali"

@@ -61,7 +61,7 @@ function bekci() {
   const yer = gecisNo;
   return async (soz) => {
     const r = await soz;
-    if (yer !== gecisNo) throw new Error("Bu sırada başka bir proje veya senaryo açıldı ya da geri alındı. İşlem bırakıldı, hiçbir şey değişmedi.");
+    if (yer !== gecisNo) throw Object.assign(new Error("Bu sırada başka bir proje veya senaryo açıldı ya da geri alındı. İşlem bırakıldı, hiçbir şey değişmedi."), { gecis: true });  // gecis: bu hata yutulmaz
     return r;
   };
 }

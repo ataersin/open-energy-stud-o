@@ -117,17 +117,21 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
         for n, d in enumerate(gunler):
             if (i := sira.get(d.isoformat())) is not None:
                 orta[n], uc["az"][n], uc["cok"][n] = (model[k][i] for k in ("orta", "az", "cok"))
-        if not any(d.isoformat() in sira for d in gunler):
-            model = None
+        modelli = sum(d.isoformat() in sira for d in gunler)
     orta, az, cok = (_olcumle(q, olculen) for q in (orta, uc["az"], uc["cok"]))
     adlar = [a for a, v in (("yağış tahmini", hava), ("GloFAS akarsu tahmini", nehir)) if v]
-    if model:
-        adlar = ["ayarlanmış akış modeli"]
+    kaynak = " ve ".join(adlar) or "mevsim normali"
+    if model and modelli:  # modelin görmediği günler öbür tahminlerden gelir
+        kaynak = "ayarlanmış akış modeli" + (
+            f" ({modelli} gün), kalan {len(gunler) - modelli} gün {kaynak}"
+            if modelli < len(gunler)
+            else ""
+        )
     return {
         "orta": orta,
         "az": [min(x, y) for x, y in zip(az, orta, strict=True)],
         "cok": [max(x, y) for x, y in zip(cok, orta, strict=True)],
-        "kaynak": " ve ".join(adlar) or "mevsim normali",
+        "kaynak": kaynak,
     }
 
 
