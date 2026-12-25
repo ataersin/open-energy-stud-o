@@ -1227,9 +1227,12 @@ def test_konumsuz_yeni_santral_adim_adim(sayfa):
     # Boru kaybından sonra da istenen güç çıkar
     expect(sayfa.locator("[data-grup=model]")).to_contain_text("12 MW")
     # Alttaki düğme veri ekranlarını birer birer, menüdeki sırayla açar
-    for ekran in ("hidroloji", "baraj", "suyolu", "turbin", "sebeke", "piyasa", "izin"):
+    sirali = ("hidroloji", "baraj", "suyolu", "turbin", "sebeke", "piyasa", "izin")
+    for no, ekran in enumerate(sirali, start=2):
         sayfa.locator(".adim-cubugu .ana").click()
         expect(yaprak(sayfa, ekran)).to_have_attribute("aria-current", "page")
+        # Ağaç, sayfadan önce yenilenir; eski sayfanın düğmesine basılmasın
+        expect(sayfa.locator(".adim-cubugu")).to_contain_text(f"{no} / 8")
     sayfa.locator(".adim-cubugu .ana").click()
     expect(yaprak(sayfa, "genel")).to_have_attribute("aria-current", "page")
     # Tahmin edilen değer elle değişince artık tahmin sayılmaz
