@@ -137,6 +137,23 @@ def test_takvimde_su_araligi(hedef):
     assert isletme.takvim(g, model.calistir)["aralik"] is None
 
 
+def test_akarsu_tahmini_yalniz_ayni_gun_yagisla_ortalanir():
+    gunler = [date(2026, 1, 31), date(2026, 2, 1)]
+    hava = {"tarih": ["2026-02-01"], "yagis_mm": [40.0], "sicaklik": [8.0]}
+    n = {"tarih": [d.isoformat() for d in gunler], "oran": [2.0, 2.0]}
+    n |= {"oran_az": [1.5, 1.5], "oran_cok": [2.5, 2.5]}
+    g = {"akis_m3s": [3.0] * 12, "yagis_normal_mm": [60.0] * 12, "hava": hava}
+    yagistan = isletme.su_tahmini(g, gunler)["orta"]
+    assert yagistan[0] == pytest.approx(3) and yagistan[1] > 3.1
+    s = isletme.su_tahmini(g | {"nehir": n}, gunler)
+    # Yağış tahmini başlamadan önceki gün yalnız GloFAS: 3 x 2, aralığı 3 x 1,5 ile 3 x 2,5
+    assert (s["az"][0], s["orta"][0], s["cok"][0]) == pytest.approx((4.5, 6, 7.5))
+    assert s["orta"][1] == pytest.approx((6 + yagistan[1]) / 2)
+    assert s["kaynak"] == (
+        "GloFAS akarsu tahmini (1 gün), yağış tahmini ve GloFAS akarsu tahmini (1 gün)"
+    )
+
+
 def test_modelin_gormedigi_gunlerin_kaynagi_ayri_yazilir():
     # Modelin son günü planın ilk günü: 20 m3/s; öbür iki gün mevsim normali 3 m3/s
     model_ = {k: [20.0] for k in ("orta", "az", "cok")} | {"tarih": ["2026-01-31"]}

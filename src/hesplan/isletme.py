@@ -112,7 +112,7 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
                 continue
             normal = float(yil[min(364, d.timetuple().tm_yday - 1)])
             az, o, cok = (normal * nehir[k][i] for k in ("oran_az", "oran", "oran_cok"))
-            if d.isoformat() <= son_hava:
+            if kaynaklar[n]:  # o gün yağış tahmini de var
                 az, o, cok = min(az, uc["az"][n]), (o + orta[n]) / 2, max(cok, uc["cok"][n])
             orta[n], uc["az"][n], uc["cok"][n] = o, az, cok
             kaynaklar[n].append("GloFAS akarsu tahmini")
