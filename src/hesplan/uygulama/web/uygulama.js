@@ -259,6 +259,12 @@ function makineKarti(t, bildirGuc) {
     if (n.some((r) => r.length !== 2 || r.some(Number.isNaN))) return bildir("Verim eğrisi değişmedi: her satıra yük ve verim yüzdesi yazın, örneğin 80 90.", true);
     degistir(() => { m.verim_egrisi = n; }); yenile();
   });
+  // Açılış gideri tahmini: ünite gücünden (docs/kararlar/0036). Yazılan değer bundan farklıysa tek düğmeyle alınır.
+  const giderNotu = h("p", { class: "not" });
+  if (m && !farkli) ekranlar.gucAl(proje.santraller[secili]).then((mw) => istek("start_gideri", { unite_mw: mw / (m.unite_sayisi ?? 1), kur_tl_usd: ekranlar.fiz().kur_tl_usd })).then(({ tl }) => {
+    const x = +tl.toPrecision(2), ayni = m.start_gideri_tl === x;
+    giderNotu.replaceChildren(ayni ? "Uygulamanın tahmini (yarısı ile bir buçuk katı arasında olabilir). Bakım kaydınız varsa onu yazın." : `Uygulamanın tahmini ${sayi(x)} TL. `, ...(ayni ? [] : [h("button", { class: "sade", onclick: () => { degistir(() => { m.start_gideri_tl = x; }); ciz(); } }, "Tahmini kullan")]));
+  }).catch(() => {});
   if (farkli) { setTimeout(yenile, 0); return uniteler.girisKarti(t, sonuc, yenile); }
   yenile();
   return h("section", { class: "kart" }, h("h2", {}, "Türbin ve ünite işletmesi"),
@@ -267,7 +273,7 @@ function makineKarti(t, bildirGuc) {
       alan("unite_sayisi", { ad: "Ünite sayısı", birim: "adet", alt: 1, ust: 12, tam: true }),
       m.turbin_tipi === "pelton" && alan("jet_sayisi", { ad: "Jet sayısı", birim: "adet", alt: 1, ust: 6, tam: true, bos: true }),
       alan("en_az_calisma_saat", { ad: "Açılınca en az çalışma", birim: "saat" }), alan("en_az_durus_saat", { ad: "Durunca en az bekleme", birim: "saat" }),
-      alan("start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL" }),
+      alan("start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", ipucu: "Ünitenin bir kez açılıp durmasının aşınma, bakım ve boşa giden su karşılığı." }), giderNotu,
       alan("en_az_debi_orani", { ad: "En az yük", birim: "%", carpan: 0.01, ust: 100, bos: true, ipucu: "Boş bırakılırsa türbin tipinin değeri kullanılır." }),
       alan("bastaki_unite", { ad: "Dönem başında çalışan", birim: "ünite", ust: 12, tam: true, bos: true }),
       h("button", { onclick: () => { degistir(() => uniteler.ayir(t)); ciz(); } }, "Üniteleri tek tek yaz"),
