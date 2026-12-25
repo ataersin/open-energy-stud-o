@@ -111,6 +111,14 @@ def yaprak(p, ekran):
     return p.locator(f"nav [data-ekran={ekran}]")
 
 
+def kadar(p, kosul):
+    """Söz döndüren koşul doğru olana kadar bekler; wait_for_function sözü beklemeden doğru sayar."""
+    son = time.monotonic() + 10
+    while not p.evaluate(kosul):
+        assert time.monotonic() < son, f"Koşul sağlanmadı: {kosul}"
+        p.wait_for_timeout(50)
+
+
 def ekrana_git(p, grup, ekran):
     """Sol ağaçta grubu açar, ekranı seçer."""
     if p.locator(f"[data-grup={grup}]").get_attribute("aria-expanded") == "false":
@@ -2174,7 +2182,7 @@ def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
             sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
         with sayfa.expect_response("**/api/nehir"):
             dugme.click()
-        sayfa.wait_for_function(f"async () => !!(await ({tesis})()).isletme.nehir")
+        kadar(sayfa, f"async () => !!(await ({tesis})()).isletme.nehir")
 
     tahmin_al()
     assert tahminler == [{"enlem": 39.05, "boylam": 35}]
@@ -2201,7 +2209,7 @@ def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
     )
     main.get_by_label("Enlem").fill("40")
     main.get_by_label("Enlem").press("Tab")
-    sayfa.wait_for_function(f"async () => !(await ({tesis})()).gunluk_degisim")
+    kadar(sayfa, f"async () => !(await ({tesis})()).gunluk_degisim")
     yeni = sayfa.evaluate(tesis)
     assert "sureklilik_m3s" not in yeni and yeni["akis_m3s"] == t["akis_m3s"]
 
