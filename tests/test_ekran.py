@@ -2815,3 +2815,137 @@ def test_senaryolar_grafikte_kiyaslanir(sayfa):
     expect(grafik.locator("svg polyline")).to_have_count(1)
     grafik.get_by_label("Çizilen seri").select_option("birikim")
     expect(grafik.locator(".baslik").first).to_contain_text("Birikimli gelir")
+
+
+def veri_al(p, dosya, hedef):
+    p.get_by_role("menuitem", name="Dosya").click()
+    p.get_by_role("menuitem", name="Excel veya CSV'den veri al").click()
+    p.locator("#v-hedef").select_option(hedef)
+    p.locator("#v-dosya").set_input_files(dosya)
+    expect(p.locator(".onizleme tr").first).to_be_visible()
+    p.locator("dialog").get_by_role("button", name="Al", exact=True).click()
+
+
+SERILER = """async () => { const p = (await import('./uygulama.js')).ortak.proje();
+  return [p.fiyat_tl_mwh, ...p.santraller.flatMap((s) => [s.giris_m3s, s.can_suyu_m3s]), p.seri_kaynagi]; }"""
+
+
+@pytest.mark.parametrize("adim", [48, 12])
+def test_tek_sutun_alinca_obur_seriler_onaysiz_degismez(sayfa, tmp_path, adim):
+    ornegi_ac(sayfa)
+    once = sayfa.evaluate(SERILER)
+    n = len(once[0])
+    assert n != adim
+    dosya = tmp_path / "fiyat.csv"
+    dosya.write_text("Fiyat (TL/MWh)\n" + "\n".join(str(1000 + k) for k in range(adim)))
+    veri_al(sayfa, dosya, "saatlik")
+    pencere_ = sayfa.locator("dialog")
+    expect(pencere_).to_contain_text("Dosyanın dönemi modelden farklı")
+    expect(pencere_).to_contain_text("gelen su")
+    pencere_.get_by_role("button", name="Vazgeç").click()
+    assert sayfa.evaluate(SERILER) == once
+    veri_al(sayfa, dosya, "saatlik")
+    pencere_.get_by_role("button", name="Dönemi değiştir").click()
+    kadar(sayfa, f"async () => (await ({SERILER})())[0].length === {adim}")
+    sonra = sayfa.evaluate(SERILER)
+    assert sonra[0] == [1000 + k for k in range(adim)]
+    for a, b in zip(once[1:-1], sonra[1:-1], strict=True):
+        assert b == (a + [a[-1]] * adim)[:adim] if adim > n else b == a[:adim]
+
+
+def test_gunluk_olcumde_tekrar_ve_olmayan_gun_reddedilir(sayfa, tmp_path):
+    ornegi_ac(sayfa)
+    akis = "async () => (await import('./ekranlar.js')).tesis().akis_m3s"
+    once = sayfa.evaluate(akis)
+    gunler = [date(2025, 1, 1) + timedelta(days=k) for k in range(365)]
+    dosya, bas = tmp_path / "gunluk.csv", "Tarih;Debi (m³/s)\n"
+    tekrar = [f"2025-{ay:02d}-01;5" for ay in range(1, 13) for _ in range(31)]
+    duzgun = [f"{g.isoformat()};{g.month}" for g in gunler]
+    hata = sayfa.locator("dialog .hata")
+    for satirlar, beklenen in (
+        (tekrar, "iki kez"),
+        ([*duzgun[:59], "2025-02-30;2", *duzgun[59:]], "okunamadı"),
+    ):
+        dosya.write_text(bas + "\n".join(satirlar), encoding="utf-8")
+        veri_al(sayfa, dosya, "gunluk")
+        expect(hata).to_contain_text(beklenen)
+        sayfa.keyboard.press("Escape")
+    assert sayfa.evaluate(akis) == once
+    dosya.write_text(bas + "\n".join(duzgun), encoding="utf-8")
+    veri_al(sayfa, dosya, "gunluk")
+    kadar(sayfa, f"async () => (await ({akis})())[11] === 12")
+    assert sayfa.evaluate(akis) == pytest.approx(list(range(1, 13)))
+    expect(sayfa.locator("#durum")).to_contain_text("eksik gün yok")
+    egri = sayfa.evaluate("async () => (await import('./ekranlar.js')).tesis().sureklilik_m3s")
+    assert egri[0] == 12 and egri[100] == 1 and egri == sorted(egri, reverse=True)
+    # 1 Ağustos-31 Aralık 153 gün: akışın 8 ve üstünde olduğu sürenin payı
+    assert sum(q >= 8 for q in egri) == pytest.approx(100 * 153 / 365, abs=1)
+
+
+def test_suren_hesap_basladigi_santral_ve_senaryoya_yazilir(sayfa):
+    ornegi_ac(sayfa)
+    adlar = """async () => { const u = (await import('./uygulama.js')).ortak, p = u.proje();
+      return [p.santraller[u.secili()].ad, p.senaryolar.find((s) => s.id === p.senaryo).ad]; }"""
+    santral, ilk = sayfa.evaluate(adlar)
+    senaryo_kopyala(sayfa, "İkinci")
+    ikinci = sayfa.evaluate(adlar)[1]
+    assert ikinci != ilk
+    bekleyen = []
+    sayfa.route("**/api/takvim", lambda yol: bekleyen.append(yol))
+    ekrana_git(sayfa, "plan", "takvim")  # hesap ekran açılınca başlar
+    for _ in range(100):
+        if bekleyen:
+            break
+        sayfa.wait_for_timeout(50)
+    sayfa.evaluate(
+        """async () => { const u = (await import('./uygulama.js')).ortak, p = u.proje();
+        u.senaryoyaGec(p.senaryolar.find((s) => s.id !== p.senaryo).id); }"""
+    )
+    assert sayfa.evaluate(adlar)[1] == ilk
+    bekleyen[0].continue_()
+    kosu = "async () => (await import('./uygulama.js')).ortak.proje().kosular ?? []"
+    kadar(sayfa, f"async () => (await ({kosu})()).length === 1")
+    [k] = sayfa.evaluate(kosu)
+    assert (k["santral"], k["senaryo"]) == (santral, ikinci)
+
+
+def test_farkli_donemlerin_orani_yazilmaz(sayfa):
+    ornegi_ac(sayfa)
+    # 1 MW sabit üretim: 24 saatte 24 MWh, 7 günde 168 MWh. Günlük üretim aynıdır.
+    sayfa.evaluate("""async () => { const p = (await import('./uygulama.js')).ortak.proje();
+      const k = (id, gun, gunu, enerji, tur = 'takvim') => ({ id, zaman: `2026-01-0${id}T10:00:00Z`, tur, santral: 'A', senaryo: 'S', sure_s: 1, not: '',
+        gun, donem: tur === 'takvim' ? { baslangic: `2026-01-${gunu}T00:00`, saat: 24 * gun } : { yillik: true }, olcu: { enerji_mwh: enerji } });
+      p.kosular = [k('1', 1, '01', 24), k('2', 7, '01', 168), k('3', 1, '05', 30), k('4', 1, '01', 36), k('5', 0, '', 8760, 'fizibilite')]; }""")
+    ekrana_git(sayfa, "senaryo", "kosular")
+    satir = sayfa.locator("#kosular tbody tr")  # yeniden eskiye: 5 4 3 2 1
+    for no, uyari in ((2, "uzunluğu"), (3, "tarihleri"), (4, None), (5, "uzunluğu")):
+        for k in range(5):
+            satir.nth(k).get_by_role("checkbox").set_checked(5 - k in (1, no))
+        sayfa.get_by_role("button", name="Seçilen ikisini karşılaştır").click()
+        kutu = sayfa.locator("#kosu-kiyas")
+        uretim = kutu.locator("tr").filter(has_text="Üretim (MWh)").locator("td")
+        if uyari:
+            expect(kutu).to_contain_text(uyari)
+            expect(uretim.nth(4)).to_have_text("–")
+            gunluk = kutu.locator("tr").filter(has_text="günlük ortalama").locator("td")
+            expect(gunluk.nth(1)).to_have_text("24,0")
+            expect(gunluk.nth(2)).to_have_text("30,0" if no == 3 else "24,0")
+        else:
+            expect(uretim.nth(3)).to_have_text("+12")
+            expect(uretim.nth(4)).to_have_text("%50,0")
+
+
+def test_rapor_hazirlanirken_girdi_degisirse_dosya_yazilmaz(sayfa, tmp_path, monkeypatch):
+    monkeypatch.setattr(depo, "klasoru_goster", lambda k: None)
+    ornegi_ac(sayfa)
+    sayfa.keyboard.press("Control+p")
+    pencere_ = sayfa.locator("dialog")
+    for kutu in pencere_.locator("fieldset input").all():
+        kutu.uncheck()
+    pencere_.get_by_label("Türbin ve jeneratör").check()
+    pencere_.get_by_role("button", name="Raporu yaz").click()
+    sayfa.locator(".rapor-kap").wait_for(state="attached")
+    sayfa.evaluate("""async () => { const u = (await import('./uygulama.js')).ortak;
+      u.degistir(() => { u.proje().santraller[0].santral.turbin_maks_m3s *= 2; }); }""")
+    expect(sayfa.locator("#durum")).to_contain_text("Rapor yazılmadı", timeout=30_000)
+    assert not list(tmp_path.rglob("Rapor.*"))

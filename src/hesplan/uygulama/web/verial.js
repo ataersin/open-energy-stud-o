@@ -8,8 +8,10 @@ let u;
 export const bagla = (uygulama) => { u = uygulama; };
 const EN_COK_ADIM = 40000;
 const sayiMi = (x) => typeof x === "number" ? x : x === null || x === "" ? NaN : sayiOku(String(x));
-const tarihMi = (x) => { const m = String(x ?? "").trim(); let k = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d))?/.exec(m); if (k) return new Date(Date.UTC(+k[1], k[2] - 1, +k[3], +(k[4] ?? 0), +(k[5] ?? 0))); k = /^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:\s+(\d{1,2}):(\d\d))?/.exec(m); return k && +k[2] <= 12 ? new Date(Date.UTC(+k[3], k[2] - 1, +k[1], +(k[4] ?? 0), +(k[5] ?? 0))) : null; };
+const gecerli = (y, a, g, s, d) => { const t = new Date(Date.UTC(y, a - 1, g, s, d)); return t.getUTCMonth() === a - 1 && t.getUTCDate() === g && s < 24 && d < 60 ? t : null; };  // 30 Şubat gibi günler okunmaz
+const tarihMi = (x) => { const m = String(x ?? "").trim(); let k = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d))?/.exec(m); if (k) return gecerli(+k[1], +k[2], +k[3], +(k[4] ?? 0), +(k[5] ?? 0)); k = /^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:\s+(\d{1,2}):(\d\d))?/.exec(m); return k ? gecerli(+k[3], +k[2], +k[1], +(k[4] ?? 0), +(k[5] ?? 0)) : null; };
 const artan = (l, ad) => l.forEach((x, i) => { if (i && !(x > l[i - 1])) throw new Error(`${ad} her satırda artmalı; ${i + 1}. satırda artmıyor.`); });
+const gunTr = (g) => g.split("-").reverse().join(".");
 const eksiYok = (l, ad) => l.forEach((x, i) => { if (x < 0) throw new Error(`${ad} negatif olamaz; ${i + 1}. satır ${sayi(x, 2)}.`); });
 
 // Sütun: anahtar, ad, birim seçenekleri [ad, çarpan], başlıkta aranan kelimeler, tur
@@ -18,7 +20,16 @@ const HEDEFLER = {
   aylik: { ad: "Aylık ortalama gelen su", aciklama: "Ocaktan aralığa 12 satır.", sutunlar: [["akis", "Akış", DEBI, /ak[ıi][şsm]|debi|m3|m³/i]], ornek: [["Ay", "Akış (m³/s)"], ...aylar.map((a, i) => [a, [12, 14, 21, 30, 28, 15, 7, 5, 4, 5, 8, 11][i]])],
     al: ({ akis }) => { if (akis.length !== 12) throw new Error(`12 ay bekleniyor, dosyada ${akis.length} sayı var.`); eksiYok(akis, "Akış"); return () => aylikYaz(akis); } },
   gunluk: { ad: "Günlük gelen su ölçümü", aciklama: "En az bir yıllık tarih ve debi. Aylık ortalamalar ve debi süreklilik eğrisi buradan hesaplanır.", sutunlar: [["tarih", "Tarih", null, /tarih|g[üu]n|date/i, "tarih"], ["akis", "Debi", DEBI, /ak[ıi][şsm]|debi|m3|m³/i]], ornek: [["Tarih", "Debi (m³/s)"], ["2020-01-01", 12.5], ["2020-01-02", 13.1]],
-    al: ({ tarih, akis }) => { eksiYok(akis, "Debi"); const t = Array(12).fill(0), n = Array(12).fill(0); akis.forEach((q, i) => { const a = tarih[i].getUTCMonth(); t[a] += q; n[a]++; }); if (akis.length < 365 || n.some((x) => x < 20)) throw new Error(`Her aydan en az 20 gün ve toplam bir yıl gerekir; dosyada ${akis.length} gün var.`); const sira = akis.toSorted((a, b) => b - a); return () => aylikYaz(t.map((x, k) => +(x / n[k]).toPrecision(5)), Array.from({ length: 101 }, (_, k) => sira[Math.round(k / 100 * (sira.length - 1))])); } },
+    al: ({ tarih, akis }) => {
+      eksiYok(akis, "Debi");
+      const gunler = new Map(), t = Array(12).fill(0), n = Array(12).fill(0);
+      akis.forEach((q, i) => { const g = tarih[i].toISOString().slice(0, 10), a = tarih[i].getUTCMonth(); if (gunler.has(g)) throw new Error(`${gunTr(g)} günü iki kez yazılmış: ${gunler.get(g)}. ve ${i + 1}. veri satırı. Her gün için tek değer olmalı.`); gunler.set(g, i + 1); t[a] += q; n[a]++; });
+      const azay = n.findIndex((x) => x < 20);
+      if (azay >= 0 || akis.length < 365) throw new Error(`Her aydan en az 20 farklı gün ve toplam en az 365 gün gerekir; dosyada ${sayi(akis.length)} gün var${azay >= 0 ? `, ${aylar[azay]} ayında ${n[azay]} gün` : ""}.`);
+      const sirali = [...gunler.keys()].sort(), eksik = (Date.parse(sirali.at(-1)) - Date.parse(sirali[0])) / 864e5 + 1 - akis.length, sira = akis.toSorted((a, b) => b - a);
+      const yaz = () => aylikYaz(t.map((x, k) => +(x / n[k]).toPrecision(5)), Array.from({ length: 101 }, (_, k) => sira[Math.round(k / 100 * (sira.length - 1))]));
+      return Object.assign(yaz, { not: ` ${gunTr(sirali[0])} ile ${gunTr(sirali.at(-1))} arası ${sayi(akis.length)} gün${eksik ? `, arada ${sayi(eksik)} gün eksik; ortalamalar eldeki günlerden alındı` : ", eksik gün yok"}.` });
+    } },
   gol: { ad: "Göl kot, hacim ve alan eğrisi", aciklama: "İlk satır boş gölün kotu ve 0 hm³ olmalı. Kot ve hacim her satırda artar.", sutunlar: [["kot", "Kot", [["m", 1]], /kot|seviye|elev/i], ["hacim", "Hacim", [["hm³", 1], ["m³", 1e-6]], /hac[iı]m|vol/i], ["alan", "Göl alanı", [["km²", 1], ["ha", 0.01], ["m²", 1e-6]], /alan|area/i, "bos"]], ornek: [["Kot (m)", "Hacim (hm³)", "Alan (km²)"], [500, 0, 0], [520, 4, 0.5], [540, 22, 1.4], [560, 62, 2.7]],
     al: ({ kot, hacim, alan }) => {
       artan(kot, "Kot"); artan(hacim, "Hacim"); if (kot.length < 3) throw new Error("Eğri için en az 3 satır gerekir."); if (hacim[0] !== 0) throw new Error("İlk satırda hacim 0 olmalı: boş gölün (dere yatağının) kotu.");
@@ -28,15 +39,16 @@ const HEDEFLER = {
     } },
   verim: { ad: "Türbin verim eğrisi", aciklama: "Yük ve verim yüzdesi. Türbin tipi özel verim eğrisine çevrilir.", sutunlar: [["yuk", "Yük", [["%", 0.01], ["oran", 1]], /y[üu]k|debi|load/i], ["verim", "Verim", [["%", 0.01], ["oran", 1]], /ver[iı]m|eff/i]], ornek: [["Yük %", "Verim %"], [40, 75], [60, 86], [80, 91], [100, 89]],
     al: ({ yuk, verim }) => { artan(yuk, "Yük"); if (yuk.length < 2) throw new Error("Eğri için en az 2 satır gerekir."); if (yuk[0] < 0 || yuk.at(-1) > 1) throw new Error("Yük 0 ile %100 arasında olmalı. Birimi denetleyin."); if (verim.some((x) => x <= 0 || x > 1)) throw new Error("Verim 0 ile %100 arasında olmalı. Birimi denetleyin."); return () => { const s = u.proje().santraller[u.secili()].santral, { jet_sayisi, en_az_debi_orani, ...m } = s.makine ?? { unite_sayisi: 1, en_az_calisma_saat: 3, en_az_durus_saat: 1, start_gideri_tl: 0 }; s.makine = { ...m, turbin_tipi: "ozel", verim_egrisi: yuk.map((x, k) => [+x.toPrecision(6), +verim[k].toPrecision(6)]) }; }; } },
-  saatlik: { ad: "Saatlik fiyat ve su serisi", aciklama: "Saatlik modelin sütunları. İstediğiniz sütunları seçin, öbürleri değişmez.", sutunlar: [["tarih", "Zaman", null, /zaman|tarih|saat|date/i, "tarih bos"], ["fiyat", "Fiyat", [["TL/MWh", 1]], /f[iı]yat|ptf|price/i, "bos eksi"], ["giris", "Gelen su", DEBI, /gelen|g[iı]r[iı][şs]|ak[ıi][şs]/i, "bos"], ["can", "Can suyu", DEBI, /can/i, "bos"]], ornek: [["Zaman", "Fiyat (TL/MWh)", "Gelen su (m³/s)", "Can suyu (m³/s)"], ["2026-01-01 00:00", 2100, 14, 1.4], ["2026-01-01 01:00", 1950, 14, 1.4]],
+  saatlik: { ad: "Saatlik fiyat ve su serisi", aciklama: "Saatlik modelin sütunları. İstediğiniz sütunları seçin. Dosyanın dönemi modelden farklıysa öbür seriler ancak onayınızla değişir.", sutunlar: [["tarih", "Zaman", null, /zaman|tarih|saat|date/i, "tarih bos"], ["fiyat", "Fiyat", [["TL/MWh", 1]], /f[iı]yat|ptf|price/i, "bos eksi"], ["giris", "Gelen su", DEBI, /gelen|g[iı]r[iı][şs]|ak[ıi][şs]/i, "bos"], ["can", "Can suyu", DEBI, /can/i, "bos"]], ornek: [["Zaman", "Fiyat (TL/MWh)", "Gelen su (m³/s)", "Can suyu (m³/s)"], ["2026-01-01 00:00", 2100, 14, 1.4], ["2026-01-01 01:00", 1950, 14, 1.4]],
     al: ({ tarih, fiyat, giris, can }) => {
       const n = (fiyat ?? giris ?? can)?.length; if (!n) throw new Error("Fiyat, gelen su veya can suyundan en az birini seçin."); if (n > EN_COK_ADIM) throw new Error(`En çok ${sayi(EN_COK_ADIM)} adım alınır.`);
       eksiYok(giris ?? [], "Gelen su"); eksiYok(can ?? [], "Can suyu");
       let adim = null; if (tarih && n > 1) { adim = (tarih[1] - tarih[0]) / 36e5; const k = tarih.findIndex((t, i) => i && Math.abs((t - tarih[i - 1]) / 36e5 - adim) > 1e-6); if (!(adim > 0) || k > 0) throw new Error(`Zaman eşit adımlarla artmalı${k > 0 ? `; ${k + 1}. satırda bozuluyor` : ""}.`); }
-      return () => u.seriYaz({ fiyat, giris, can, adim, baslangic: tarih?.[0].toISOString().slice(0, 16) });
+      const s = u.proje().santraller[u.secili()];
+      return Object.assign(() => u.seriYaz({ fiyat, giris, can, adim, baslangic: tarih?.[0].toISOString().slice(0, 16) }), { onay: () => u.donemOnayi(n, [fiyat && u.proje().fiyat_tl_mwh, giris && s.giris_m3s, can && s.can_suyu_m3s]) });
     } },
 };
-function aylikYaz(akis, sureklilik) { const i = u.secili(), t = tesis(i); t.akis_m3s = akis; delete t.rejim; delete t.gunluk_degisim; delete t.glofas_hucresi; if (sureklilik) t.sureklilik_m3s = sureklilik; else delete t.sureklilik_m3s; yazildi(i, "akis_m3s"); akisiYaz(i); }
+function aylikYaz(akis, sureklilik) { const i = u.secili(), t = tesis(i); t.akis_m3s = akis; delete t.rejim; delete t.gunluk_degisim; delete t.glofas_hucresi; delete t.sureklilik_m3s; delete t.sureklilik_olcumu; if (sureklilik) { t.sureklilik_m3s = sureklilik; t.sureklilik_olcumu = [...akis]; } yazildi(i, "akis_m3s"); akisiYaz(i); }
 
 const b64 = async (f) => { const b = new Uint8Array(await f.arrayBuffer()); let t = ""; for (let i = 0; i < b.length; i += 32768) t += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(t); };
 export async function ac(ilkHedef = "aylik") {
@@ -73,6 +85,6 @@ export async function ac(ilkHedef = "aylik") {
   const sonuc = await u.soru("Excel veya CSV'den veri al", [h("div", { class: "alan genis" }, h("label", { for: "v-hedef" }, "Ne alınacak?"), hedef), aciklama, h("div", { class: "alan genis" }, h("label", { for: "v-dosya" }, "Dosya (.xlsx, .csv)"), dosya), esleme, hata,
     (kapat) => h("div", { class: "alt" }, h("button", { onclick: () => kapat("sablon") }, "Boş şablon yaz"), h("button", { onclick: () => kapat(null) }, "Vazgeç"), h("button", { class: "ana", onclick: () => { try { kapat(oku()); } catch (e) { hataYaz(e.message); } } }, "Al"))], []);
   if (sonuc === "sablon") { const [bas, ...satirlar] = H().ornek; return excele(`${H().ad} şablonu`, [{ tur: "tablo", baslik: bas, satirlar }]); }
-  if (!sonuc) return;
-  u.degistir(sonuc); await u.ciz(); u.bildir(`${H().ad} dosyadan alındı: ${dosya.files[0].name}`);
+  if (!sonuc || (sonuc.onay && !await sonuc.onay())) return;
+  u.degistir(sonuc); await u.ciz(); u.bildir(`${H().ad} dosyadan alındı: ${dosya.files[0].name}.${sonuc.not ?? ""}`);
 }

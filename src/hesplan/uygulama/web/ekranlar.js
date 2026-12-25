@@ -106,11 +106,14 @@ export function glofasHucresi(t) {
   if (!g || !t.konum || !t.akis_m3s || g.konum.enlem !== t.konum.enlem || g.konum.boylam !== t.konum.boylam) return null;
   return Math.abs(Math.log(Math.max(1e-6, ort(t.akis_m3s)) / g.akis_m3s)) <= Math.log(1.3) ? { enlem: g.enlem, boylam: g.boylam } : null;
 }
+// Dosyadan alınan günlük ölçümün eğrisi, aylık akış o ölçümle aynı kaldıkça geçerlidir
+export const olculmusEgri = (t) => !!t.sureklilik_m3s && !!t.sureklilik_olcumu && JSON.stringify(t.sureklilik_olcumu) === JSON.stringify(t.akis_m3s);
 // Geçersiz hücreden gelen her şey (30 günlük tahmin, günlük oynaklık, süreklilik eğrisi) hesaptan çıkar
 export function glofasTemizle(t) {
   // Eski projelerde hücre kaydı yoktur; o zaman verinin hangi yerden geldiği bilinmez ve ilk değişiklikte bırakılır
-  if (glofasHucresi(t) || !(t.glofas_hucresi || t.gunluk_degisim || t.sureklilik_m3s)) return;
-  for (const k of ["glofas_hucresi", "gunluk_degisim", "sureklilik_m3s"]) delete t[k];
+  const olculmus = olculmusEgri(t);
+  if (glofasHucresi(t) || !(t.glofas_hucresi || t.gunluk_degisim || (t.sureklilik_m3s && !olculmus))) return;
+  for (const k of ["glofas_hucresi", "gunluk_degisim", ...(olculmus ? [] : ["sureklilik_m3s", "sureklilik_olcumu"])]) delete t[k];
   if (t.isletme) delete t.isletme.nehir;
 }
 function seriYaz(i) {
@@ -303,7 +306,7 @@ export function hidrolojiEkrani() {
   const i = sira(), t = tesis(), o = ort(t.akis_m3s), d = p().harita?.barajlar.find((x) => x.ad === santral().ad), sirali = t.akis_m3s.toSorted((a, b) => a - b);
   return [baslik("hidroloji", "Su ve hidroloji", h("button", { onclick: () => u.git("harita") }, "Haritayı aç")),
     h("div", { class: "olculer" }, olcu("Ortalama akış", debiYaz(o), "m³/s"), olcu("Yılda gelen su", sayi(o * 31.536, o < 1 ? 1 : 0), "hm³"), olcu("En kurak ay", debiYaz(sirali[0]), "m³/s"), olcu("En bol ay", debiYaz(sirali[11]), "m³/s"), d && olcu("Yağış alanı", sayi(d.alan_km2), "km²")),
-    h("div", { class: "ikili" }, kart(null, akisGrafigi(t)), kart(null, sureklilik(aylikSureklilik(t), santral().santral.turbin_maks_m3s, t.sureklilik_m3s ? "GloFAS modelinin günlük debilerinden." : "Aylık ortalamalardan çizildi; günlük taşkın ve kuraklıklar görünmez, gerçek eğri daha diktir.")),
+    h("div", { class: "ikili" }, kart(null, akisGrafigi(t)), kart(null, sureklilik(aylikSureklilik(t), santral().santral.turbin_maks_m3s, olculmusEgri(t) ? "Dosyadan alınan günlük ölçümlerden." : t.sureklilik_m3s ? "GloFAS modelinin günlük debilerinden." : "Aylık ortalamalardan çizildi; günlük taşkın ve kuraklıklar görünmez, gerçek eğri daha diktir.")),
       t.yagis_mm && kart(null, cubuk({ baslik: "Aylık yağış", birim: "mm", seriler: [{ ad: "Yağış", renk: RENK.mavi, veri: t.yagis_mm }] }))),
     h("div", { class: "izgara" }, kart("Akış girişi", ...akisAlani(i)), kart("Can suyu", alan(t, "can_orani", { ad: "Can suyu, ortalamanın", birim: "%", carpan: 0.01, alt: 0, ust: 100 }, () => { akisiYaz(i); u.ciz(); }),
       not(`Dereye her zaman bırakılan su: ${debiYaz(t.can_orani * o)} m³/s. DSİ uygulamasında en az son on yıl ortalamasının %10'u istenir; akış bundan azsa gelen suyun tamamı bırakılır. Ekolojik değerlendirme daha fazlasını isteyebilir.`)),

@@ -100,15 +100,16 @@ export async function raporAc() {
   await yaz(secim);
 }
 async function yaz({ ekranlar, bicimler, alt, kisi }) {
-  const p = u.proje(), yer = u.yerNo(), kap = h("div", { class: "rapor-kap", "aria-hidden": "true", inert: true }), bolumler = [], cizilen = new Set();
+  const hal = () => JSON.stringify([u.yerNo(), u.secili(), u.degisimNo()]);
+  const p = u.proje(), basta = hal(), kap = h("div", { class: "rapor-kap", "aria-hidden": "true", inert: true }), bolumler = [], cizilen = new Set();
   document.body.append(kap);
   try {
     for (const [k, e] of ekranlar.entries()) {
       u.durumYaz(`Rapor hazırlanıyor: ${EKRANLAR[e]} (${k + 1} / ${ekranlar.length})`);
       kap.replaceChildren(...(await ekranCiz(e)).flat().filter(Boolean));
       await durul(kap);
-      if (yer !== u.yerNo()) throw new Error("Rapor yazılmadı: hazırlanırken proje veya senaryo değişti.");
       const parcalar = await topla(kap, cizilen);
+      if (basta !== hal()) throw new Error("Rapor yazılmadı: hazırlanırken santral, senaryo veya bir girdi değişti. Yeniden deneyin.");
       if (parcalar.length) bolumler.push({ ad: EKRANLAR[e], parcalar });
     }
   } finally { kap.remove(); }
