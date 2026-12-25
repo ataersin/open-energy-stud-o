@@ -104,18 +104,22 @@ def test_ayarlanmis_model_kendi_gunlerinde_obur_tahminlerin_yerine_gecer():
     assert s["orta"][0] == pytest.approx(15) and "ayarlanmış" not in s["kaynak"]
 
 
+YER = {"geometry": {"coordinates": [35.0, 39.0, 1234.5]}}
+
+
 def test_gunluk_hava_coz():
     p = {"20260414": 1.5, "20260415": -999.0, "20260416": 0.0}
     t = {"20260414": -4.0, "20260415": 3.0, "20260416": -999.0}
-    r = cevrim_ici.gunluk_coz({"properties": {"parameter": {"PRECTOTCORR": p, "T2M": t}}})
+    r = cevrim_ici.gunluk_coz({"properties": {"parameter": {"PRECTOTCORR": p, "T2M": t}}} | YER)
     assert r == {
         "ilk_gun": "2026-04-14",
         "yagis_mm": [1.5, None, 0.0],
         "sicaklik": [-4.0, 3.0, None],
+        "kot_m": 1234.5,
     }
     del p["20260415"]  # atlanan gün sırayı kaydırırdı
     with pytest.raises(SenaryoHatasi):
-        cevrim_ici.gunluk_coz({"properties": {"parameter": {"PRECTOTCORR": p, "T2M": t}}})
+        cevrim_ici.gunluk_coz({"properties": {"parameter": {"PRECTOTCORR": p, "T2M": t}}} | YER)
 
 
 @pytest.mark.parametrize("hedef", [None, 3.0])

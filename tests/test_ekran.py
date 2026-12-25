@@ -1122,6 +1122,67 @@ def test_yalniz_gip_verisi_varken_kalite_tablosu(sayfa):
     expect(satir.locator("td").nth(4)).to_have_text("0")
 
 
+def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
+    istekler = []
+
+    def yok(i):
+        raise SenaryoHatasi("bağlantı yok")
+
+    def model(i):
+        istekler.append(i)
+        bas, n = date.fromisoformat(i["baslangic"]), i["gun"]
+        sabit = {
+            "yagmur_mm": 3.0,
+            "kar_mm": 1.0,
+            "erime_mm": 2.0,
+            "kar_deposu_mm": 80.0,
+            "kar_normali_mm": 100.0,
+            "sicaklik": 4.0,
+            "oran": 1.5,
+            "oran_az": 0.5,
+            "oran_cok": 2.0,
+        }
+        return {ad: [x] * n for ad, x in sabit.items()} | {
+            "tarih": [(bas + timedelta(days=k)).isoformat() for k in range(n)],
+            "kaynak": ["kayit"] * 5 + ["gecmis_yillar"] * (n - 5),
+            "kayit_sonu": (bas + timedelta(days=4)).isoformat(),
+            "yil": 10,
+            "havza_kot_m": 1200,
+        }
+
+    for ad, f in (("hava", yok), ("nehir", yok), ("yagmur_kar", model)):
+        monkeypatch.setitem(sunucu_modulu.ISLEMLER, ad, f)
+    ekrana_git(sayfa, "su", "yagmur")
+    main = sayfa.locator("main")
+    expect(main.locator("#yagmur-nasil li")).to_have_count(6)  # tahmin yokken de anlatılır
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    enlem = main.get_by_label("Enlem")
+    enlem.fill("38,5")
+    enlem.press("Tab")
+    ekrana_git(sayfa, "su", "yagmur")
+    main.get_by_role("button", name="Tahmini al").click()
+    expect(main).to_contain_text("Hava tahmini alınamadığı için")
+    expect(main.locator(".kpi")).to_contain_text("Olağanın %80 kadarı (100 mm)")
+    expect(main.locator(".kpi")).to_contain_text("21")  # 7 gün x 3 mm yağmur
+    expect(main.locator(".kpi")).to_contain_text("Mevsim normalinin %150 kadarı")
+    assert istekler[0]["hava"] is None and istekler[0]["enlem"] == 38.5
+    satirlar = main.locator("#yagmur-tablo tbody tr")
+    expect(satirlar).to_have_count(istekler[0]["gun"])
+    expect(main.locator("#yagmur-tablo tr.secili")).to_contain_text("bugün")
+    expect(satirlar.first).to_contain_text("Uydu ve istasyon kaydı")
+    expect(satirlar.last).to_contain_text("Geçmiş yılların ortalaması")
+    # Üretim planı aynı tahmini kullanır; tablo elle yazılınca model o havayla yeniden kurulur
+    ekrana_git(sayfa, "plan", "takvim")
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("yağmur ve kar modeli")
+    if not main.get_by_role("button", name="Kendim yazacağım").is_visible():
+        sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    main.get_by_role("button", name="Kendim yazacağım").click()
+    expect(main.locator(".tablo.hava")).to_be_visible()
+    expect(sayfa.locator(".kaynak", has_text="Su:")).to_contain_text("yağmur ve kar modeli")
+    assert istekler[-1]["hava"]["kaynak"] == "elle"
+
+
 def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
     v = yagis_akis_verisi(5)
     satirlar = ["Tarih;Yağış mm;Sıcaklık °C;Debi m³/s"]

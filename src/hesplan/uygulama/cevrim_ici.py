@@ -157,7 +157,7 @@ def gecmis(enlem: float, boylam: float) -> dict:
 
 
 def gunluk_hava(enlem: float, boylam: float, ilk: str, son: str) -> dict:
-    """NASA POWER günlük yağış ve sıcaklık: {"ilk_gun", "yagis_mm", "sicaklik"}; değeri olmayan gün None."""
+    """NASA POWER günlük yağış ve sıcaklık; `kot_m` hücrenin yüksekliği, değeri olmayan gün None."""
     sorgu = urllib.parse.urlencode(
         {
             "parameters": "PRECTOTCORR,T2M",
@@ -185,6 +185,7 @@ def gunluk_coz(veri: dict) -> dict:
             "ilk_gun": ilk.isoformat(),
             "yagis_mm": [float(yagis[g]) if yagis[g] >= 0 else None for g in gunler],
             "sicaklik": [float(sicaklik[g]) if sicaklik[g] > -100 else None for g in gunler],
+            "kot_m": float(veri["geometry"]["coordinates"][2]),
         }
     except (KeyError, IndexError, TypeError, ValueError):
         raise SenaryoHatasi("NASA POWER beklenen biçimde yanıt vermedi") from None

@@ -407,7 +407,7 @@ async function modeleAktar(bekle) {
       return s;
     });
     q.tesisler = liste.map(({ d, b }, i) => ({
-      ...(q.tesisler?.[i] ? { izin: q.tesisler[i].izin } : { izin: {} }), akis_m3s: b.akis.map(r3), seri_izi: seriIzi(q.santraller[i]), can_orani: 0.1, yagis_mm: d.iklim?.yagis_mm ?? null, ...(d.iklim ? { hava_c: d.iklim.sicaklik } : {}), konum: { enlem: d.enlem, boylam: d.boylam },
+      ...(q.tesisler?.[i] ? { izin: q.tesisler[i].izin } : { izin: {} }), akis_m3s: b.akis.map(r3), seri_izi: seriIzi(q.santraller[i]), can_orani: 0.1, yagis_mm: d.iklim?.yagis_mm ?? null, ...(d.iklim ? { hava_c: d.iklim.sicaklik } : {}), konum: { enlem: d.enlem, boylam: d.boylam }, ...(d.ortalama_kot_m != null && !d.alan_eksik ? { havza_kot_m: Math.round(d.ortalama_kot_m) } : {}),
       ...(d.akis_kaynagi === "glofas" && d.glofas?.sureklilik_m3s ? { sureklilik_m3s: d.glofas.sureklilik_m3s.map((x) => x * (d.akis_katsayisi ?? 1)) } : {}),
       ...(d.glofas?.gunluk_degisim ? { gunluk_degisim: d.glofas.gunluk_degisim } : {}),
       baraj: { tip: d.kret_m && d.kret_m < 4 * d.yukseklik_m ? "beton" : "dolgu", yukseklik_m: d.yukseklik_m, tepe_boyu_m: Math.round(d.kret_m), en_az_oran: d.en_az_oran, ek_dusu_m: r3(d.dere_kotu_m - (d.santral?.kot_m ?? d.dere_kotu_m)), egri: d.egri, dere_kotu_m: d.dere_kotu_m },

@@ -256,3 +256,21 @@ def test_kullanilan_ek_veri_yuklenenden_ayridir():
     assert tahmin_et(ek, 1)["kullanilan_ek"] == ["yuk"]
     assert tahmin_et(replace(ek, saatlik={"yuk": yuk["yuk"][:80]}), 1)["kullanilan_ek"] == []
     assert tahmin_et(replace(ek, ayar={"yontem": "profil"}), 1)["kullanilan_ek"] == []
+
+
+@pytest.mark.parametrize(
+    ("ayar", "veriden", "carpan"),
+    [
+        # log-log ridge esnekliği 1/1,02: 2 ** 0,9804
+        ({"senaryo": {"gaz": 1.0}}, ["gaz"], 2 ** (1 / 1.02)),
+        ({"senaryo": {"gaz": 1.0}, "esneklik": {"gaz": 0.5}}, [], 2**0.5),
+        ({}, [], 1.0),
+    ],
+)
+def test_senaryoda_esnekligi_olculen_etken_yazilir(ayar, veriden, carpan):
+    gaz = np.repeat(100.0 + np.arange(26), 7)
+    g = replace(gunluk(10 * gaz), etken={"gaz": gaz})
+    s = tahmin_et(replace(g, ayar={"yontem": "profil", "tavan_tl_mwh": 1e5} | ayar), 1)
+    assert s["kullanilan_ek"] == []
+    assert s["senaryo"]["veriden"] == veriden
+    assert s["senaryo"]["carpan"] == pytest.approx(carpan, rel=1e-3)
