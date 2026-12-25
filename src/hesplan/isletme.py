@@ -324,7 +324,7 @@ def ortak(g: dict, calistir) -> dict:
                     9.81e-3 * t["turbin_maks_m3s"] * t["net_dusu_m"] * t["verim"], float(guc.max())
                 ),
                 "mwh_hm3": 9.81 / 3.6 * t["net_dusu_m"] * t["verim"],
-                "start_gideri_tl": (t.get("makine") or {}).get("start_gideri_tl") or 0,
+                "start_gideri_tl": _acma_gideri(t.get("makine") or {}),
             }
         )
         santraller.append(
@@ -381,6 +381,16 @@ def _son_hacim(rez: dict, akis: list[float], can: list[float], ort: float) -> fl
     cekis = min(max(0.0, ort - gelen) * gun * 0.0864, (bas - rez["min_hm3"]) * gun / 120)
     acik = max(0.0, sum(c - q for c, q in zip(can, akis, strict=True)) * 0.0864)
     return max(rez["min_hm3"], bas - max(cekis, acik))
+
+
+def _acma_gideri(makine: dict) -> float:
+    """Teklifte karşılanacak açma gideri, TL. Farklı ünitelerde açıp durdurması en pahalı ünite."""
+    if not makine.get("uniteler"):
+        return makine.get("start_gideri_tl") or 0
+    return max(
+        (u.get("start_gideri_tl") or 0) + (u.get("durdurma_gideri_tl") or 0)
+        for u in makine["uniteler"]
+    )
 
 
 def _su_araligi(g, proje, su, son, can_m3s, ort, calistir, ozet) -> dict:

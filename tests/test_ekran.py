@@ -1009,6 +1009,37 @@ def test_farkli_uniteler_girilir_ve_saat_saat_gorunur(sayfa):
     expect(tablo.locator("tbody tr").nth(1)).to_contain_text("Duruyor", timeout=60_000)
 
 
+def test_farkli_unitelerle_oteki_hesaplar(sayfa):
+    main = sayfa.locator("main")
+    ekrana_git(sayfa, "model", "turbin")
+    sayfa.get_by_role("button", name="Üniteleri tek tek yaz").click()
+    ikinci = main.locator("#farkli-uniteler .unite").nth(1)
+    ikinci.locator("summary").click()
+    ikinci.get_by_label("En çok debi").fill("10")
+    ikinci.get_by_label("En çok debi").press("Tab")
+    # Gün içi: çalışan üniteler işaretlenir, tabloda adları yazar
+    ekrana_git(sayfa, "plan", "gunici")
+    kutular = main.get_by_role("group", name="Çalışan üniteler").get_by_role("checkbox")
+    expect(kutular).to_have_count(2)
+    kutular.first.check()
+    main.get_by_role("button", name="Şu andan planla").click()
+    expect(main).to_contain_text("Bu debiyi hangi üniteler geçirmeli?", timeout=60_000)
+    expect(main.locator("th", has_text="U2").first).to_be_visible()
+    ekrana_git(sayfa, "model", "turbinici")
+    main.get_by_label("İncelenen ünite").select_option("U2")
+    expect(main.locator(".olculer").first).to_contain_text("Bir ünitenin gücü")
+    ekrana_git(sayfa, "model", "dinamik")
+    expect(main.get_by_label("İncelenen ünite")).to_have_value("U2")
+    expect(main).to_contain_text("Atalet süresi Tm")
+    ekrana_git(sayfa, "piyasa", "gip")
+    expect(kutular.first).to_be_checked()
+    ekrana_git(sayfa, "isletme", "bakim")
+    main.get_by_label("Bakıma girecek ünite").select_option("U2")
+    expect(main).to_contain_text("U2 ünitesi durur", timeout=30_000)
+    ekrana_git(sayfa, "ekonomi", "fizibilite")
+    expect(main).to_contain_text("NPV", timeout=30_000)
+
+
 def test_gun_sonunda_paranin_kalemleri(sayfa):
     """Satılan 24 x 5, GİP'te 1 MWh alış; tutarlar elle: PTF 2000, sistem açık, SMF 2500."""
     ekrana_git(sayfa, "plan", "takvim")

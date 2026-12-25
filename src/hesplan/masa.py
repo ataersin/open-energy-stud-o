@@ -10,7 +10,6 @@ import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import ADIM_SAAT, _girdi, _guc, _guc_veya_hata, _oku, _oran, _yil_plani
-from hesplan.makine import es_unite_iste
 from hesplan.uzlastirma import uzlastir
 
 LOT_MWH = 0.1
@@ -134,18 +133,27 @@ def gerceklesen(g: dict) -> dict:
 def bakim(g: dict) -> dict:
     """Bir üniteyi durdurmanın yıl içinde en az para kaybettirdiği dönem.
 
+    Farklı ünitelerde `bakim_unitesi` duracak ünitenin kimliğidir; yoksa listedeki ilk ünite.
     Her hafta başı için yıllık su planı yeniden çözülür. Düşü ortalama göl seviyesinde sabittir."""
     gun, o = g.get("bakim_gun", 14), _oku(g)
     _sayi("Bakım süresi", gun)
     if gun != int(gun) or not 1 <= gun <= 120:
         raise SenaryoHatasi("Bakım süresi 1 ile 120 gün arasında tam sayı olmalı")
-    es_unite_iste(g["santral"])
-    unite = int((g["santral"].get("makine") or {}).get("unite_sayisi") or 1)
+    makine = g["santral"].get("makine") or {}
+    kimlikler = [x["kimlik"] for x in makine.get("uniteler") or []]
+    bakimda = g.get("bakim_unitesi") or (kimlikler[0] if kimlikler else None)
+    if kimlikler and bakimda not in kimlikler:
+        raise SenaryoHatasi(f"Bakıma alınacak ünite yok: {bakimda}")
+    unite = len(kimlikler) or int(makine.get("unite_sayisi") or 1)
     akis, can, yil_f, kaynak = _girdi(g)
     egri = _guc_veya_hata(o, g)
     adim, can = 24 // ADIM_SAAT, np.minimum(akis, can)
 
-    az = _guc(o, o["debi"], o["cap"], g, unite - 1) if unite > 1 else None  # kalan ünitelerle
+    az = None  # kalan ünitelerle
+    if kimlikler:
+        az = _guc(o, o["debi"], o["cap"], g, bakimda=bakimda)
+    elif unite > 1:
+        az = _guc(o, o["debi"], o["cap"], g, unite - 1)
 
     def gelir(bakim) -> float:
         p = _yil_plani(

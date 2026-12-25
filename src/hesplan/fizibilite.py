@@ -5,7 +5,7 @@ Kurallar, kaynaklar ve kabuller: docs/kararlar/0008-fizibilite.md
 
 import math
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
 
 import numpy as np
@@ -18,6 +18,13 @@ from hesplan.ekonomi import Proje, degerlendir, karlilik
 from hesplan.havza import hat_kaybi
 from hesplan.makine import boru_kaybi_m, santral_gucu_mw
 from hesplan.senaryo import Santral, _dusu_egrisi
+from hesplan.uniteler import (
+    guc_egrileri,
+    olceklenmis,
+    ortalama_verim,
+    toplam_debi_m3s,
+    uniteleri_denetle,
+)
 
 ADIM_SAAT = 3  # yıl bu adımla planlanır
 DUSU_TURU = 6  # değişken düşüde en çok yeniden çözüm
@@ -465,19 +472,28 @@ class _Guc:
 
 
 def _guc(
-    o: dict, debi: float, cap: float | None, g: dict, acik_unite: int | None = None
+    o: dict,
+    debi: float,
+    cap: float | None,
+    g: dict,
+    acik_unite: int | None = None,
+    bakimda: str | None = None,
 ) -> _Guc | None:
     """Boru kaybı düşüye göre çok büyükse None.
 
     Türbin seçiliyse eğri saatlik motorun kendisinden (`santral_gucu_mw`) gelir.
-    acik_unite: bakımda çalışabilen ünite sayısı; yoksa hepsi."""
+    acik_unite: bakımda çalışabilen eş ünite sayısı; yoksa hepsi. bakimda: farklı ünitelerde bakımdaki
+    ünitenin kimliği. Yıllık hesapta öbür ünitelerin bugünkü arıza veya bakımı sayılmaz."""
     net = o["brut"] - _kayip(o, debi, cap)
     if net <= o["brut"] / 2:
         return None
     makine = g["santral"].get("makine")
     if makine and _boru_kaybi(o, debi, cap) >= o["brut"] / 3:  # saatlik motor da kabul etmez
         return None
-    if not makine:
+    farkli = bool(makine and makine.get("uniteler"))
+    if farkli:
+        q, mw, dusu, alt = _farkli_egri(o, debi, cap, makine, None)
+    elif not makine:
         q = np.array([0.0, debi])
         dusu, mw = np.full(2, net), 9.81 * q * net * o["verim"] / 1000
     else:
@@ -488,6 +504,11 @@ def _guc(
         iletim = min(0.5, hat_kaybi(en_cok, hat["km"], hat["kv"]))
     if not makine:
         mw = mw * (1 - iletim)
+    elif farkli:
+        egri = _farkli_egri(o, debi, cap, makine, iletim, bakimda)
+        if egri is None:
+            return None
+        q, mw, dusu, alt = egri
     elif iletim or acik_unite:  # motor verim tavanını iletim kaybından sonra uygular
         q, mw, dusu, alt = _makine_egrisi(
             o, debi, cap, g["santral"]["verim"], makine, iletim, acik_unite
@@ -499,9 +520,7 @@ def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
     """Her debide en iyi ünite sayısıyla güç. Göl suyu biriktirdiği için iki çalışma noktası arasında
     dönüşümlü çalışılabilir; bu yüzden noktaların üst (içbükey) zarfı alınır. Son değer alt zarftır:
     aynı su en az kaç MW ile geçirilebilir."""
-    boru = {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": _boru_kaybi(o, debi, cap)}
-    if cap and o["boy"]:
-        boru = {"boru_capi_m": cap, "boru_boyu_m": o["boy"], "boru_kaybi_m": 0.0}
+    boru = _boru(o, debi, cap)
     santral = Santral(
         net_dusu_m=o["brut"],
         verim=verim,
@@ -524,6 +543,56 @@ def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
             hq = o["brut"] - _boru_kaybi(o, q, cap)
             noktalar.append((q, max(guc) * (hq - kuyruk) / hq))
             dipler.append((q, -min(guc) * (hq - kuyruk) / hq))
+    return _egri_noktalari(o, cap, noktalar, dipler)
+
+
+def _boru(o, debi, cap) -> dict:
+    if cap and o["boy"]:
+        return {"boru_capi_m": cap, "boru_boyu_m": o["boy"], "boru_kaybi_m": 0.0}
+    return {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": _boru_kaybi(o, debi, cap)}
+
+
+def _farkli_egri(o, debi, cap, makine, iletim, bakimda=None):
+    """Farklı ünitelerde her debide en iyi birlikte çalışma ve paylaşım (0033). `debi` ünitelerin
+    toplamından farklıysa hepsi aynı oranda büyütülür. `iletim` None ise jeneratör çıkışı alınır."""
+    uniteler = olceklenmis(uniteleri_denetle(makine["uniteler"]), debi)
+    uniteler = tuple(
+        replace(
+            u,
+            durum="bakim" if u.kimlik == bakimda else "hazir",
+            baslangicta_calisiyor=False,
+            iletim_kaybi_orani=None if iletim is None else u.iletim_kaybi_orani,
+        )
+        for u in uniteler
+    )
+    santral = Santral(
+        net_dusu_m=o["brut"],
+        verim=ortalama_verim(uniteler),
+        turbin_maks_m3s=toplam_debi_m3s(uniteler),
+        makine={**makine, "uniteler": uniteler, **_boru(o, debi, cap)},
+        iletim_kaybi_orani=iletim or 0.0,
+    )
+
+    def noktalari(isaret, egriler):
+        en_iyi = {0.0: 0.0}
+        for _, debiler, gucler in egriler:
+            for q, p in zip(debiler, gucler, strict=True):
+                hq = o["brut"] - _boru_kaybi(o, float(q), cap)
+                p = isaret * float(p) * (hq - _kuyruk_yukselmesi(o, float(q))) / hq
+                q = round(float(q), 9)
+                en_iyi[q] = max(p, en_iyi.get(q, -math.inf))
+        return sorted(en_iyi.items())
+
+    egriler = guc_egrileri(santral, nokta=EGRI_NOKTASI + 1)
+    if not egriler:
+        if bakimda is None:
+            raise SenaryoHatasi("Bu düşüde hiçbir ünite çalışamıyor. Düşü sınırlarını denetleyin")
+        return None
+    dip = egriler + guc_egrileri(santral, en_az_guc=True, nokta=EGRI_NOKTASI + 1)
+    return _egri_noktalari(o, cap, noktalari(1, egriler), noktalari(-1, dip))
+
+
+def _egri_noktalari(o, cap, noktalar, dipler):
     q, p = np.array(_zarf(noktalar)).T
     q, p = _seyrelt(q, p, p.max())
     q_alt, p_alt = _seyrelt(*np.array(_zarf(dipler)).T, p.max())

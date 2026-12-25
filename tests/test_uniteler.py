@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from test_fizibilite import girdi as _fizibilite_girdisi
 
-from hesplan import dinamik, fizibilite, masa, tarama
+from hesplan import ceyrek, dinamik, fizibilite, gun_ici, masa, tarama
 from hesplan.degisken_dusu import planla_degisken
 from hesplan.denetim import SenaryoHatasi
 from hesplan.formuller import iz
@@ -22,6 +22,7 @@ from hesplan.senaryo import Rezervuar, Santral, Senaryo
 from hesplan.simulator import duz_isletme, simule_et
 from hesplan.uniteler import (
     Unite,
+    olceklenmis,
     ortalama_verim,
     paylastir,
     toplam_debi_m3s,
@@ -605,15 +606,143 @@ def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
     assert {len(x) for x in satirlar} == {len(satirlar[0])}
 
 
-def test_es_unite_isteyen_hesaplar_acik_hata_verir():
+def test_taranamayan_unite_girdisi_acik_hata_verir():
     santral_ = iki_uniteli_proje()["santraller"][0]["santral"]
-    for hesap in (masa.bakim, dinamik.turbin_ici):
-        with pytest.raises(SenaryoHatasi, match="yalnız eş ünitelerle"):
-            hesap(_fizibilite_girdisi() | {"santral": santral_})
-    with pytest.raises(SenaryoHatasi, match="yalnız eş ünitelerle"):
-        fizibilite.fizibilite(_fizibilite_girdisi() | {"santral": santral_})
     with pytest.raises(SenaryoHatasi, match="taranamaz"):
         tarama.uygula({"santraller": [{"santral": santral_}]}, {"verim": 1.1})
+
+
+# ---- Yıllık, günlük ve dinamik hesaplar ----
+def yillik(*uniteler, akis=12.0, **ek):
+    """50 m düşü, neredeyse hiç göl hacmi yok: gelen su aynı gün geçer."""
+    u = [Unite(**x) for x in uniteler]
+    s = {
+        "net_dusu_m": 50,
+        "verim": ortalama_verim(u),
+        "turbin_maks_m3s": toplam_debi_m3s(u),
+        "makine": {"uniteler": list(uniteler)},
+    }
+    golsuz = {"min_hm3": 1, "maks_hm3": 1.0001}
+    return _fizibilite_girdisi() | {"santral": s, "akis_m3s": [akis] * 12, "rezervuar": golsuz} | ek
+
+
+ES = [{"kimlik": k, "turbin_tipi": "francis", "verim": 0.9, "debi_maks_m3s": 5} for k in "AB"]
+
+
+def es_unite(g):
+    """ES listesinin eş ünite yazılışı."""
+    makine = {"turbin_tipi": "francis", "unite_sayisi": 2}
+    return g | {"santral": g["santral"] | {"makine": makine}}
+
+
+def test_farkli_unitelerle_yillik_uretim():
+    # 12 m3/s: 8 + 4 paylaşımıyla 5,1012 MW, bütün yıl. Bugünkü arıza yıllık hesaba girmez
+    for a in (A, A | {"durum": "ariza"}):
+        r = fizibilite.fizibilite(yillik(a, B))
+        assert r["enerji_mwh"] == pytest.approx(5.1012 * 8760, rel=1e-6)
+    es, ayri = es_unite(yillik(*ES, akis=6.0)), yillik(*ES, akis=6.0)
+    es, ayri = (fizibilite.fizibilite(x) for x in (es, ayri))
+    assert ayri["guc_mw"] == pytest.approx(es["guc_mw"], rel=1e-3)
+    assert ayri["enerji_mwh"] == pytest.approx(es["enerji_mwh"], rel=1e-3)
+
+
+def test_olceklenen_uniteler_orantili():
+    iki = olceklenmis([Unite(**(A | {"yasak_bolgeler": [[5, 6]]})), Unite(**B)], 28)
+    assert [(u.debi_min_m3s, u.debi_maks_m3s) for u in iki] == [(8, 16), (6, 12)]
+    assert iki[0].yasak_bolgeler == ((10, 12),)
+
+
+@pytest.mark.parametrize(("duran", "kalan_mw"), [("A", 2.3544), ("B", 3.5316)])
+def test_bakimda_oteki_unite_calisir(duran, kalan_mw):
+    # B tek başına 6 m3/s: 9,81 x 50 x 6 x 0,8 = 2,3544 MW. A tek başına 8 m3/s: 3,5316 MW
+    r = masa.bakim(yillik(A, B, bakim_gun=10, bakim_unitesi=duran))
+    # Fiyat aydan aya oynar, yıl ortalaması 2000 TL/MWh
+    kayip = (5.1012 - kalan_mw) * 240 * 2000
+    assert np.mean([x["kayip_tl"] for x in r["satirlar"]]) == pytest.approx(kayip, rel=0.02)
+    with pytest.raises(SenaryoHatasi, match="ünite yok: C"):
+        masa.bakim(yillik(A, B, bakim_unitesi="C"))
+
+
+def gunluk(*uniteler, **ek):
+    return yillik(*uniteler) | {
+        "hacim_hm3": 1.0,
+        "son_hacim_hm3": 1.0,
+        "bilinen_fiyat": [2000.0] * 48,
+        "baslangic": "2026-03-10",
+        "saat": 0,
+        "calisan": ["A", "B"],
+        "sure_saat": 24,
+        **ek,
+    }
+
+
+def test_gun_ici_plan_farkli_unitelerle():
+    r = gun_ici.simdiki_plan(gunluk(A, B))
+    assert r["unite_adlari"] == ["A", "B"] and r["unite"] == [2] * 48
+    assert np.array(r["unite_debi"]) == pytest.approx(np.tile([8, 4], (48, 1)), abs=0.05)
+    # Göldeki 100 m3'lük pay bir saatte en çok 0,028 m3/s, B'nin verimiyle 0,011 MW oynatır
+    assert r["guc"] == pytest.approx([5.1012] * 48, abs=0.011)
+    assert sum(r["guc"]) == pytest.approx(5.1012 * 48, rel=1e-4)
+    # Tek başına en çok: A 3,5316 ve B 2,3544 MW; en az: 4 ve 3 m3/s'de 1,7658 ve 1,1772 MW
+    assert r["unite_en_cok_mw"] == pytest.approx([3.5316, 2.3544])
+    assert r["unite_en_az_mw"] == pytest.approx([1.7658, 1.1772])
+    # A daha verimli: tek başına yettiği yere kadar o, sonra ikisi birlikte
+    assert [x["ad"] for x in r["paylasim"]["araliklar"]] == ["B", "A", "A + B"]
+    with pytest.raises(SenaryoHatasi, match="bakımda veya arızalı"):
+        gun_ici.simdiki_plan(gunluk(A | {"durum": "bakim"}, B))
+
+
+def test_gun_ici_ayri_yazilan_es_uniteler_ayni_plani_verir():
+    fiyat = [3000.0 if 17 <= k % 24 < 23 else 1000.0 for k in range(48)]
+    gol = {"min_hm3": 1.0, "maks_hm3": 3.0}
+    g = gunluk(*ES, bilinen_fiyat=fiyat, rezervuar=gol, akis_m3s=[3.0] * 12)
+    g |= {"hacim_hm3": 2.0, "son_hacim_hm3": 2.0, "calisan": []}
+    ayri, es = gun_ici.simdiki_plan(g), gun_ici.simdiki_plan(es_unite(g) | {"unite": 0})
+    assert ayri["unite"] == es["unite"]
+    assert sum(ayri["gelir"]) == pytest.approx(sum(es["gelir"]), rel=2e-3)
+
+
+def test_su_yetmeyince_duran_unite():
+    # A + B en az 7 m3/s ister. 6,5'te A kalır (2,868 MW, B 6 m3/s ile 2,354 MW); 3,5'te yalnız B olur
+    t = gun_ici._Tesis(santral(A, B), None, 1.0, 0.0)
+    ikisi = (True, True)
+    assert gun_ici._suya_uydur(t, ikisi, 9.0) == (ikisi, 9.0)
+    assert gun_ici._suya_uydur(t, ikisi, 6.5) == ((True, False), 6.5)
+    assert gun_ici._suya_uydur(t, ikisi, 3.5) == ((False, True), 3.5)
+    assert gun_ici._suya_uydur(t, ikisi, 2.0) == ((False, False), 0.0)
+
+
+def test_ceyrek_saatte_farkli_unite_sinirlari():
+    # Büyük 4, küçük 2 MW. İkinci saatte yalnız küçük çalışır; toplam enerji saatlik planla aynıdır
+    g = {"guc": [5, 1.5, 1.5], "fiyat": [1000, 3000, 1000], "rampa_orani": 0.05}
+    r = ceyrek.program(
+        g | {"unite": [[1, 1], [0, 1], [0, 1]], "unite_mw": [4, 2], "en_az_mw": [2, 1]}
+    )
+    yuk = np.array(r["guc"]).reshape(3, 4)
+    assert yuk.mean(axis=1) == pytest.approx([5, 1.5, 1.5])
+    assert (yuk[1:] <= 2 + 1e-9).all() and (yuk[0] <= 6 + 1e-9).all()
+    es = g | {"unite_mw": 2, "en_az_mw": 1, "guc": [3, 1.5, 1.5]}
+    bir = ceyrek.program(es | {"unite": [2, 1, 1]})
+    iki = ceyrek.program(
+        es | {"unite": [[1, 1], [0, 1], [0, 1]], "unite_mw": [2, 2], "en_az_mw": [1, 1]}
+    )
+    assert iki["guc"] == pytest.approx(bir["guc"])
+
+
+def test_dinamikte_secilen_unite():
+    g = yillik(A, B)
+    r = dinamik.turbin_ici(g | {"dinamik": {"unite": "B"}})
+    assert r["debi_m3s"] == 6 and r["satirlar"][-1]["mw"] == pytest.approx(2.3544)
+    assert dinamik.turbin_ici(g)["debi_m3s"] == 8  # seçilmediyse en büyüğü
+    with pytest.raises(SenaryoHatasi, match="ünite yok: C"):
+        dinamik.turbin_ici(g | {"dinamik": {"unite": "C"}})
+    ayri = yillik(*ES)
+    ayri["santral"]["makine"] |= {"boru_capi_m": 2, "boru_boyu_m": 200}
+    es = es_unite(ayri)
+    es["santral"]["makine"] |= {"boru_capi_m": 2, "boru_boyu_m": 200}
+    ayri, es = dinamik.dinamik(ayri), dinamik.dinamik(es)
+    for k in ("tm_s", "devir_dk", "en_yuksek_hiz", "basinc_artisi"):
+        assert ayri[k] == pytest.approx(es[k])
 
 
 def test_senaryo_farki_uniteyi_kimlikle_bulur():

@@ -144,15 +144,9 @@ class Makine:
 
 
 FARKLI_UNITE_MESAJI = (
-    "Bu hesap henüz yalnız eş ünitelerle çalışıyor. Farklı üniteler Çalıştır, senaryo ve kaskat "
-    "hesabında kullanılabilir"
+    "Bu güç denklemi yalnız eş ünitelerle çalışır; farklı ünitelerde ünite debileri gerekir "
+    "(uniteler.unite_gucleri_mw)"
 )
-
-
-def es_unite_iste(santral: dict) -> None:
-    """Eş ünite varsayan hesapların başında; farklı ünitelerde sessizce yanlış sonuç çıkmasın."""
-    if (santral.get("makine") or {}).get("uniteler"):
-        raise SenaryoHatasi(FARKLI_UNITE_MESAJI)
 
 
 def boru_kaybi_m(

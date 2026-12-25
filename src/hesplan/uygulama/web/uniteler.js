@@ -15,6 +15,17 @@ export function topla(t) {
   t.turbin_maks_m3s = l.reduce((a, x) => a + x.debi_maks_m3s, 0);
   t.verim = l.reduce((a, x) => a + x.debi_maks_m3s * enIyi(x) * (x.jenerator_verimi ?? 1), 0) / t.turbin_maks_m3s;
 }
+// Türbin debisini değiştirir. Farklı ünitelerin hepsi aynı oranda büyür veya küçülür (motorda uniteler.olceklenmis)
+export function debiVer(t, q) {
+  const l = t.makine?.uniteler, k = q / t.turbin_maks_m3s;
+  if (!l) { t.turbin_maks_m3s = q; return; }
+  for (const x of l) {
+    for (const a of ["debi_maks_m3s", "debi_min_m3s", "etiket_mw"]) if (x[a] != null) x[a] *= k;
+    if (x.yasak_bolgeler) x.yasak_bolgeler = x.yasak_bolgeler.map((b) => b.map((y) => y * k));
+    if (x.performans) x.performans.debi_m3s = x.performans.debi_m3s.map((y) => y * k);
+  }
+  topla(t);
+}
 export function ayir(t) {
   const m = t.makine, n = m.unite_sayisi ?? 1, q = t.turbin_maks_m3s / n;
   m.uniteler = Array.from({ length: n }, (_, i) => ({

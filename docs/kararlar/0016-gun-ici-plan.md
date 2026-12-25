@@ -6,7 +6,7 @@ Amaç, şu anki göl, akış ve ünite durumundan başlayıp yarının sonuna ka
 ## Plan
 
 - Çözücü 0005'teki ünite modelidir. Son açma veya kapamanın saati verilir; en az çalışma ve duruş süreleri kaldığı yerden sayılır.
-- Yük, eş üniteler arasında eşit bölünür. Ekrandaki verim grafiği, her debide en verimli ünite sayısını gösterir.
+- Farklı ünitelerde paylaşım ve çalışan üniteler 0033'teki gibidir. Yük, eş üniteler arasında eşit bölünür. Ekrandaki verim grafiği, her debide en verimli ünite sayısını gösterir.
 - Ölçülen akış, tahmine oranlanır. Fark ilk saatte tam uygulanır ve 24 saatlik sabitle azalır.
 - Açıklanan PTF yazılırsa o saatlerde tahminin yerine geçer.
 - Satılan üretim yazılırsa, ondan sapmanın bedeli fiyatın %3'üdür. Bu, dengesizlik fiyatındaki

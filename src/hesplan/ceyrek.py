@@ -20,21 +20,30 @@ def ceyrek_fiyati(fiyat) -> np.ndarray:
 
 def program(g: dict) -> dict:
     """guc: saatlik ortalama MW, unite: saatlik çalışan ünite. Saatin enerjisi korunur; ünite
-    sayısı değişirken yük, dakikada en çok `rampa_orani` x ünite gücü kadar değişir."""
+    sayısı değişirken yük, dakikada en çok `rampa_orani` x ünite gücü kadar değişir.
+
+    Farklı ünitelerde unite: saat başına her ünitenin çalışıp çalışmadığı; unite_mw ve en_az_mw: her
+    ünitenin en çok ve en az gücü."""
     e, u = np.asarray(g["guc"], float), np.asarray(g["unite"], int)
     fiyat, n = np.asarray(g["fiyat"], float), len(e)
     if not 1 <= n <= 48 or len(u) != n or len(fiyat) != n:
         raise SenaryoHatasi("Güç, ünite ve fiyat 1 ile 48 saat arasında ve eşit uzunlukta olmalı")
-    ust, alt, rampa = g["unite_mw"], g.get("en_az_mw", 0.0), g.get("rampa_orani", 0.05)
+    if u.ndim == 1:
+        u = u[:, None]
+    ustler, rampa = np.atleast_1d(g["unite_mw"]).tolist(), g.get("rampa_orani", 0.05)
+    altlar = np.atleast_1d(g.get("en_az_mw", [0.0] * len(ustler))).tolist()
+    if not len(ustler) == len(altlar) == u.shape[1]:
+        raise SenaryoHatasi("Her ünitenin en çok ve en az gücü yazılmalı")
     for ad, x, a, b in (
-        ("Ünite gücü", ust, 1e-3, 2000),
-        ("Ünitenin en az yükü", alt, 0, ust),
+        *(("Ünite gücü", x, 1e-3, 2000) for x in ustler),
+        *(("Ünitenin en az yükü", x, 0, y) for x, y in zip(altlar, ustler, strict=True)),
         ("Yük değişim hızı", rampa, 1e-3, 1),
     ):
         _sayi(ad, x)
         if not a <= x <= b:
             raise SenaryoHatasi(f"{ad} {a:g} ile {b:g} arasında olmalı")
-    m, qu = 4 * n, np.repeat(u, 4)
+    m, qu = 4 * n, np.repeat(u, 4, axis=0)
+    ust, alt = qu @ np.array(ustler), qu @ np.array(altlar)
     cf = ceyrek_fiyati(fiyat)
     # Değişkenler: p (4n), |fark| (4n - 1), eksik (n), fazla (n)
     N = m + (m - 1) + 2 * n
@@ -43,9 +52,9 @@ def program(g: dict) -> dict:
     sinir = []
     for k in range(m):
         komsu = qu[max(0, k - gec) : k + gec + 1]
-        gecis = komsu.min() < qu[k]
-        sinir.append((0.0 if gecis else min(alt * qu[k], e[k // 4]), max(ust * qu[k], 0.0)))
-    adim = [15 * rampa * ust * max(qu[k], qu[k + 1], 1) for k in range(m - 1)]
+        gecis = (komsu.min(axis=0) < qu[k]).any()
+        sinir.append((0.0 if gecis else min(alt[k], e[k // 4]), ust[k]))
+    adim = [15 * rampa * max(ust[k], ust[k + 1], min(ustler)) for k in range(m - 1)]
     sinir += [(0, a) for a in adim] + [(0, None)] * (2 * n)
     Aeq, beq = np.zeros((n, N)), e
     for h in range(n):
