@@ -1,6 +1,6 @@
 // İşletme takvimi: hava ve PTF tahminiyle günlük, haftalık veya aylık plan. Kurallar: docs/kararlar/0009-isletme-takvimi.md
 import { kuralAyari } from "./kotlar.js";
-import { baslik, bilgi, debiYaz, dusuEgrisi, hesapGirdisi, kart, not, olcu, seviye, tesis } from "./ekranlar.js";
+import { baslik, bilgi, debiYaz, dusuEgrisi, glofasHucresi, glofasTemizle, hesapGirdisi, kart, not, olcu, seviye, tesis } from "./ekranlar.js";
 import { ikon } from "./ikon.js";
 import { neden } from "./neden.js";
 import { aylar, cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
@@ -110,12 +110,6 @@ async function elleDegisti(is) {
   if (JSON.stringify([a.hava, t.konum]) === once) { u.degistir(() => { a.yagis = v; }); u.ciz(); }
 }
 const ortala = (x) => x.reduce((a, b) => a + b, 0) / x.length;
-// Daha önce seçilen GloFAS hücresi. Santralin yeri veya ortalama akış (1,3 kattan çok) değiştiyse geçersizdir, yeniden seçilir
-export function glofasHucresi(t) {
-  const g = t.glofas_hucresi;
-  if (!g || !t.konum || !t.akis_m3s || g.konum.enlem !== t.konum.enlem || g.konum.boylam !== t.konum.boylam) return null;
-  return Math.abs(Math.log(Math.max(1e-6, ortala(t.akis_m3s)) / g.dayanak_m3s)) <= Math.log(1.3) ? { enlem: g.enlem, boylam: g.boylam } : null;
-}
 // Yenilenemeyen tahminden yalnız elle yazılan günler kalır; eskiyen otomatik günler hesaba girmez
 export function elleKalan(hava) {
   const sira = hava?.tarih.map((_, i) => i).filter((i) => hava.elle?.[i]) ?? [];
@@ -144,7 +138,11 @@ export const havaAl = () => u.dene(async () => {
   degis(() => {
     if (hava.status === "fulfilled") { const v = hava.value; a.hava = { tarih: v.tarih, yagis_mm: v.yagis_mm, yagis_az_mm: v.yagis_az_mm, yagis_cok_mm: v.yagis_cok_mm, sicaklik: v.sicaklik, kot_m: v.kot_m, kaynak: `Open-Meteo, ${v.model_sayisi} hava modeli, ${u.acilis().bugun}` }; }
     else if (gelecek) a.hava = gelecek; else delete a.hava;
-    if (nehir.status === "fulfilled") { const { hucre, ...v } = nehir.value; if (hucre && ortAkis) t.glofas_hucresi = glofasHucresi(t) ? t.glofas_hucresi : { enlem: hucre.enlem, boylam: hucre.boylam, konum: { ...t.konum }, dayanak_m3s: ortAkis }; a.nehir = { ...v, kaynak: `GloFAS, ${u.acilis().bugun}` }; } else delete a.nehir;
+    if (nehir.status === "fulfilled") {
+      const { hucre, gunluk_degisim, ...v } = nehir.value;
+      if (hucre && ortAkis && !glofasHucresi(t)) { t.glofas_hucresi = { enlem: hucre.enlem, boylam: hucre.boylam, konum: { ...t.konum }, dayanak_m3s: ortAkis, akis_m3s: ortAkis }; if (gunluk_degisim) t.gunluk_degisim = gunluk_degisim; }
+      a.nehir = { ...v, kaynak: `GloFAS, ${u.acilis().bugun}` };
+    } else delete a.nehir;
     if (yagis) a.yagis = yagis; else delete a.yagis;
     if (model) t.akis_modeli.konum ??= { ...t.konum };
     if (model) a.model = { ...model, kaynak: `Ölçüme göre ayarlanmış akış modeli, ${model.uye} yılın havası, ${u.acilis().bugun}${model.duzeltildi ? "" : ", hava düzeltmesiz"}` }; else delete a.model;
@@ -161,7 +159,7 @@ export function takvimEkrani() {
   if (!sonuc && !hesapliyor && !denenen.has(k) && a.gun <= 7) hesapla(k);  // kısa dönem kendiliğinden hesaplanır
   const tarih = h("input", { type: "date", id: "t-bas", value: a.baslangic, onchange: () => { if (tarih.value) degis(() => { a.baslangic = tarih.value; }); } });
   const alan = (o, k2, ek) => u.sayiAlani({ ...ek, deger: o[k2], yaz: (x) => { if (x === null) delete o[k2]; else o[k2] = x; setTimeout(u.ciz, 0); } });
-  const konumAlani = (k2, ad) => u.sayiAlani({ ad, birim: "°", alt: k2 === "enlem" ? 34 : 24, ust: k2 === "enlem" ? 44 : 46, bos: true, deger: t.konum?.[k2], yaz: (x) => { t.konum = { ...(t.konum ?? { enlem: 39, boylam: 35 }), [k2]: x ?? 39 }; for (const k3 of ["hava", "nehir", "yagis", "model"]) delete a[k3]; delete t.havza_kot_m; setTimeout(u.ciz, 0); } });
+  const konumAlani = (k2, ad) => u.sayiAlani({ ad, birim: "°", alt: k2 === "enlem" ? 34 : 24, ust: k2 === "enlem" ? 44 : 46, bos: true, deger: t.konum?.[k2], yaz: (x) => { t.konum = { ...(t.konum ?? { enlem: 39, boylam: 35 }), [k2]: x ?? 39 }; for (const k3 of ["hava", "nehir", "yagis", "model"]) delete a[k3]; delete t.havza_kot_m; glofasTemizle(t); setTimeout(u.ciz, 0); } });
   const doluluk = u.sayiAlani({ ad: "Göldeki su", birim: "hm³", alt: r.min_hm3, ust: r.maks_hm3, deger: Math.min(r.maks_hm3, Math.max(r.min_hm3, a.hacim_hm3)), yaz: (x) => { a.hacim_hm3 = x; setTimeout(u.ciz, 0); } });
   const amac = h("select", { id: "t-son", onchange: () => degis(() => { const v = amac.value; if (v === "hedef") return; if (v === "oto") delete a.son_hacim_hm3; else a.son_hacim_hm3 = v === "koru" ? a.hacim_hm3 : r.min_hm3; }) }, [["oto", "Mevsime göre"], ["koru", "Aynı kalsın"], ["bos", "Suyu kullan"], ...(a.son_hacim_hm3 > r.min_hm3 && a.son_hacim_hm3 !== a.hacim_hm3 ? [["hedef", `${sayi(a.son_hacim_hm3, 1)} hm³ kalsın`]] : [])].map(([v, ad]) => h("option", { value: v, selected: v === (a.son_hacim_hm3 == null ? "oto" : a.son_hacim_hm3 <= r.min_hm3 ? "bos" : a.son_hacim_hm3 === a.hacim_hm3 ? "koru" : "hedef") }, ad)));
   const kaynak = (ad, metin, iyi, ...dugme) => h("div", { class: "kaynak" }, h("span", { class: `nokta ${iyi ? "iyi" : "orta"}` }), h("span", {}, h("b", {}, `${ad}: `), metin), ...dugme);

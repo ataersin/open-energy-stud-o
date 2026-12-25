@@ -390,7 +390,7 @@ def nehir_tahmini(
         }
     )
     r = nehir_coz(json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS akış")), model["debi_m3s"])
-    return r | {"hucre": model["hucre"]}
+    return r | {"hucre": model["hucre"], "gunluk_degisim": model.get("gunluk_degisim")}
 
 
 def nehir_coz(veri: dict, normal_m3s: list[float]) -> dict:

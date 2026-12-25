@@ -52,7 +52,8 @@ GloFAS 5 km'lik hücrelerle çalışır; tıklanan hücre akarsuyun üstünde ol
 hücre 0,8, yan hücre 155 m³/s verdi. Artık 3 x 3 hücrenin 2019 ortalamalarından beklenen debiye oranca en yakın olanı alınır;
 ortadaki, en iyinin 1,3 katı içindeyse o kalır. Haritada seçilen hücre santralle birlikte modele taşınır; işletme
 takvimindeki 30 günlük tahmin aynı hücreyi kullanır. Santralin yeri veya ortalama akışı (1,3 kattan çok) değişirse hücre
-yeniden seçilir. Debisi yakın diye seçilen hücrenin doğru akarsu olduğu kanıtlanmış olmaz. 2019 olağan bir yıldır; 2025 gibi kurak yılda büyük akarsuyun hücresi küçük kola uyuyordu.
+ve ondan gelen her şey (30 günlük tahmin, günlük oynaklık, süreklilik eğrisi) hesaptan çıkar, sonraki tahminde yeniden
+seçilir. Haritada yağış elle değişip hesap 1,3 kattan çok oynarsa da hücre yeniden seçilir. Debisi yakın diye seçilen hücrenin doğru akarsu olduğu kanıtlanmış olmaz. 2019 olağan bir yıldır; 2025 gibi kurak yılda büyük akarsuyun hücresi küçük kola uyuyordu.
 
 GloFAS karşılaştırma içindir: denenen 5 yerde ölçülenin 0,4 - 0,7 katını verdi. Hücre beklenen debiye göre seçildiği için
 GloFAS artık tam bağımsız bir denetim değildir.
