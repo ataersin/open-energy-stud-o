@@ -15,6 +15,10 @@ BASLIK = "HES Planlayıcı"
 SESSIZLIK_S = 300  # tarayıcı sekmesi kapandıktan sonra sunucunun beklediği süre
 
 BAS = "document.querySelector('#calistir').click()"
+SAATLIK_SEC = (  # sol alttaki kutuda saatlik modeli seçer
+    "(() => { const s = document.querySelector('#hesap-sec'); s.value = 'saatlik';"
+    " s.dispatchEvent(new Event('change', { bubbles: true })); })()"
+)
 
 
 def main(argumanlar: list[str] | None = None) -> int:
@@ -83,7 +87,7 @@ def _kendini_dene(pencere, dosya: Path) -> None:
         pencere.run_js(BAS)
         durum = "günlük plan hesaplanmadı"
         if bekle(lambda: planlar):
-            pencere.run_js("document.querySelector('[data-ekran=veri]').click()")
+            pencere.run_js(SAATLIK_SEC)
             pencere.run_js(BAS)
             durum = "tamam" if bekle(calismalar) else "saatlik plan kaydedilmedi"
     dosya.write_text(durum, encoding="utf-8")

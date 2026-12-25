@@ -2,7 +2,7 @@
 // Kurallar: docs/kararlar/0037-adim-adim-veri-girisi.md
 import { h, sayi } from "./grafik.js";
 import { BICIM, santralKur, yol } from "./baslangic.js";
-import { akisiYaz, baslik, bilgi, boruOner, boyutla, debiYaz, guc, gucAl, hatKaybiOner, IZINLER, kart, not, olcu, olcekle, ort, ortaSeviye, REJIM, tesis } from "./ekranlar.js";
+import { akisiYaz, baslik, bilgi, boruOner, boyutla, bulunan, dayanak, debiYaz, DEGER, guc, gucAl, hatKaybiOner, IZINLER, kart, not, olcu, olcekle, ort, ortaSeviye, REJIM, tesis, turetildi } from "./ekranlar.js";
 import { kaynagi } from "./uniteler.js";
 
 let u;
@@ -28,14 +28,17 @@ export function durum(ekran) {
   return t.onay?.[ekran] ? "tamam" : "kontrol";
 }
 
-// Uygulamanın doldurduğu değerler: değer sonradan değiştiyse artık sizin değerinizdir
+// [ad, birim, girildiği ekran]
 const DEGERLER = {
-  mw: ["Güç", "MW", "temel", (i) => guc(santral(i))], dusu_m: ["Düşü", "m", "turbin", (i) => santral(i).santral.net_dusu_m], debi_m3s: ["Türbin debisi", "m³/s", "turbin", (i) => santral(i).santral.turbin_maks_m3s],
-  akis_m3s: ["Ortalama akış", "m³/s", "hidroloji", (i) => ort(tesis(i).akis_m3s)], baraj_m: ["Baraj yüksekliği", "m", "baraj", (i) => tesis(i).baraj.yukseklik_m], hacim_hm3: ["Göl hacmi", "hm³", "baraj", (i) => santral(i).rezervuar.maks_hm3],
+  dusu_m: ["Düşü", "m", "turbin"], debi_m3s: ["Türbin debisi", "m³/s", "turbin"], akis_m3s: ["Ortalama akış", "m³/s", "hidroloji"], baraj_m: ["Baraj yüksekliği", "m", "baraj"], hacim_hm3: ["Göl hacmi", "hm³", "baraj"],
 };
-const ayni = (a, b) => Math.abs(a - b) <= 0.002 * Math.abs(b);
-const tahminMi = (k, i) => { const x = tesis(i).tahmin?.[k]; return x && ayni(DEGERLER[k][3](i), x.deger); };
-const tahminler = (ekran, i = u.secili()) => Object.entries(DEGERLER).filter(([k, d]) => k !== "mw" && (ekran === "temel" || d[2] === ekran) && tahminMi(k, i)).map(([k, d]) => [d[0], tesis(i).tahmin[k].deger, d[1], tesis(i).tahmin[k].neden]);
+const tahminler = (ekran, i = u.secili()) => Object.entries(DEGERLER).filter(([, d]) => ekran === "temel" || d[2] === ekran).map(([k, d]) => [d[0], DEGER[k](i), d[1], bulunan(i, k)]).filter(([, , , x]) => x);
+// Güç her zaman motorun hesabıdır; dayandığı düşü veya debi tahminse o da tahmindir
+function gucKaynagi(i) {
+  const yazilan = tesis(i).temel?.mw, mw = guc(santral(i)), d = dayanak(i, "dusu_m", "debi_m3s"), genel = "Hesap motorunun bulduğu güç. Değiştirirseniz türbin debisi buna göre ayarlanır.";
+  if (yazilan && Math.abs(mw / yazilan - 1) < 0.005) return { kaynak: "hesap", neden: `Yazdığınız güç. ${genel}` };
+  return { kaynak: d.tahmin ? "tahmin" : "hesap", neden: genel + d.metin };
+}
 
 // Bir ekranın önerileri. eksik: değer hiç yok; oto: "Eksikleri uygulama doldursun" bunu kendisi uygular
 export function oneriler(ekran, i = u.secili()) {
@@ -57,7 +60,7 @@ export function oneriler(ekran, i = u.secili()) {
   } else if (ekran === "turbin") {
     if (!m) ekle("Türbin seçilmedi. Hesap sabit verimle yapılır, ünite açma kapama kuralı yoktur.", { eksik: true, oto: true, ad: "Türbini öner", is: () => turbinOner(i) });
     if (m && !m.uniteler && !m.start_gideri_tl) ekle("Ünite açma kapama gideri sıfır: plan üniteleri gereğinden sık açar.", { eksik: true, oto: true, ad: "Gideri tahmin et", is: () => giderOner(i) });
-    if (yeni && !m?.uniteler && (q > 4 * o || q < o)) ekle(`Türbin debisi ortalama akışın ${sayi(q / o, 1)} katı. ${q > o ? "Türbin yılın çoğunda boş kalır." : "Suyun çoğu savaktan akar."} Yeni santralde 1,5-3 kat alışılmıştır.`, { ad: "İki katına getir", is: () => u.degistir(() => { st.turbin_maks_m3s = r4(2 * o); }) });
+    if (yeni && !m?.uniteler && (q > 4 * o || q < o)) ekle(`Türbin debisi ortalama akışın ${sayi(q / o, 1)} katı. ${q > o ? "Türbin yılın çoğunda boş kalır." : "Suyun çoğu savaktan akar."} Yeni santralde 1,5-3 kat alışılmıştır.`, { ad: "İki katına getir", is: () => u.degistir(() => { st.turbin_maks_m3s = r4(2 * o); turetildi(i, "debi_m3s", "Ortalama akışın iki katı.", dayanak(i, "akis_m3s"), true); }) });
   } else if (ekran === "sebeke") {
     const mw = guc(s), kv = mw > 40 ? 154 : 34.5;
     if (st.iletim_kaybi_orani == null) ekle("İletim kaybı yazılmadı, sıfır sayılıyor.", { eksik: true, oto: true, ad: "Kaybı hesapla", is: () => hatKaybiOner(i) });
@@ -84,11 +87,11 @@ async function turbinOner(i) {
   u.degistir(() => { st.makine = { turbin_tipi: v.turbin_tipi, unite_sayisi: v.unite_sayisi, en_az_calisma_saat: 3, en_az_durus_saat: 1, start_gideri_tl: v.start_gideri_tl }; });
 }
 export async function eksikleriDoldur() {
-  const yapilan = [];
+  const yapilan = [], bekle = u.bekci();
   for (const e of DIZI) for (;;) {  // bir öneri yenisini doğurabilir: önce türbin, sonra gideri
     const o = oneriler(e).find((x) => x.oto && !yapilan.includes(x.ad));
     if (!o) break;
-    await o.is(); yapilan.push(o.ad);
+    await bekle(o.is()); yapilan.push(o.ad);
   }
   await u.ciz();
   u.bildir(yapilan.length ? `Uygulama doldurdu: ${yapilan.join(", ")}. Değerler tahmindir, ekranlarından bakın.` : "Uygulamanın doldurabileceği eksik yok.");
@@ -100,7 +103,7 @@ export function oneriSeridi(ekran) {
   const l = oneriler(ekran), dolan = tahminler(ekran), t = tesis(), onayli = t.onay?.[ekran];
   if (ekran === "piyasa" && !l.length) return null;
   return h("section", { class: "kart oneri", "aria-label": "Öneriler" },
-    (dolan.length > 0 || l.length > 0) && h("ul", {}, dolan.map(([ad, x, birim, neden]) => h("li", { class: "dolan" }, h("span", {}, h("b", {}, `${ad} ${sayi(x, x < 10 ? 2 : 1)} ${birim}: `), `uygulamanın tahmini. ${neden}`))),
+    (dolan.length > 0 || l.length > 0) && h("ul", {}, dolan.map(([ad, x, birim, y]) => h("li", { class: "dolan" }, h("span", {}, h("b", {}, `${ad} ${sayi(x, x < 10 ? 2 : 1)} ${birim}: `), `uygulamanın ${y.kaynak === "tahmin" ? "tahmini" : "hesabı"}. ${y.neden}`))),
       l.map((o) => h("li", { class: o.eksik ? "eksik" : null }, h("span", {}, o.metin), o.is && h("button", { onclick: u.dene(async () => { await o.is(); u.ciz(); }) }, o.ad)))),
     ekran !== "piyasa" && h("div", { class: "ust" }, h("span", { class: "not" }, onayli ? "Bu ekranı kontrol ettiniz." : l.some((o) => o.eksik) ? "Eksik değer var." : "Değerler doğruysa işaretleyin; menüde tamam görünür."), h("button", { class: "sag" + (onayli ? " sade" : ""), "aria-pressed": String(!!onayli), onclick: () => { u.degistir(() => { (t.onay ??= {})[ekran] = !onayli; }); u.ciz(); } }, onayli ? "İşareti kaldır" : "Kontrol ettim")));
 }
@@ -150,13 +153,20 @@ function satir([k, ad, birim, aciklama], deger, tahmin, yaz, harita) {
 const bolgeSecimi = (deger, yaz) => { const el = h("select", { id: "tb-bolge", onchange: () => yaz(el.value) }, h("option", { value: "", selected: !deger }, "Bilmiyorum"), Object.entries(REJIM).map(([k, [ad]]) => h("option", { value: k, selected: k === deger }, ad))); return h("div", { class: "alan genis" }, h("label", { for: "tb-bolge" }, "Bölge"), el); };
 const konumAlani = (t, k, ad, alt, ust) => u.sayiAlani({ ad, birim: "°", alt, ust, bos: true, onEk: "tb", deger: t[k], yaz: (x) => { if (x === null) delete t[k]; else t[k] = x; setTimeout(u.ciz, 0); } });
 
+const yazilanlar = (t) => Object.fromEntries(ALANLAR.map(([k]) => [k, t[k] ?? null]));
 async function taslakEkrani() {
-  const t = taslak(), yeni = yol() === "kur", yazilan = Object.fromEntries(ALANLAR.map(([k]) => [k, t[k] ?? null]));
+  const t = taslak(), yeni = yol() === "kur", yazilan = yazilanlar(t);
   let v = null, sorun = "";
   if (t.mw || t.debi_m3s || t.akis_m3s) { try { v = await u.istek("tamamla", { yazilan, yeni, kur_tl_usd: kur() }); } catch (e) { sorun = e.message; } }
   const ad = h("input", { id: "tb-ad", value: t.ad ?? "", maxlength: 60, onchange: () => { u.degistir(() => { t.ad = ad.value.trim() || t.ad; }); } });
   const yaz = (k) => (x) => { t.haritadan = t.haritadan?.filter((y) => y !== k); if (x === null) delete t[k]; else t[k] = x; setTimeout(u.ciz, 0); };
-  const kur2 = u.dene(async () => { if (v) await modeliKur(t, v); });
+  // Ekrandaki öneri eski girdiden kalmış olabilir: basıldığı andaki değerlerle yeniden hesaplanır
+  const kur2 = u.dene(async () => {
+    if (u.hataliMi()) return;
+    const girdi = JSON.stringify(t), bekle = u.bekci(), w = await bekle(u.istek("tamamla", { yazilan: yazilanlar(t), yeni, kur_tl_usd: kur() }));
+    if (JSON.stringify(t) !== girdi || !u.proje().taslak) throw new Error("Değerler bu sırada değişti. Modeli kur düğmesine yeniden basın.");
+    await modeliKur(t, w, bekle);
+  });
   return [baslik("genel", "Temel bilgiler", h("button", { onclick: () => u.git("harita") }, "Haritadan yer seç")),
     h("p", {}, "Bildiğiniz değerleri yazın, bilmediklerinizi boş bırakın. Güç, türbin debisi veya ortalama akıştan biri yeter; kalanını uygulama hesaplar veya tahmin eder. Hepsini sonraki ekranlarda düzeltebilirsiniz."),
     h("div", { class: "izgara temel" }, kart("Santral", h("div", { class: "alan genis" }, h("label", { for: "tb-ad" }, "Ad"), ad), ...ALANLAR.map((a) => satir(a, t[a[0]] ?? null, v?.alanlar[a[0]], yaz(a[0]), t.haritadan?.includes(a[0])))),
@@ -165,12 +175,13 @@ async function taslakEkrani() {
           h("div", { class: "olculer" }, olcu("Güç", sayi(v.alanlar.mw.deger, 1), "MW"), olcu("Türbin", `${v.unite_sayisi} x ${TIP[v.turbin_tipi]}`), olcu("Bir açılışın gideri", sayi(v.start_gideri_tl), "TL")), ...v.uyarilar.map(bilgi)],
           h("button", { class: "ana buyuk", disabled: !v, onclick: kur2 }, "Modeli kur"), v && not("Boş bıraktıklarınız soldaki gri değerlerle doldurulur ve tahmin diye işaretlenir."))))];
 }
-async function modeliKur(t, v) {
+async function modeliKur(t, v, bekle) {
   const yeni = yol() === "kur", a = Object.fromEntries(Object.entries(v.alanlar).map(([k, x]) => [k, x.deger])), konum = t.enlem && t.boylam ? { enlem: t.enlem, boylam: t.boylam } : null;
   let bicim = REJIM[t.rejim]?.[1] ?? BICIM, yagis = null, uyari = "";
   if (konum) {
     u.bildir("Yerin yağış ve sıcaklık ortalaması alınıyor");
-    const k = await u.beklerken(iklimBicimi(konum).catch(() => null));
+    const girdi = JSON.stringify(t), k = await bekle(iklimBicimi(konum).catch(() => null));
+    if (JSON.stringify(t) !== girdi || !u.proje().taslak) throw new Error("Değerler bu sırada değişti. Modeli kur düğmesine yeniden basın.");
     if (k) ({ bicim, yagis } = k); else uyari = " Yağış verisi alınamadı; aylara dağılım bölgenin tipik biçimidir.";
   }
   u.degistir((p) => {
@@ -181,10 +192,11 @@ async function modeliKur(t, v) {
     if (p.ad === "Yeni proje") p.ad = t.ad;
   });
   u.sifirla();
-  if (yeni) await boruOner();
+  if (yeni) await bekle(boruOner());
   if (yeni && t.mw && !t.debi_m3s) for (let n = 0; n < 2; n++) {  // istenen güç, boru kaybından sonra da çıksın
-    const st = santral().santral, mw = await gucAl(santral());
-    if (mw > 0) { st.turbin_maks_m3s = r4(st.turbin_maks_m3s * t.mw / mw); if (tesis().tahmin?.debi_m3s) tesis().tahmin.debi_m3s.deger = st.turbin_maks_m3s; }
+    const s = santral(0), q = s.santral.turbin_maks_m3s, mw = await bekle(gucAl(s));
+    if (santral(0) !== s || s.santral.turbin_maks_m3s !== q) break;  // bu sırada elle değiştirildi veya geri alındı
+    if (mw > 0) { s.santral.turbin_maks_m3s = r4(q * t.mw / mw); const x = tesis(0).tahmin?.debi_m3s; if (x) x.deger = s.santral.turbin_maks_m3s; }
   }
   await hatKaybiOner(u.secili());
   await u.ciz();
@@ -196,14 +208,14 @@ function modelEkrani() {
   const i = u.secili(), s = santral(), st = s.santral, t = tesis(), farkli = st.makine?.uniteler, ciz = () => setTimeout(u.ciz, 0);
   const ad = h("input", { id: "tb-ad", value: s.ad, maxlength: 60, onchange: () => { u.degistir(() => { s.ad = ad.value.trim() || s.ad; }); u.ciz(); } });
   const yaz = {
-    mw: (x) => { st.turbin_maks_m3s = r4(st.turbin_maks_m3s * x / guc(s)); }, dusu_m: (x) => { st.net_dusu_m = x; t.baraj.ek_dusu_m = r4(x - ortaSeviye(i)); }, debi_m3s: (x) => { st.turbin_maks_m3s = x; },
+    mw: (x) => { st.turbin_maks_m3s = r4(st.turbin_maks_m3s * x / guc(s)); (t.temel ??= {}).mw = x; turetildi(i, "debi_m3s", "Yazdığınız güç ve düşüden hesaplandı.", dayanak(i, "dusu_m")); }, dusu_m: (x) => { st.net_dusu_m = x; t.baraj.ek_dusu_m = r4(x - ortaSeviye(i)); }, debi_m3s: (x) => { st.turbin_maks_m3s = x; },
     akis_m3s: (x) => { t.akis_m3s = olcekle(t.akis_m3s, x); delete t.sureklilik_m3s; akisiYaz(i); }, baraj_m: (x) => boyutla(i, { yukseklik: x }), hacim_hm3: (x) => boyutla(i, { maks: x }),
   };
   const gizli = [...(farkli ? ["mw", "debi_m3s"] : []), ...(t.baraj.egri ? ["hacim_hm3"] : []), "alan_km2"];
   const satirlar = ALANLAR.filter(([k]) => !gizli.includes(k)).map((a) => {
-    const k = a[0], x = DEGERLER[k][3](i), th = tahminMi(k, i) && t.tahmin[k], ust = k === "baraj_m" && t.baraj.egri ? r4(t.baraj.egri.at(-1)[0] - t.baraj.dere_kotu_m) : Infinity;
-    const el = u.sayiAlani({ ad: a[1], birim: a[2], alt: 0.0001, ust, ipucu: a[3], onEk: "tb", deger: r4(x), yaz: (y) => { yaz[k](y); ciz(); } });
-    return h("div", { class: "temel-satir", "data-alan": k }, el, h("span", { class: `etiket ${th ? th.kaynak : k === "mw" ? "hesap" : "siz"}` }, th?.kaynak === "tahmin" ? "Tahmin" : th || k === "mw" ? "Hesaplandı" : "Yazıldı"), h("small", {}, th ? th.neden : k === "mw" ? "Hesap motorunun bulduğu güç. Değiştirirseniz türbin debisi buna göre ayarlanır." : a[3]));
+    const k = a[0], x = k === "mw" ? guc(s) : DEGER[k](i), th = k === "mw" ? gucKaynagi(i) : bulunan(i, k), ust = k === "baraj_m" && t.baraj.egri ? r4(t.baraj.egri.at(-1)[0] - t.baraj.dere_kotu_m) : Infinity;
+    const el = u.sayiAlani({ ad: a[1], birim: a[2], alt: 0.0001, ust, ipucu: a[3], onEk: "tb", deger: r4(x), yaz: (y) => { delete t.tahmin?.[k]; yaz[k](y); ciz(); } });
+    return h("div", { class: "temel-satir", "data-alan": k }, el, h("span", { class: `etiket ${th?.kaynak ?? "siz"}` }, th ? { tahmin: "Tahmin", hesap: "Hesaplandı" }[th.kaynak] : "Yazıldı"), h("small", {}, th?.neden ?? a[3]));
   });
   const onayli = t.onay?.temel;
   return [baslik("genel", "Temel bilgiler", h("button", { onclick: () => u.git("harita") }, "Haritayı aç")),

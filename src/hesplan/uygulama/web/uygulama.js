@@ -54,10 +54,15 @@ async function istek(islem, veri = {}) {
 }
 function bildir(metin, hata = false) { $("#durum").textContent = metin; $("footer").classList.toggle("hata", hata); }
 // Uzun bir isteği bekler. Bu sırada başka proje veya senaryo açıldıysa sonuç ona yazılmasın diye işi bırakır.
-async function beklerken(soz) {
-  const yer = yerNo(), r = await soz;
-  if (yer !== yerNo()) throw new Error("Başka bir proje veya senaryo açıldı. İşlem bırakıldı, hiçbir şey değişmedi.");
-  return r;
+const beklerken = (soz) => bekci()(soz);
+// Birkaç bekleyişli iş için: hepsi, bekçinin alındığı proje ve senaryoya göre denetlenir
+function bekci() {
+  const yer = yerNo();
+  return async (soz) => {
+    const r = await soz;
+    if (yer !== yerNo()) throw new Error("Başka bir proje veya senaryo açıldı. İşlem bırakıldı, hiçbir şey değişmedi.");
+    return r;
+  };
 }
 const dene = (is) => async (...a) => { try { await is(...a); } catch (e) { bildir(e.message, true); } };
 const modelMetni = (p) => JSON.stringify(MODEL.slice(1).map((k) => p[k]));  // proje adı sonucu değiştirmez
@@ -469,6 +474,7 @@ const tamGuncel = (s) => proje.calismalar.findLast((c) => c.senaryo === s.id && 
 function hesapBasladi(var_) { hesapliyor = var_; $("#calistir").disabled = var_ || hataliAlanlar.size > 0; $("#durdur").hidden = !var_; }
 async function calistir() {
   if (hesapliyor || hataliAlanlar.size) return;
+  if (proje.taslak) return git("genel")();
   const s = senaryo.etkin(), ayni = tamGuncel(s);
   if (ayni) { calisma = ayni.id; gorunum = "sonuc"; await ciz(); return bildir(`Bu modelin simülasyonu yapılmış: ${ayni.ad}`); }
   const basla = Date.now(), girdi = cozumGirdisi(s), { model } = girdi, hedef = projeNo;
@@ -714,6 +720,7 @@ async function projeSec(yeni) {
 const raporAdi = () => proje.ad + (proje.senaryolar.length > 1 ? ` - ${senaryo.etkin().ad}` : "");  // senaryoların raporu birbirini silmesin
 async function raporCikar() {
   if (hataliAlanlar.size) return durumYaz();
+  if (proje.taslak) return git("genel")();  // santral henüz yok, bellekteki örnek raporlanmasın
   if (baslangic.yol() === "kur" && !SAATLIK.includes(gorunum) && gorunum !== "takvim") {
     git("fizibilite")(); bildir("Fizibilite raporu hazırlanıyor");
     for (let i = 0; i < 600 && !ekranlar.sonFizibilite(secili) && !document.querySelector("main .hata"); i++) await new Promise((t) => setTimeout(t, 100));
@@ -734,7 +741,7 @@ async function raporCikar() {
   bildir(`Rapor ve Excel dosyaları yazıldı: ${r.klasor}`);
 }
 
-const haritaCiz = () => haritaEkrani({ beklerken, anahtar: ANAHTAR, projeNo: yerNo(), proje: () => proje, istek, degistir: (is) => { degistir(is); ekranlar.gucleriAl().then(agac); }, bildir, dene, sayiAlani, sayiOku, soru, isletmeyeAl: dene(baslangic.isletmeyeAl), git: (g) => { secili = 0; git(g)(); } });
+const haritaCiz = () => haritaEkrani({ bekci, anahtar: ANAHTAR, projeNo: yerNo(), proje: () => proje, istek, degistir: (is) => { degistir(is); ekranlar.gucleriAl().then(agac); }, bildir, dene, sayiAlani, sayiOku, soru, isletmeyeAl: dene(baslangic.isletmeyeAl), git: (g) => { secili = 0; git(g)(); } });
 const sifirla = () => { secili = 0; $("#proje-adi").value = proje.ad; };
 let devamEdilecek = null;
 async function yeniYol(yol, ekran) {
@@ -748,7 +755,7 @@ const anlamli = (p) => p && (p.calismalar.length > 0 || p.senaryolar.length > 1 
 const santralSec = (i) => { secili = i; ciz(); };
 const calismaSec = (id) => { calisma = id; saat = 0; if (kiyas === id) kiyas = null; git("sonuc")(); };
 const yerNo = () => `${projeNo}/${proje.senaryo}`;  // ekranların sonuçları proje ve senaryoya göre saklanır
-const ortak = { beklerken, sonuc: sonucDurumu, veriKaynaklari, calisma: seciliCalisma, guncelMi, santralSec, calismaSec, santralEkle, santralSil: dene(santralSil), epiasKarti: () => piyasa.epiasKarti(), sonPlan: () => takvim.sonPlan(), ortakGirdi: () => takvim.ortakGirdi(), simuleEt: (g) => { git("takvim")(); takvim.hesaplat(g); }, fiyatiKullan, modelVerisi: () => Object.fromEntries(MODEL.map((k) => [k, proje[k]])), projeNo: yerNo, senaryoyaGec, eskilik, planDisiFark, tamGirdi, senaryoMetni, cozumHatasi, topluCoz, denemeler, model: hesapModeli, modelMetni: () => modelMetni(hesapModeli()), senaryoAdi: () => senaryo.etkin().ad, ilerleme: () => ilerleme, degisti, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, sonProje: () => devamEdilecek, devam: () => git(proje.taslak ? "temel" : "genel")(), HESAPLAR, hesapTuru, hesapSec, makineKarti, ustSantral, TURBINLER, turbinAdi };
+const ortak = { beklerken, bekci, hataliMi: () => hataliAlanlar.size > 0, sonuc: sonucDurumu, veriKaynaklari, calisma: seciliCalisma, guncelMi, santralSec, calismaSec, santralEkle, santralSil: dene(santralSil), epiasKarti: () => piyasa.epiasKarti(), sonPlan: () => takvim.sonPlan(), ortakGirdi: () => takvim.ortakGirdi(), simuleEt: (g) => { git("takvim")(); takvim.hesaplat(g); }, fiyatiKullan, modelVerisi: () => Object.fromEntries(MODEL.map((k) => [k, proje[k]])), projeNo: yerNo, senaryoyaGec, eskilik, planDisiFark, tamGirdi, senaryoMetni, cozumHatasi, topluCoz, denemeler, model: hesapModeli, modelMetni: () => modelMetni(hesapModeli()), senaryoAdi: () => senaryo.etkin().ad, ilerleme: () => ilerleme, degisti, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, sonProje: () => devamEdilecek, devam: () => git(proje.taslak ? "temel" : "genel")(), HESAPLAR, hesapTuru, hesapSec, makineKarti, ustSantral, TURBINLER, turbinAdi };
 ekranlar.bagla(ortak); temel.bagla(ortak); formul.bagla(ortak); kabuk.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(ortak); finans.bagla(ortak); suozellik.bagla(ortak); gunici.bagla(ortak); dinamik.bagla(ortak); masa.bagla(ortak); gip.bagla(ortak); kotlar.bagla(ortak); karne.bagla(ortak); scada.bagla(ortak); govde.bagla(ortak); denge.bagla(ortak); sudegeri.bagla(ortak); yagisakis.bagla(ortak); piyasa.bagla(ortak); ayarlar.bagla(ortak); ptf.bagla(ortak); senaryo.bagla(ortak); tarama.bagla(ortak); uniteler.bagla(ortak); baslangic.bagla(ortak);
 
 export const CIZIMLER = { baslangic: baslangic.baslangicEkrani, genel: ekranlar.genelEkrani, temel: temel.temelEkrani, hidroloji: ekranlar.hidrolojiEkrani, yagisakis: yagisakis.yagisAkisEkrani, baraj: ekranlar.barajEkrani, suyolu: suyolu.suyoluEkrani, finans: finans.finansEkrani, suozellik: suozellik.suOzellikEkrani, gunici: gunici.gunIciEkrani, dinamik: dinamik.dinamikEkrani, teklif: masa.teklifEkrani, gip: gip.gipEkrani, kotlar: kotlar.kotlarEkrani, karne: karne.karneEkrani, scada: scada.scadaEkrani, govde: govde.govdeEkrani, denge: denge.dengeEkrani, sudegeri: sudegeri.suDegeriEkrani, takip: masa.takipEkrani, bakim: masa.bakimEkrani, turbinici: dinamik.turbinIciEkrani, ayarlar: ayarlar.ayarlarEkrani, turbin: ekranlar.turbinEkrani, sebeke: ekranlar.sebekeEkrani, izin: ekranlar.izinEkrani, fizibilite: ekranlar.fizibiliteEkrani, tasarim: ekranlar.tasarimEkrani, takvim: takvim.takvimEkrani, piyasa: piyasa.piyasaEkrani, taskin: taskin.taskinEkrani, veri: veriEkrani, ptf: ptf.ptfEkrani, harita: haritaCiz, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, senaryolar: senaryo.senaryolarEkrani, kiyas: senaryo.kiyasEkrani, tarama: tarama.taramaEkrani };
@@ -756,7 +763,7 @@ let cizSirasi = 0;
 async function ciz() {
   if (!temel.acikMi(gorunum)) gorunum = "temel";  // geri al, santral kurulmadan önceki hâle dönebilir
   const no = ++cizSirasi;
-  await ekranlar.gucleriAl();
+  if (gorunum !== "baslangic") await ekranlar.gucleriAl();
   if (no !== cizSirasi) return;
   hataliAlanlar.clear();  // ekran geçerli değerlerle yeniden çizilir
   agac();

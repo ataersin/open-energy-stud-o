@@ -21,10 +21,16 @@ gir", "Günlük simüle et") ve alttaki "Sonraki" düğmesi ekranları atlıyord
 - Her veri ekranının durumu üç hâldedir. Eksik: hesap için gereken değer yok. Kontrol edin: değer
   var, kullanıcı onaylamadı. Tamam: kullanıcı "Kontrol ettim" dedi. Fiyatta gerçek PTF, izinlerde
   bütün onaylar gerekir. Durum bilgidir, hesabı durdurmaz.
-- Uygulamanın doldurduğu değer, gerekçesiyle birlikte ilgili ekranın başında yazar. Değer sonradan
-  değişirse tahmin sayılmaz. Tahminden hesaplanan değer de tahmindir.
+- Uygulamanın doldurduğu değer, gerekçesiyle birlikte ilgili ekranın başında yazar. Elle yazılan alan
+  yalnız kendi kaynağını değiştirir. Uygulamanın o değerden bulduğu ötekiler (baraj yüksekliğinden
+  hacim ve düşü, düşü ve debiden güç) hesap veya tahmin kalır; tahminden hesaplanan değer de tahmindir.
 - Özet ekranı veri girilen yer değildir; durumu ve eksikleri gösterir. "Eksikleri uygulama
   doldursun" düğmesi boru, türbin, açma gideri ve iletim kaybını doldurur.
 - Bütün hesaplar sol alttaki kutudan çalışır: günlük, 3 günlük, haftalık, aylık plan, kârlılık,
   saatlik model. Seçim yapılmadıysa açık ekranın hesabı önerilir.
-- Uzun bir istek beklenirken başka proje veya senaryo açılırsa sonuç yazılmaz.
+- Uzun bir iş sürerken başka proje veya senaryo açılırsa sonuç yazılmaz. Birkaç adımlı işlerde
+  (haritadan aktarım, model kurma) bütün adımlar işin başladığı senaryoya göre denetlenir. Model,
+  düğmeye basıldığı andaki değerlerle yeniden hesaplanıp kurulur; bu sırada girdi değişirse bırakılır.
+- Santral kurulmadan hesap ve rapor çalışmaz.
+- Haritada gölü incelenen alandan taşan veya vadisi kapanmayan baraj modele aktarılmaz: hacmi ve gövde
+  boyu bilinmiyordur. Yükseklik azaltılır veya yer kaydırılır.
