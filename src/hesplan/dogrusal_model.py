@@ -5,9 +5,9 @@ Kurallar: docs/kararlar/0001-hesap-kurallari.md ve 0003-kaskat.md
 
 import numpy as np
 import scipy.sparse as sp
-from scipy.optimize import linprog
 
 from hesplan import iptal
+from hesplan.cozucu import linprog
 from hesplan.kaskat import Kaskat
 from hesplan.senaryo import Senaryo
 

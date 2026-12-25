@@ -10,9 +10,9 @@ from datetime import timedelta
 
 import numpy as np
 from scipy import sparse
-from scipy.optimize import linprog
 
 from hesplan import fiyat, iptal, su_yolu
+from hesplan.cozucu import linprog
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.ekonomi import Proje, degerlendir, karlilik
 from hesplan.gunluk_akis import AY, AY_SON, ay_ici_degisim, gunlere_dagit, yil_paylari

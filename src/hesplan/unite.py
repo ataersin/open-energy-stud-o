@@ -12,9 +12,10 @@ from functools import lru_cache
 
 import numpy as np
 import scipy.sparse as sp
-from scipy.optimize import Bounds, LinearConstraint, milp
+from scipy.optimize import Bounds, LinearConstraint
 
 from hesplan import iptal
+from hesplan.cozucu import milp
 from hesplan.dogrusal_model import _KaskatModeli, _kaydir
 from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat
