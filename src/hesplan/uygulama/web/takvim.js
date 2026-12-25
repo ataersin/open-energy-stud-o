@@ -6,6 +6,7 @@ import { neden } from "./neden.js";
 import { aylar, cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { sayiUyarisi } from "./sayioku.js";
 import { saatTablosu } from "./uniteler.js";
+import { baglar } from "./topoloji.js";
 
 const GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"], KISA_GUN = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"], UFUK = [[1, "Günlük"], [3, "3 günlük"], [7, "Haftalık"], [30, "Aylık"]];
 const sonuclar = new Map();

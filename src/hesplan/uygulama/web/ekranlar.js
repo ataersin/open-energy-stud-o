@@ -8,6 +8,7 @@ import { kesit } from "./kesit.js";
 import { riskKarti } from "./taskin.js";
 import { sayiUyarisi } from "./sayioku.js";
 import { debiVer, kaynagi } from "./uniteler.js";
+import { altindakiler, kollar, ustundekiler } from "./topoloji.js";
 import { DURUM_ADI, dizi, eksikleriDoldur, oneriler, ozetSatirlari } from "./temel.js";
 import { EKRANLAR } from "./baslangic.js";
 

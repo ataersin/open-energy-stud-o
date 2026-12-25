@@ -39,6 +39,7 @@ WINDOWS_ADLARI = {
 ORNEKLER = {
     "tek": "Tek santral, 24 saat",
     "kaskat": "İki santralli kaskat, 48 saat",
+    "havza": "İki kolu birleşen dört santral, 48 saat",
     "yatirim": "Yatırım analizi, bir yıl",
 }
 
@@ -151,6 +152,9 @@ def ornek_ac(ad: str) -> dict:
         return projeye_cevir(Kaskat(s.ad, (s,)))
     if ad == "kaskat":
         return projeye_cevir(kaskat_oku(klasor / "kaskat.json"))
+    if ad == "havza":  # uygulamanın kendi proje biçimi; komut satırı tek kol okur
+        proje = json.loads((klasor / "havza.json").read_text(encoding="utf-8"))
+        return projeye_cevir(kaskata_cevir(proje))
     if ad == "yatirim":
         veri = json.loads((klasor / "yatirim.json").read_text(encoding="utf-8"))
         uretim = veri.pop("uretim")

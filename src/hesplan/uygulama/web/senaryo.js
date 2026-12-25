@@ -2,6 +2,7 @@
 // Etkin senaryonun girdisi projenin üst düzeyindedir. Kurallar: docs/kararlar/0030-senaryolar.md
 import { baslik, bilgi, kart, not } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
+import { bag, kollu } from "./topoloji.js";
 
 let u;
 const MN = 1e6;
