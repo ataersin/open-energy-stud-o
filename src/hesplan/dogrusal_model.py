@@ -103,8 +103,9 @@ class _KaskatModeli:
         satirlar = [[None] * len(self.bloklar) for _ in self.bloklar]
         for i, blok in enumerate(self.bloklar):
             satirlar[i][i] = blok.A_eq
-        for i, baglanti in enumerate(kaskat.baglantilar):
-            ust, ust_blok, alt_blok = kaskat.santraller[i], self.bloklar[i], self.bloklar[i + 1]
+        for baglanti in kaskat.baglantilar:
+            i, j = baglanti.ust, baglanti.alt
+            ust, ust_blok, alt_blok = kaskat.santraller[i], self.bloklar[i], self.bloklar[j]
             gecmis = np.array(baglanti.gecmis_birakilan_m3s)
             gecikme = len(gecmis)
             baypas = ust.santral.can_suyu_yolu == "baypas"
@@ -116,7 +117,7 @@ class _KaskatModeli:
                 bag[t, ust_blok.savak.start + t - gecikme] = -c
                 if gevsek and baypas:  # bırakılamayan can suyu alta da ulaşmaz
                     bag[t, ust_blok.can_eksik.start + t - gecikme] = c
-            satirlar[i + 1][i] = bag
+            satirlar[j][i] = bag
         self.A_eq = sp.block_array(satirlar, format="csr")
         self.b_eq = np.concatenate([b.b_eq for b in self.bloklar])
         dolgu = [sp.csr_array((0, b.boyut)) if b.A_ub is None else b.A_ub for b in self.bloklar]

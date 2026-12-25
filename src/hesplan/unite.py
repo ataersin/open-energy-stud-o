@@ -217,8 +217,8 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
                 )
             )
         baglantilar = []
-        for i, b in enumerate(kaskat.baglantilar):
-            akan = np.concatenate([b.gecmis_birakilan_m3s, birakilan[i][:bas]])
+        for b in kaskat.baglantilar:
+            akan = np.concatenate([b.gecmis_birakilan_m3s, birakilan[b.ust][:bas]])
             gecikme = len(b.gecmis_birakilan_m3s)
             baglantilar.append(
                 replace(b, gecmis_birakilan_m3s=tuple(akan[len(akan) - gecikme :].tolist()))
@@ -251,6 +251,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
             plan_dusu_m=kaskat.plan_dusu_m,
             plan_egrisi=kaskat.plan_egrisi,
             onceki_ustu_m3s=tuple(ustu),
+            kollu=kaskat.kollu,
         )
         cozum = _unite_sec(parca, durum, hedef)
         if cozum is None:
@@ -590,11 +591,15 @@ class _Model(_KaskatModeli):
             )
             kucuk_sag.append(sag)
 
+    def _yol_mw(self, i: int) -> float:
+        """i. santralin gölündeki suyun, altındakilerle birlikte vereceği güç (m3/s başına MW)."""
+        return sum(self.mw[j] for j in self.kaskat.su_yolu(i))
+
     def _hedef_ekle(self, hedef, kucuk, kucuk_sag) -> None:
         """Pencere sonu hacmi. Eksik kalan su, üreteceği enerjinin en yüksek fiyatından pahalıdır."""
         fiyat = max(1.0, float(np.abs(self.fiyat).max()))
         for i, (s, (blok, bas)) in enumerate(zip(self.kaskat.santraller, self.yerler, strict=True)):
-            deger = 3 * fiyat * sum(self.mw[i:]) / 0.0036 / self.olcek  # TL/hm3
+            deger = 3 * fiyat * self._yol_mw(i) / 0.0036 / self.olcek  # TL/hm3
             eksik = self._ekle(1, deger, (0, np.inf))
             son = bas + blok.hacim.stop - 1
             kucuk.append((np.zeros(2, int), np.array([son, eksik[0]]), -np.ones(2), 1))
@@ -608,7 +613,7 @@ class _Model(_KaskatModeli):
         savak, enerji = np.zeros(self.boyut), np.zeros(self.boyut)
         for i, (blok, bas) in enumerate(self.yerler):
             savak[_kaydir(blok.savak, bas)] = 1
-            enerji[bas + blok.hacim.stop - 1] = -sum(self.mw[i:]) / sum(self.mw)
+            enerji[bas + blok.hacim.stop - 1] = -self._yol_mw(i) / sum(self.mw)
         return savak, enerji
 
     def egri_payi_tl(self) -> float:

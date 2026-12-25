@@ -1,6 +1,6 @@
-"""Aynı akarsudaki santraller: dosya okuma ve simülasyon.
+"""Aynı havzadaki santraller: dosya okuma ve simülasyon.
 
-Kurallar: docs/kararlar/0003-kaskat.md
+Kurallar: docs/kararlar/0003-kaskat.md ve 0039-havza-agi.md
 """
 
 import json
@@ -16,16 +16,19 @@ GECMIS = {"gecmis_birakilan_m3s"}
 
 @dataclass(frozen=True)
 class Baglanti:
-    """Bir santralden hemen altındakine giden su yolu."""
+    """Bir santralden altındakine giden su yolu. Bırakılan bütün su bu yoldan gider."""
 
     ulasim_saat: float
     gecmis_birakilan_m3s: tuple[float, ...]  # en eskiden yeniye, gecikme adımı kadar
+    # Santrallerin listedeki sırası. İkisi de boşsa bağlantı kendi sırasındakini hemen altındakine bağlar.
+    ust: int | None = None
+    alt: int | None = None
 
 
 @dataclass(frozen=True)
 class Kaskat:
     ad: str
-    santraller: tuple[Senaryo, ...]  # yukarıdan aşağıya
+    santraller: tuple[Senaryo, ...]  # bağlantılarda yer yazılmadıysa yukarıdan aşağıya
     baglantilar: tuple[Baglanti, ...] = ()
     # Yalnız planlayıcının iç turları için, santral başına: suyun değeri düşülmüş fiyat ve türbin tavanı
     plan_fiyati: tuple[tuple[float, ...], ...] | None = None
@@ -41,15 +44,29 @@ class Kaskat:
     onceki_ustu_m3s: tuple[float | None, ...] | None = None
     egri_hatasi: float = 1e-3  # planın güç eğrisini en çok ne kadar yüksek sanabileceği, orana göre
 
+    kollu: bool = False  # bağlantısı yazılmayan santral suyunu modelin dışına bırakır
+
     def __post_init__(self):
-        if not self.santraller or len(self.baglantilar) != len(self.santraller) - 1:
-            raise SenaryoHatasi("Kaskatta her ardışık iki santral için bir bağlantı olmalı")
+        if not self.santraller:
+            raise SenaryoHatasi("Modelde en az bir santral olmalı")
+        if not self.kollu and not (
+            self.baglantilar and all(b.ust is not None for b in self.baglantilar)
+        ):
+            if len(self.baglantilar) != len(self.santraller) - 1:
+                raise SenaryoHatasi("Kaskatta her ardışık iki santral için bir bağlantı olmalı")
+            sirali = (
+                replace(b, ust=i, alt=i + 1) if b.ust is None else b
+                for i, b in enumerate(self.baglantilar)
+            )
+            object.__setattr__(self, "baglantilar", tuple(sirali))
+        su_yolu_sirasi([s.ad for s in self.santraller], [(b.ust, b.alt) for b in self.baglantilar])
         ilk = self.santraller[0]
         for s in self.santraller[1:]:
             for ad in ("baslangic", "adim_saat", "adim_sayisi", "fiyat_tl_mwh"):
                 if getattr(s, ad) != getattr(ilk, ad):
                     raise SenaryoHatasi(f"{s.ad!r} ile {ilk.ad!r} senaryolarında {ad} aynı olmalı")
-        for b, s in zip(self.baglantilar, self.santraller[1:], strict=True):
+        for b in self.baglantilar:
+            s = self.santraller[b.alt]
             adim = b.ulasim_saat / ilk.adim_saat
             if adim < 0 or not math.isclose(adim, round(adim), abs_tol=1e-9):
                 raise SenaryoHatasi(
@@ -64,6 +81,54 @@ class Kaskat:
                 _sayi("gecmis_birakilan_m3s", x)
                 if x < 0:
                     raise SenaryoHatasi(f"gecmis_birakilan_m3s negatif olamaz: {x}")
+
+    @property
+    def sira(self) -> list[int]:
+        """Santraller, suyu önce bırakandan sonra bırakana."""
+        return su_yolu_sirasi(
+            [s.ad for s in self.santraller], [(b.ust, b.alt) for b in self.baglantilar]
+        )
+
+    def alttaki(self, i: int) -> int | None:
+        return next((b.alt for b in self.baglantilar if b.ust == i), None)
+
+    def su_yolu(self, i: int) -> list[int]:
+        """i. santral ve bıraktığı suyun sırayla geçeceği santraller."""
+        yol = [i]
+        while (sonraki := self.alttaki(yol[-1])) is not None:
+            yol.append(sonraki)
+        return yol
+
+
+def su_yolu_sirasi(adlar: list[str], baglar: list[tuple[int, int]]) -> list[int]:
+    """Bağlantıları denetler ve santralleri yukarıdan aşağıya dizer. Desteklenmeyen ağ açık
+    hatayla döner: suyun iki yere ayrılması ve kendi üstüne dönen yol çözülmez."""
+    alt: dict[int, int] = {}
+    for u, a in baglar:
+        if not (isinstance(u, int) and isinstance(a, int)) or not (
+            0 <= u < len(adlar) and 0 <= a < len(adlar)
+        ):
+            raise SenaryoHatasi("Bağlantının iki ucunda da modeldeki bir santral olmalı")
+        if u == a:
+            raise SenaryoHatasi(f"{adlar[u]!r} kendisine bağlanamaz")
+        if u in alt:
+            raise SenaryoHatasi(
+                f"{adlar[u]!r} suyunu tek bir santrale bırakabilir; suyun iki kola ayrılması desteklenmiyor"
+            )
+        alt[u] = a
+    kalan = [sum(a == i for a in alt.values()) for i in range(len(adlar))]
+    hazir, sira = [i for i, k in enumerate(kalan) if not k], []
+    while hazir:
+        i = hazir.pop(0)
+        sira.append(i)
+        if i in alt:
+            kalan[alt[i]] -= 1
+            if not kalan[alt[i]]:
+                hazir.append(alt[i])
+    if len(sira) < len(adlar):
+        dongu = [adlar[i] for i, k in enumerate(kalan) if k]
+        raise SenaryoHatasi(f"Su kendi üstüne dönüyor: {', '.join(dongu)}. Bağlantıyı kaldırın")
+    return sira
 
 
 @dataclass(frozen=True)
@@ -149,32 +214,37 @@ def yurut(kaskat: Kaskat, plan_sec) -> KaskatSonucu:
     bakarak o santralin (türbin, savak) planını verir."""
     n = kaskat.santraller[0].adim_sayisi
     carpan = kaskat.santraller[0].hm3_carpani
-    gelen = (0.0,) * n
-    sonuclar, gelenler, yolda_ilk, yolda_son = [], [], [], []
-    for i, santral in enumerate(kaskat.santraller):
+    adet = len(kaskat.santraller)
+    gelenler, sonuclar = [(0.0,) * n] * adet, [None] * adet
+    yolda_ilk, yolda_son = {}, {}
+    alttaki = {b.ust: b for b in kaskat.baglantilar}
+    for i in kaskat.sira:
+        santral, gelen = kaskat.santraller[i], gelenler[i]
         senaryo = replace(
             santral, giris_m3s=tuple(a + b for a, b in zip(santral.giris_m3s, gelen, strict=True))
         )
         sonuc = simule_et(senaryo, *plan_sec(i, senaryo))
-        sonuclar.append(sonuc)
-        gelenler.append(gelen)
-        if i < len(kaskat.baglantilar):
-            gecmis = kaskat.baglantilar[i].gecmis_birakilan_m3s
+        sonuclar[i] = sonuc
+        if b := alttaki.get(i):
+            gecmis = b.gecmis_birakilan_m3s
             akan = gecmis + birakilan(santral, sonuc)
-            gelen, yolda = akan[:n], akan[n:]
-            yolda_ilk.append(math.fsum(gecmis) * carpan)
-            yolda_son.append(math.fsum(yolda) * carpan)
+            gelenler[b.alt] = tuple(x + y for x, y in zip(gelenler[b.alt], akan[:n], strict=True))
+            yolda_ilk[i] = math.fsum(gecmis) * carpan
+            yolda_son[i] = math.fsum(akan[n:]) * carpan
 
     # Sistem dengesi: rezervuarlar ve yoldaki su birlikte
     giren = math.fsum(q for s in kaskat.santraller for q in s.giris_m3s) * carpan
-    cikan = math.fsum(birakilan(kaskat.santraller[-1], sonuclar[-1])) * carpan
-    ilk = math.fsum([s.rezervuar.baslangic_hm3 for s in kaskat.santraller] + yolda_ilk)
-    son = math.fsum([s.son_hacim_hm3 for s in sonuclar] + yolda_son)
+    sonlar = [i for i in range(adet) if i not in alttaki]  # suyu modelin dışına bırakanlar
+    cikan = (
+        math.fsum(q for i in sonlar for q in birakilan(kaskat.santraller[i], sonuclar[i])) * carpan
+    )
+    ilk = math.fsum([s.rezervuar.baslangic_hm3 for s in kaskat.santraller] + [*yolda_ilk.values()])
+    son = math.fsum([s.son_hacim_hm3 for s in sonuclar] + [*yolda_son.values()])
     return KaskatSonucu(
         santraller=tuple(sonuclar),
         ustten_gelen_m3s=tuple(gelenler),
-        yolda_ilk_hm3=tuple(yolda_ilk),
-        yolda_son_hm3=tuple(yolda_son),
+        yolda_ilk_hm3=tuple(yolda_ilk[b.ust] for b in kaskat.baglantilar),
+        yolda_son_hm3=tuple(yolda_son[b.ust] for b in kaskat.baglantilar),
         hacim_artigi_m3=(son - ilk - (giren - cikan)) * 1e6,
     )
 
