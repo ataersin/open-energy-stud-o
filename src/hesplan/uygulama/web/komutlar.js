@@ -2,6 +2,7 @@
 import { EKRANLAR } from "./baslangic.js";
 import { h } from "./grafik.js";
 import * as gunluk from "./gunluk.js";
+import * as kilavuz from "./kilavuz.js";
 import { ikon } from "./ikon.js";
 import { AGAC } from "./kabuk.js";
 import * as sekmeler from "./sekmeler.js";
@@ -40,7 +41,8 @@ function komutlariKur() {
     gunluk: { ad: "İşlem kaydı", tus: "Ctrl+J", is: gunluk.degistir, acik: projede, secili: gunluk.acikMi },
     panel: { ad: "Denetim ve özellik paneli", tus: "Ctrl+B", is: () => $("#panel-dugme").click(), acik: kurulu, secili: () => $("#panel-dugme").getAttribute("aria-expanded") === "true" },
     ...Object.fromEntries(Object.entries(TEMALAR).map(([k, ad]) => [`tema-${k}`, { ad, is: () => temaSec(k), secili: () => tema === k }])),
-    kisayollar: { ad: "Klavye kısayolları", tus: "F1", is: kisayollar },
+    yardim: { ad: "Bu ekranın kılavuzu", tus: "F1", is: () => kilavuz.ekranYardimi(u.gorunum()) },
+    kisayollar: { ad: "Klavye kısayolları", is: kisayollar },
     surumNotlari: { ad: "Sürüm notları", is: yenilikler.notlar },
     guncelle: { ad: "Yeni sürüme bak", is: yenilikler.guncelle },
     hakkinda: { ad: "HES Planlayıcı hakkında", is: hakkinda },
@@ -57,10 +59,10 @@ const MENULER = [
   ["Düzen", ["geri", "yinele", "-", "ara", "-", "e-ayarlar"]],
   ["Görünüm", ["yan", "panel", "gunluk", "-", "tema-acik", "tema-koyu", "tema-sistem"]],
   ["Model", [...e("genel", "temel", "harita", "ag"), "-", ...e("hidroloji", "yagmur", "suozellik"), "-", ...e("baraj", "suyolu", "turbin", "sebeke", "kotlar"), "-", ...e("piyasa", "izin"), "-", "santralEkle", "santralSil"]],
-  ["Çalıştır", ["calistir", "durdur", "-", "gun1", "gun3", "gun7", "gun30", "-", "karar", "saatlik", "toplu"]],
+  ["Çalıştır", ["e-denetci", "-", "calistir", "durdur", "-", "gun1", "gun3", "gun7", "gun30", "-", "karar", "saatlik", "toplu"]],
   ["Sonuçlar", [...e("takvim", "grafikler", "gunici", "sudegeri", "sonuc"), "-", ...e("fizibilite", "tasarim", "finans", "ekonomi"), "-", ...e("senaryolar", "kiyas", "tarama", "kosular"), "-", ...e("takip", "karne")]],
   ["Araçlar", [...e("ptf", "teklif", "gip"), "-", ...e("yagisakis", "taskin"), "-", ...e("govde", "denge", "turbinici", "dinamik"), "-", ...e("bakim", "scada", "veri")]],
-  ["Yardım", ["kisayollar", "surumNotlari", "guncelle", "-", "hakkinda"]],
+  ["Yardım", ["yardim", "e-kilavuz", "kisayollar", "surumNotlari", "guncelle", "-", "hakkinda"]],
 ];
 
 const calistir = (kod) => { const k = KOMUTLAR[kod]; if (k && (!k.acik || k.acik())) u.dene(k.is)(); };

@@ -262,3 +262,24 @@ th .sirala { border: 0; background: none; padding: 0; font: inherit; color: inhe
 .seri-renk { display: inline-block; width: 14px; height: 3px; margin-right: 7px; vertical-align: middle; } .seri-secim select { border: 1px solid var(--cizgi); border-radius: 3px; background: var(--kart); padding: 2px 4px; }
 .rapor-bolumler { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 14px; max-height: 46vh; overflow-y: auto; margin-top: 8px; } .rapor-bolumler fieldset { border: 1px solid var(--cizgi); border-radius: 3px; margin: 0; padding: 4px 10px 6px; } .rapor-bolumler legend { font-weight: 600; font-size: 12.5px; } .rapor-bolumler .kutu { padding: 2px 0; }
 .rapor-kap { position: fixed; left: -3000px; top: 0; width: 1100px; height: 1000px; overflow: hidden; } .onizleme { max-height: 190px; overflow: auto; margin-top: 8px; font-size: 12px; } .onizleme .soluk { color: var(--soluk); } .onizleme td { white-space: nowrap; }
+
+/* "?" yardımı ve alışılmış aralık uyarısı */
+.alan { position: relative; }
+.alan:has(> .soru-im) > label { grid-row: 1; grid-column: 1; padding-right: 22px; }
+.alan > .soru-im { grid-row: 1; grid-column: 1; justify-self: end; }
+.soru-im { width: 17px; height: 17px; padding: 0; border-radius: 50%; border: 1px solid var(--kenar); background: none; color: var(--soluk); font-size: 11px; line-height: 1; }
+.soru-im:hover, .soru-im:focus-visible { color: var(--mavi-y); border-color: var(--vurgu); }
+.alan > .aralik { grid-column: 1 / -1; color: var(--uyari-y); font-size: 12.5px; } .alan > .aralik:empty { display: none; }
+.alan-bilgi { position: absolute; z-index: 30; top: calc(100% - 2px); left: 0; right: 0; background: var(--kart); border: 1px solid var(--kenar); border-radius: 4px; box-shadow: 0 6px 18px rgb(0 0 0 / .18); padding: 10px 12px; font-size: 13.5px; }
+.alan-bilgi p { margin: 4px 0; } .alan-bilgi small { color: var(--soluk); }
+/* Model denetimi ve kılavuz */
+.durum-im.bilgi { background: var(--secili); color: var(--mavi-y); }
+#denetim-listesi td.genis { white-space: normal; min-width: 260px; } #denetim-listesi td { vertical-align: top; }
+.kilavuz { display: grid; grid-template-columns: 210px 1fr; gap: 22px; align-items: start; }
+.kilavuz-liste { position: sticky; top: 0; display: grid; gap: 1px; }
+.kilavuz-liste button { display: flex; justify-content: space-between; gap: 8px; border: 0; background: none; text-align: left; padding: 6px 9px; border-radius: 3px; }
+.kilavuz-liste button[aria-current=page] { background: var(--secili); color: var(--mavi-y); font-weight: 600; } .kilavuz-liste small { color: var(--soluk); }
+.kilavuz-govde { min-width: 0; max-width: 860px; } .kilavuz-govde h2 { margin-top: 0; }
+.kilavuz-madde { border-bottom: 1px solid var(--cizgi); padding: 7px 0; } .kilavuz-madde summary { cursor: pointer; font-weight: 600; } .kilavuz-madde p, .kilavuz-madde ol { margin: 6px 0; }
+.kilavuz-madde .denklem { display: block; padding: 8px 10px; margin: 6px 0; background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 3px; font-size: 15px; }
+@media (max-width: 900px) { .kilavuz { grid-template-columns: 1fr; } .kilavuz-liste { position: static; } }

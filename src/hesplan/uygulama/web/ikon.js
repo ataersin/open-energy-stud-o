@@ -2,6 +2,8 @@
 import { s } from "./grafik.js";
 
 const YOL = {
+  denetim: "M8 4h8v3H8zM6 5H5v16h14V5h-1M8 12l2 2 4-4M8 18h8",
+  kilavuz: "M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v14",
   yeni: "M6 3h8l4 4v14H6zM13 3v5h5",
   ac: "M3 19V6h6l2 2h8v3M3 19l3-8h15l-3 8z",
   kaydet: "M4 4h13l3 3v13H4zM8 4v5h7V4M7 20v-7h10v7",
