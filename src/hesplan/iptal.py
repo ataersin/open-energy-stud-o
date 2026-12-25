@@ -2,7 +2,9 @@
 
 Çözücü her çağrılmadan önce bakılır; başlamış bir çözüm yarıda kesilemez."""
 
+import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 _yerel = threading.local()
@@ -52,3 +54,21 @@ def ilerle() -> None:
     isaret = getattr(_yerel, "isaret", None)
     if isinstance(isaret, Is) and isaret.toplam:
         isaret.biten = min(isaret.biten + 1, isaret.toplam)
+
+
+def kollarda(islev, girdiler):
+    """Birbirinden bağımsız çözümleri işlemci çekirdeklerine dağıtır; sonuçlar girdilerin sırasıyla gelir.
+
+    Hesap durdurulunca bekleyenler başlamaz."""
+    isaret = getattr(_yerel, "isaret", None)
+
+    def bir(girdi):
+        with izle(isaret):
+            denetle()
+            return islev(girdi)
+
+    havuz = ThreadPoolExecutor(min(4, os.cpu_count() or 1))
+    try:
+        yield from havuz.map(bir, girdiler)
+    finally:
+        havuz.shutdown(cancel_futures=True)

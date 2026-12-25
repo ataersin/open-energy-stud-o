@@ -281,7 +281,7 @@ function sureklilik(dizi, debi, not2) {
   const n = dizi.length - 1, oran = (x) => dizi[Math.round(x * n)];
   return egri({ baslik: "Debi süreklilik eğrisi", birim: "m³/s", xBirim: "% zaman", xBasamak: 0, basamak: dizi[Math.round(n / 2)] < 10 ? 2 : 1, seriler: [{ ad: "Debi", renk: RENK.mavi, alan: true, noktalar: dizi.map((q, k) => [100 * k / n, q]) }], yatay: debi ? [["türbin debisi", debi]] : [], dikey: [["%95 güvenilir", 95]], not: `Bu eğri, derede en az şu kadar suyun yılın yüzde kaçında aktığını gösterir. Burada yılın yarısında en az ${debiYaz(oran(0.5))}, onda dokuzunda en az ${debiYaz(oran(0.9))} ${birimi("m³/s")} akar.${debi ? ` Türbin debisi ${debiYaz(debi)} ${birimi("m³/s")}; gelen su yılın yaklaşık %${sayi(100 * dizi.filter((q) => q >= debi).length / dizi.length)} kadarında buna yeter.` : ""} ${not2}` });
 }
-const aylikSureklilik = (t) => t.sureklilik_m3s ?? t.akis_m3s.toSorted((a, b) => b - a);
+export const aylikSureklilik = (t) => t.sureklilik_m3s ?? t.akis_m3s.toSorted((a, b) => b - a);
 // Akışın nereden geldiği; sayılar haritadaki baraj kaydındandır
 // Santralde kullanılan aylık akışın kaynağı; değerler aktarımdan sonra değiştiyse elle yazılmış sayılır
 function akisKaynagi(t) {
@@ -352,7 +352,7 @@ function turbinSecimi(dusu) {
 }
 export function turbinEkrani() {
   const s = santral(), t = s.santral, tt = tesis(), o = ort(tt.akis_m3s), gucYeri = h("b", {}, olcuDeger(guc(s), "MW", 1)), netYeri = h("b", {}, olcuDeger(netGuc(s), "MW", 1)), etiketYeri = h("div", {}, etiketNotu(guc(s), tt.etiket_mw));
-  return [baslik("turbin", "Türbin ve jeneratör"),
+  return [baslik("turbin", "Türbin ve jeneratör", h("button", { onclick: () => u.git("turbinsecim") }, "Türbin seçimi ve verim tepesi")),
     h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Hesaplanan en büyük güç"), gucYeri, ` ${birimi("MW")}`), h("div", {}, h("span", {}, "Hesaplanan en büyük net güç"), netYeri, ` ${birimi("MW")}`), tt.etiket_mw && olcu("Etiket gücü", ...birimIkili(tt.etiket_mw, "MW", 1)), olcu("Türbin debisi / ortalama akış", sayi(t.turbin_maks_m3s / (o || 1), 1), "kat"), olcu("Dolu göl tam yükte", sayi((s.rezervuar.maks_hm3 - s.rezervuar.min_hm3) * 1e6 / 3600 / t.turbin_maks_m3s, 1), "saat yeter")),
     h("div", { class: "izgara" }, kart("Santral",
       alan(t, "net_dusu_m", { ad: t.makine ? "Düşü (boru kaybından önce)" : "Net düşü", birim: "m", alt: 0.01 }, () => { tt.baraj.ek_dusu_m = r4(t.net_dusu_m - ortaSeviye(sira())); u.ciz(); }),

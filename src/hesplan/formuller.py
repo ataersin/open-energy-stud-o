@@ -460,7 +460,7 @@ def iz(
         if m:
             _kayip(ekle, m, q, s.turbin_maks_m3s)
         goreli = (
-            m.goreli_verim(q / unite / (s.turbin_maks_m3s / m.unite_sayisi), s.net_dusu_m)
+            m.goreli_verim(q / unite / (s.turbin_maks_m3s / m.unite_sayisi), s.net_dusu_m, h0)
             if m
             else 1.0
         )

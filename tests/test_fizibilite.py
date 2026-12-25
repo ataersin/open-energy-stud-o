@@ -315,3 +315,32 @@ def test_yere_gore_baraj_onerisi():
     for a, b in zip(h, v, strict=True):
         assert b == pytest.approx(g["rezervuar"]["maks_hm3"] * (a / tam) ** 2.5, rel=0.01)
     assert {x["tip"] for x in r} <= {"beton", "dolgu"}
+
+
+def test_hafta_sonu_ucuzsa_golu_olan_santral_hafta_ici_calisir():
+    """Hafta içi 2000, cumartesi 1500, pazar 1000 TL/MWh. Haftanın suyu beş güne yeter."""
+    hafta = [2000] * 5 + [1500, 1000]
+    ptf = {
+        "ilk_gun": "2026-01-05T00:00+03:00",  # pazartesi; bu sekiz haftada resmî tatil yoktur
+        "fiyat_tl_mwh": [float(x) for x in np.repeat(hafta * 8, 24)],
+    }
+    yil, kaynak = f.yil_fiyati(ptf, None)
+    assert "hafta içi" in kaynak
+    assert yil[:364].mean() == pytest.approx(12500 / 7, rel=1e-6)  # 52 tam haftanın ortalaması
+    sali, cumartesi, pazar = yil[5, 0], yil[9, 0], yil[10, 0]  # yıl perşembe başlar
+    assert (cumartesi / sali, pazar / sali) == pytest.approx((0.75, 0.5), rel=1e-6)
+
+    def ortalama_satis(hacim):
+        plan = f._yil_plani(
+            14.0, {"min_hm3": 0, "maks_hm3": hacim}, np.full(365, 10.0), np.zeros(365), yil
+        )
+        return float((plan["debi"] * plan["fiyat"]).sum() / plan["debi"].sum())
+
+    # Göl yoksa her gün aynı su satılır; haftalık göl varsa su beş iş gününe toplanır
+    assert ortalama_satis(1e-6) == pytest.approx(12500 / 7, rel=1e-3)
+    assert ortalama_satis(10.0) == pytest.approx(2000, rel=0.02)
+    # Kısa geçmişte fark uygulanmaz
+    kisa = ptf | {"fiyat_tl_mwh": ptf["fiyat_tl_mwh"][: 24 * 49]}
+    yil, kaynak = f.yil_fiyati(kisa, None)
+    assert "hafta içi" not in kaynak
+    assert np.abs(np.diff(yil[:, 0])).max() < 30  # yalnız aydan aya yumuşak geçiş kalır

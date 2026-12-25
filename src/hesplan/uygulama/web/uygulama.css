@@ -114,6 +114,7 @@ h1 .ikon { display: inline-block; vertical-align: -4px; margin-right: 8px; }
 svg text.kalin { fill: var(--yazi); font-size: 12px; paint-order: stroke; stroke: var(--kart); stroke-width: 3px; }
 .ikili { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 14px; margin-top: 14px; }
 .ikili .kart { margin-top: 0; min-width: 0; }
+.ikili.dar { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-top: 0; } .ikili.dar > * { min-width: 0; }
 /* Özet */
 .durumlar { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 14px; }
 .durumlar button { display: grid; grid-template-columns: 30px 1fr; gap: 0 10px; text-align: left; padding: 10px 12px; align-items: center; }

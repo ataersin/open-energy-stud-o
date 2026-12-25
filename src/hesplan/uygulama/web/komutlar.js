@@ -60,10 +60,10 @@ const MENULER = [
   ["Dosya", ["yeni", "ac", "ornek", "-", "kaydet", "e-gecmis", "-", "veriAl", "rapor", "paylas"]],
   ["Düzen", ["geri", "yinele", "-", "ara", "-", "e-ayarlar"]],
   ["Görünüm", ["yan", "panel", "gunluk", "-", "tema-acik", "tema-koyu", "tema-sistem", "-", "birimler"]],
-  ["Model", [...e("genel", "temel", "harita", "ag"), "-", ...e("hidroloji", "yagmur", "suozellik"), "-", ...e("baraj", "suyolu", "turbin", "sebeke", "kotlar"), "-", ...e("piyasa", "izin"), "-", "santralEkle", "santralSil"]],
+  ["Model", [...e("genel", "temel", "harita", "ag"), "-", ...e("hidroloji", "yagmur", "mevsim", "suozellik"), "-", ...e("baraj", "suyolu", "turbin", "sebeke", "kotlar"), "-", ...e("piyasa", "izin"), "-", "santralEkle", "santralSil"]],
   ["Çalıştır", ["e-denetci", "-", "calistir", "durdur", "-", "gun1", "gun3", "gun7", "gun30", "-", "karar", "saatlik", "toplu"]],
-  ["Sonuçlar", [...e("takvim", "grafikler", "gunici", "sudegeri", "sonuc"), "-", ...e("fizibilite", "tasarim", "finans", "ekonomi"), "-", ...e("senaryolar", "kiyas", "tarama", "kosular"), "-", ...e("takip", "karne")]],
-  ["Araçlar", [...e("ptf", "teklif", "gip"), "-", ...e("yagisakis", "taskin"), "-", ...e("govde", "denge", "turbinici", "dinamik"), "-", ...e("bakim", "scada", "veri")]],
+  ["Sonuçlar", [...e("takvim", "grafikler", "gunici", "fiyatriski", "sudegeri", "sonuc"), "-", ...e("fizibilite", "tasarim", "finans", "ekonomi"), "-", ...e("senaryolar", "kiyas", "tarama", "kosular"), "-", ...e("takip", "karne")]],
+  ["Araçlar", [...e("ptf", "teklif", "gip"), "-", ...e("yagisakis", "taskin"), "-", ...e("govde", "denge", "turbinsecim", "turbinici", "dinamik"), "-", ...e("bakim", "scada", "veri")]],
   ["Yardım", ["yardim", "e-kilavuz", "kisayollar", "surumNotlari", "guncelle", "-", "hakkinda"]],
 ];
 

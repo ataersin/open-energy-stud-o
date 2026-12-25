@@ -64,3 +64,18 @@ def test_tasarim_ilerlemesini_bildirir(monkeypatch):
     assert [b for b, _ in gorulen] == list(range(1, len(gorulen) + 1))
     assert len({t for _, t in gorulen}) == 1 and gorulen[-1][0] <= gorulen[-1][1]
     assert "t" not in _isler
+
+
+def test_kollarda_sirayi_korur_ve_durdurulunca_baslamaz():
+    isi, denenen = iptal.Is(), []
+
+    def kare(x):
+        denenen.append(x)
+        if x == 5:
+            isi.set()
+        return x * x
+
+    assert list(iptal.kollarda(lambda x: x * x, range(20))) == [x * x for x in range(20)]
+    with iptal.izle(isi), pytest.raises(iptal.Iptal):
+        list(iptal.kollarda(kare, range(500)))
+    assert 5 in denenen and len(denenen) < 500

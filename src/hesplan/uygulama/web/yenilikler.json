@@ -1,5 +1,16 @@
 [
   {
+    "baslik": "25 Aralık 2026: türbin, taşkın ve risk",
+    "maddeler": [
+      "Türbin seçimi: düşü ve debiye uyan tiplerin haritası, yıllık üretimlerinin karşılaştırması ve verim tepesi",
+      "Taşkın ve savak: Q100 ve Q1000 yağıştan veya ölçülmüş yıllık en büyük debilerden; dört dağılım ve %90 aralık yan yana",
+      "Kapaklı savak, açılmayan kapak, dipsavak ve taşkın başında boş göl payı",
+      "Mevsim su tahmini: gelecek altı ayın gelen suyu, aralığı ve geçmişte ölçülen becerisiyle",
+      "Fiyat riski: fiyat tahmini tutmazsa planın geliri, fiyatı bilmemenin bedeli ve hangi saatlerin sağlam olduğu",
+      "Kârlılık ve suyun değeri: hafta sonu fiyat farkı yıllık hesaba girdi; gölü olan santral suyu pahalı günlere kaydırır"
+    ]
+  },
+  {
     "baslik": "25 Aralık 2026: denetim, kılavuz, birim ve dil",
     "maddeler": [
       "Model denetimi: eksik, çelişen veya alışılmadık girdiler tek listede; her satır ilgili ekrana götürür",

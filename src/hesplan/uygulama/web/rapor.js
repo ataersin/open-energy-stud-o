@@ -70,9 +70,9 @@ async function durul(kok, enCok = 25000) {
 
 // ---- Bölüm seçimi ----
 const GRUPLAR = [
-  ["Tesis", ["genel", "temel", "ag", "baraj", "kotlar", "govde", "suyolu", "turbin", "sebeke"]],
-  ["Su", ["hidroloji", "yagmur", "taskin"]],
-  ["Piyasa ve üretim", ["ptf", "takvim", "grafikler", "gunici", "sudegeri"]],
+  ["Tesis", ["genel", "temel", "ag", "baraj", "kotlar", "govde", "suyolu", "turbin", "turbinsecim", "sebeke"]],
+  ["Su", ["hidroloji", "yagmur", "mevsim", "taskin"]],
+  ["Piyasa ve üretim", ["ptf", "takvim", "fiyatriski", "grafikler", "gunici", "sudegeri"]],
   ["Yatırım", ["fizibilite", "tasarim", "finans", "ekonomi", "izin"]],
   ["Karşılaştırma", ["kiyas", "tarama", "kosular"]],
 ];

@@ -3190,3 +3190,114 @@ def test_elle_kontrol_formulu_her_birimde_tutar(sayfa):
     can = _[0] if _ else 0
     assert ilk + 0.0036 * saat * (giren - turbin - savak - can) == pytest.approx(hm3, abs=2e-4)
     assert bin_m3 == pytest.approx(1000 * hm3, abs=0.06)
+
+
+def test_turbin_secimi_ekrani(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "turbinsecim")
+    satir = sayfa.locator("#turbin-secenekleri tbody tr")
+    expect(satir.first).to_be_visible()
+    expect(sayfa.locator("#turbin-secenekleri")).to_contain_text("Önerilen")
+    expect(sayfa.get_by_role("img", name="Türbin tiplerinin çalışma alanı")).to_be_visible()
+    sayfa.locator("[data-secenek=francis-4]").get_by_role("button", name="Seç").click()
+    expect(sayfa.locator("[data-secenek=francis-4]")).to_contain_text("Şimdiki")
+    makine = (
+        "async () => (await import('./uygulama.js')).ortak.proje().santraller[0].santral.makine"
+    )
+    m = sayfa.evaluate(makine)
+    assert (m["turbin_tipi"], m["unite_sayisi"]) == ("francis", 4)
+    expect(sayfa.get_by_role("img", name="Verim tepesi")).to_be_visible()
+    sayfa.get_by_label("Planlarda verim düşüye göre de değişsin").check()
+    kadar(sayfa, f"async () => (await ({makine})()).dusuye_gore_verim === true")
+    with sayfa.expect_response("**/api/takvim", timeout=60_000) as yanit:
+        ekrana_git(sayfa, "plan", "takvim")
+    assert yanit.value.ok
+
+
+def test_olculmus_taskin_ve_kapakli_savak(sayfa, tmp_path):
+    ornegi_ac(sayfa)
+    dosya = tmp_path / "pik.csv"
+    pik = [84, 132, 61, 210, 95, 120, 73, 158, 102, 88, 176, 140]
+    dosya.write_text(
+        "Yıl;En büyük debi (m³/s)\n" + "\n".join(f"{2010 + i};{q}" for i, q in enumerate(pik)),
+        encoding="utf-8",
+    )
+    ekrana_git(sayfa, "model", "taskin")
+    veri_al(sayfa, dosya, "taskin")
+    tablo = sayfa.locator("#taskin-dagilimlari")
+    expect(tablo).to_be_visible()
+    # Gumbel elle: ortalama 119,92, sapma 44,80; Q100 = 119,92 + 3,1367 x 44,80 = 260
+    s = np.std(pik, ddof=1)
+    beklenen = np.mean(pik) + 3.1367 * s
+    gumbel = tablo.locator("tr").filter(has_text="Gumbel").locator("td").nth(2)
+    assert float(gumbel.inner_text().replace(".", "").replace(",", ".")) == pytest.approx(
+        beklenen, abs=0.6
+    )
+    expect(tablo).to_contain_text("Kullanılan")
+    expect(sayfa.locator("main")).to_contain_text("Kayıt 12 yıl")
+    sayfa.locator("main").get_by_label("Savak tipi").select_option(label="Kapaklı")
+    expect(sayfa.locator("main").get_by_label("Kapak yüksekliği")).to_have_value("6")
+    sayfa.locator("main").get_by_label("Açılmayan kapak").select_option(label="Biri arızalı")
+    # 20 m x 2/3, izin verilen 3 m: 2 x 13,33 x 9^1,5 = 720 m3/s
+    expect(sayfa.locator("main .olculer").first).to_contain_text("720")
+    sayfa.locator("main").get_by_label("Hesapta kullanılan taşkın").select_option(label="Yağıştan")
+    expect(sayfa.locator("main .olculer").first).to_contain_text("24 saatlik yağış")
+
+
+def test_fiyat_riski_ekrani(sayfa):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "plan", "fiyatriski")
+    expect(sayfa.locator("main")).to_contain_text("Önce fiyat geçmişi gerekir")
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, r = await u.istek("ptf_ornek");
+        u.degistir(() => { u.proje().ptf = r; }); await u.ciz(); }"""
+    )
+    sayfa.locator("main").get_by_role("button", name="Hesapla", exact=True).click()
+    tablo = sayfa.locator("#fiyat-riski")
+    expect(tablo).to_be_visible(timeout=60000)
+    expect(tablo).to_contain_text("Sağlam")
+    expect(sayfa.locator("main")).to_contain_text("Fiyat geçmişi uydurma")
+    # Girdi değişince eski sonuç gösterilmez
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak;
+        u.degistir(() => { u.proje().santraller[0].santral.turbin_maks_m3s *= 0.9; }); await u.ciz(); }"""
+    )
+    expect(tablo).to_have_count(0)
+
+
+def test_mevsim_tahmini_ekrani(sayfa):
+    """Tahmin, modelin normaline oranla projenin aylık akışına taşınır."""
+    ornegi_ac(sayfa)
+    aylar = [
+        {"ilk": f"2027-{a:02d}-01", "son": f"2027-{a:02d}-30", "normal_m3s": 100, "p10_m3s": 40}
+        | {"p50_m3s": 60, "p90_m3s": 120, "beceri": b, "kapsama": 0.8, "yil": 28}
+        for a, b in ((1, 0.5), (3, 0.2), (5, 0.0))
+    ]
+    yanit = {"bugun": "2026-12-31", "son_30_gun_m3s": 50, "son_30_gun_orani": 0.5, "aylar": aylar}
+    yanit |= {"ortalama_m3s": 90, "hucre": None, "kayit_ilk": "1997-01-01"}
+    istekler = []
+
+    def cevap(yol):
+        istekler.append(yol.request.post_data_json)
+        yol.fulfill(json=yanit)
+
+    sayfa.route("**/api/mevsim_tahmini", cevap)
+    ekrana_git(sayfa, "su", "mevsim")
+    expect(sayfa.locator("main")).to_contain_text("Önce santralin yeri gerekli")
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, e = await import("./ekranlar.js");
+        u.degistir(() => { const t = e.tesis(); t.konum = { enlem: 38.7, boylam: 39.9 }; t.akis_m3s = Array(12).fill(20); });
+        await u.ciz(); }"""
+    )
+    sayfa.locator("main").get_by_role("button", name="Tahmini al").click()
+    satir = sayfa.locator("#mevsim-tablo tbody tr")
+    expect(satir).to_have_count(3)
+    # Projenin normali 20 m3/s: 20 x 60 / 100 = 12, aralık 8-24; 30 günde 12 x 2,592 = 31,1 hm3
+    hucre = satir.first.locator("td").all_inner_texts()
+    assert hucre[1:7] == ["20,0", "8,00", "12,0", "24,0", "%60", "31,1"]
+    assert [satir.nth(k).locator("td").last.inner_text() for k in range(3)] == [
+        "İyi",
+        "Orta",
+        "Yok, normal kullanıldı",
+    ]
+    assert istekler[0]["enlem"] == 38.7 and istekler[0]["beklenen_m3s"] == 20
