@@ -66,6 +66,23 @@ def test_bagimsiz_cozucuye_yakin(tohum):
     assert min(plan.hacim_hm3) >= 1 - 1e-6 and max(plan.hacim_hm3) <= 5 + 1e-6
 
 
+@pytest.mark.parametrize("k", [4, 5, 9])
+def test_yol_donemden_uzunsa_yalniz_onceki_su_gelir(k):
+    """4 adımlık dönem, k adımlık yol: alta yalnız geçmişin ilk dört debisi ulaşır."""
+    s = senaryo([1000.0, 3000.0, 500.0, 2000.0], saat=1.0)
+    gecmis = tuple(float(x) for x in range(1, k + 1))
+    yollar = (Baglanti(k, gecmis, 0, 2), Baglanti(1, (6.0,), 1, 2))
+    kollar = tuple(replace(s, ad=ad) for ad in "ABC")
+    r = planla_kaskat(Kaskat("k", kollar, yollar))
+    b = r.santraller[1]
+    kisa = [6.0] + [x + y for x, y in zip(b.turbin_m3s[:3], b.savak_m3s[:3], strict=True)]
+    assert r.ustten_gelen_m3s[2] == pytest.approx([x + y for x, y in zip((1, 2, 3, 4), kisa)])
+    a = r.santraller[0]
+    yolda = sum(gecmis[4:]) + sum(a.turbin_m3s) + sum(a.savak_m3s)
+    assert r.yolda_son_hm3[0] == pytest.approx(0.0036 * yolda)
+    assert r.hacim_artigi_m3 == pytest.approx(0, abs=1e-3)
+
+
 def test_takvimde_duz_egri_sabit_dusuyle_ayni():
     g = {
         "gun": 1,

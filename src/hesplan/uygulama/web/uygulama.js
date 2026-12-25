@@ -420,6 +420,7 @@ async function csvAl(metin) {
     if (n !== eski) uzunlukVer(n);
     Object.assign(proje, { baslangic: v.baslangic, adim_saat: v.adim_saat, fiyat_tl_mwh: v.fiyat_tl_mwh });
     Object.assign(proje.santraller[hedef], { giris_m3s: v.giris_m3s, can_suyu_m3s: v.can_suyu_m3s });
+    if (proje.tesisler?.[hedef]) delete proje.tesisler[hedef].seri_izi;  // artık dosyanın serisi; aylık akıştan yeniden yazılmaz
     kaynakYaz("fiyat", "girdi", "CSV dosyası"); kaynakYaz("su", "girdi", `CSV dosyası${proje.santraller.length > 1 ? ` (${proje.santraller[hedef].ad})` : ""}`);
   });
   veriSayfasi = 0; await ciz();

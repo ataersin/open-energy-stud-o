@@ -86,13 +86,14 @@ export function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve 
   delete tesis(i).varsayim;
   seriYaz(i); suyuYay(i);
 }
-export const seriIzi = (dizi) => { let k = 5381; for (const c of JSON.stringify(dizi)) k = (k * 33 ^ c.charCodeAt(0)) >>> 0; return k; };
+// Serileri aylık akıştan yazılmış santralin izi. Gelen su veya can suyu elle ya da dosyadan değişince iz tutmaz.
+export const seriIzi = (s) => { let k = 5381; for (const c of JSON.stringify([s.giris_m3s, s.can_suyu_m3s])) k = (k * 33 ^ c.charCodeAt(0)) >>> 0; return k; };
 const ustAkisi = (i) => { const l = kollar(p(), i).map((j) => tesis(j).akis_m3s); return Array.from({ length: 12 }, (_, k) => l.reduce((a, x) => a + x[k], 0)); };
 function seriYaz(i) {
   const pr = p(), t = tesis(i), a = t.akis_m3s, o = ort(a), ust = ustAkisi(i);
   pr.santraller[i].giris_m3s = aylikSeri(pr, a.map((q, k) => Math.max(0, q - ust[k])));
   pr.santraller[i].can_suyu_m3s = aylikSeri(pr, a.map((q) => Math.min(t.can_orani * o, 0.9 * q)));
-  t.seri_izi = seriIzi(pr.santraller[i].giris_m3s);
+  t.seri_izi = seriIzi(pr.santraller[i]);
 }
 // Üstteki akış veya bağlantı değişince alttakiler: yazılmış toplam akış ölçülmüş sayılır, kendi suyu yeniden ayrılır.
 // Toplam, üstten gelenden az olamaz. Serisi aylık akıştan yazılmamış santralin (saatlik veri, CSV) serisine dokunulmaz.
@@ -100,7 +101,7 @@ export function suyuYay(i, kendisi = false) {
   for (const j of [...(kendisi ? [i] : []), ...altindakiler(p(), i)]) {
     const t = tesis(j);
     if (t.varsayim) { t.akis_m3s = aylikOrtalama(p(), j); continue; }
-    const ust = ustAkisi(j), bagli = t.seri_izi === seriIzi(p().santraller[j].giris_m3s);
+    const ust = ustAkisi(j), bagli = t.seri_izi === seriIzi(p().santraller[j]);
     t.akis_m3s = t.akis_m3s.map((q, k) => Math.max(q, r4(ust[k])));
     if (bagli) seriYaz(j);
   }

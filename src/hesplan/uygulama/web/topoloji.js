@@ -49,14 +49,20 @@ export function bagYaz(p, ust, alan, deger) {
   kayit[alan] = deger;
   if (alan === "ulasim_saat" && Array.isArray(kayit.gecmis_birakilan_m3s)) kayit.gecmis_birakilan_m3s = kayit.gecmis_birakilan_m3s.at(-1) ?? 0;
 }
-// Silinen santralin üstündekiler suyunu onun altındakine bırakır; iki yolun süresi toplanır
+// Silinen santralin üstündekiler suyunu onun altındakine bırakır; iki yolun süresi toplanır. Dönemden önce
+// bırakılan debi üsttekinindir; adım adım verilmişse yeni süreye son değeriyle uzar.
 export function sil(p, i) {
+  const alt = bag(p, i), son = (x) => Array.isArray(x) ? x.at(-1) ?? 0 : x;
+  const yeni = alt ? baglar(p).filter((b) => b.alt === i).map((b) => ({ ust: b.ust, ulasim_saat: b.ulasim_saat + alt.ulasim_saat, gecmis_birakilan_m3s: son(b.gecmis_birakilan_m3s) })) : [];
   if (kollu(p)) {
-    const alt = bag(p, i);
-    for (const j of kollar(p, i)) { const b = p.santraller[j].bosaltim; p.santraller[j].bosaltim = alt ? { ...b, hedef: p.santraller[alt.alt].kimlik, ulasim_saat: b.ulasim_saat + alt.ulasim_saat, ...(Array.isArray(b.gecmis_birakilan_m3s) ? { gecmis_birakilan_m3s: b.gecmis_birakilan_m3s.at(-1) ?? 0 } : {}) } : null; }
+    for (const j of kollar(p, i)) p.santraller[j].bosaltim = null;
+    for (const { ust, ...y } of yeni) p.santraller[ust].bosaltim = { hedef: p.santraller[alt.alt].kimlik, ...y };
+  } else if (alt) {
+    const s = p.santraller[alt.alt];
+    if (yeni.length) Object.assign(s, { ulasim_saat: yeni[0].ulasim_saat, gecmis_birakilan_m3s: yeni[0].gecmis_birakilan_m3s });
+    else { delete s.ulasim_saat; delete s.gecmis_birakilan_m3s; }
   }
   p.santraller.splice(i, 1); p.tesisler?.splice(i, 1);
-  if (!i && !kollu(p) && p.santraller[0]) for (const k of ["ulasim_saat", "gecmis_birakilan_m3s"]) delete p.santraller[0][k];
 }
 // Çizimdeki yerler: su soldan sağa akar. Her kolun en üstü ayrı satırdadır, birleşen santral kolların ortasındadır.
 export function yerlestir(p) {

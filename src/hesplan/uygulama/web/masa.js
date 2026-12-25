@@ -34,7 +34,7 @@ async function ortakTeklif() {
     h("div", { class: "olculer" }, olcu("Satılacak enerji", sayi(top, 1), "MWh"), olcu("Beklenen gelir", sayi(r.saatler.reduce((a, x) => a + x.mwh * r.fiyat[x.saat], 0)), "TL"), olcu(`${r.gun_sayisi} günlük plan geliri`, sayi(r.gelir_tl), "TL"), olcu("Santral", sayi(S.length))),
     kart(null, zamanGrafikleri(SAATLER, [{ ad: "Beklenen PTF", birim: "TL/MWh", basamak: 0, boy: 130, seriler: [{ ad: "PTF", renk: RENK.koyu, veri: r.fiyat.slice(0, 24) }] }, ...S.map((s, i) => ({ ad: s.ad, birim: "MW", boy: 110, seriler: [{ ad: "Üretim", renk: SANTRAL_RENK[i % 4], veri: s.guc.slice(0, 24) }] }))]).el),
     kart("Saatlik ortak teklif", tablo(["Saat", ...S.map((s) => `${s.ad} MWh`), "Toplam MWh", "Lot", "Hangi fiyattan ne kadar"], r.saatler.map((x) => [`${iki(x.saat)}-${iki(x.saat + 1)}`, ...S.map((_, i) => sayi(x.santral_mwh[i] ?? 0, 1)), sayi(x.mwh, 1), sayi(10 * x.mwh), adim(x)]))),
-    not("Üstteki santralin bıraktığı su, yolculuk süresi sonunda alttakine ulaşır; plan bunu bilerek saatleri seçer. Fiyat basamağı yükseldikçe daha çok santral satışa girer. Uygulama teklifi EPİAŞ'a göndermez.")];
+    not("Üstteki santralin bıraktığı su, yolculuk süresi sonunda alttakine ulaşır; plan bunu bilerek saatleri seçer. İlk saatlerde gelen su, üstteki santralin bugünkü akışı kadar sayılır; süre tam saate yuvarlanır. Fiyat basamağı yükseldikçe daha çok santral satışa girer. Uygulama teklifi EPİAŞ'a göndermez.")];
 }
 async function tekTeklif() {
   const v = u.sonPlan(), s = santral(), ust = baslik("teklif", "Yarının satış teklifi");

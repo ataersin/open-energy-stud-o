@@ -288,10 +288,12 @@ def ortak(g: dict, calistir) -> dict:
     gunler = [ilk + timedelta(days=i) for i in range(gun)]
     f = fiyat_tahmini(g.get("ptf"), g.get("ortalama_fiyat_tl_mwh"), ilk, gun)
     adet = len(girdiler)
-    baglar = g.get("baglantilar") or [
-        {"ust": i - 1, "alt": i, "ulasim_saat": girdiler[i].get("ulasim_saat", 0)}
-        for i in range(1, adet)
-    ]
+    baglar = g.get("baglantilar")
+    if baglar is None:  # boş liste, santraller ayrı nehirlerde demektir
+        baglar = [
+            {"ust": i - 1, "alt": i, "ulasim_saat": girdiler[i].get("ulasim_saat", 0)}
+            for i in range(1, adet)
+        ]
     adlar = [s.get("ad") or f"{i + 1}. santral" for i, s in enumerate(girdiler)]
     kayitlar, akis, canlar = [None] * adet, [None] * adet, [None] * adet
     for i in su_yolu_sirasi(adlar, [(b["ust"], b["alt"]) for b in baglar]):

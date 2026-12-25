@@ -19,6 +19,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 from test_yagis_akis import veri as yagis_akis_verisi
 
 from hesplan.denetim import SenaryoHatasi
+from hesplan.kaskat import simule_kaskat
 from hesplan.makine import kurulu_guc_mw
 from hesplan.senaryo import Santral
 from hesplan.uygulama import cevrim_ici, depo, epias, model, pencere
@@ -1809,3 +1810,76 @@ def test_kollu_akista_kendi_suyu_ustteki_kollardan_ayrilir(sayfa, monkeypatch):
     assert kendi == pytest.approx(100 - kuzey - guney, rel=1e-3)
     # Ova'nın kendi suyu en alttaki toplamdan gelir; yukarısı artınca sıfırın altına inmez
     assert min(s[3]["giris_m3s"]) >= 0
+
+
+TOPOLOJI = """async ([p, i]) => {
+  const t = await import('/topoloji.js'); t.sil(p, i);
+  return [p, t.baglar(p)];
+}"""
+
+
+@pytest.mark.parametrize("kollu", [False, True])
+def test_aradaki_santral_silinince_sureler_toplanir(sayfa, kollu):
+    """A 2 saatte B'ye, B 3 saatte C'ye ulaşıyorsa B silinince A'nın suyu C'ye 5 saatte ulaşır."""
+    p = model.yeni_proje()
+    ilk = p["santraller"][0]
+    del ilk["santral"]["makine"]
+    p["santraller"] = [copy.deepcopy(ilk) | {"ad": ad} for ad in "ABC"]
+    a, b, c = p["santraller"]
+    ab = {"ulasim_saat": 2, "gecmis_birakilan_m3s": [4, 6]}
+    bc = {"ulasim_saat": 3, "gecmis_birakilan_m3s": 9}
+    if kollu:
+        a |= {"kimlik": "a", "bosaltim": {"hedef": "b"} | ab}
+        b |= {"kimlik": "b", "bosaltim": {"hedef": "c"} | bc}
+        c |= {"kimlik": "c", "bosaltim": None}
+    else:
+        b |= ab
+        c |= bc
+    yeni, baglar = sayfa.evaluate(TOPOLOJI, [p, 1])
+    assert baglar == [{"ust": 0, "alt": 1, "ulasim_saat": 5, "gecmis_birakilan_m3s": 6}]
+    # A'nın ilk saatte bıraktığı fazladan su C'de altıncı saatte görünür; önceki beş saat 6 m3/s gelir
+    kaskat = model.kaskata_cevir(yeni)
+    duz = [([1.0 if t else 11.0 for t in range(24)], [0.0] * 24), ([0.0] * 24, [0.0] * 24)]
+    can = kaskat.santraller[0].can_suyu_m3s[0]
+    gelen = simule_kaskat(kaskat, duz).ustten_gelen_m3s[1]
+    assert gelen[:7] == pytest.approx([6, 6, 6, 6, 6, 11 + can, 1 + can])
+    # En üstteki silinince alttakinin üstünde yol kalmaz
+    kalan, baglar = sayfa.evaluate(TOPOLOJI, [yeni, 0])
+    assert baglar == [] and len(model.kaskata_cevir(kalan).santraller) == 1
+
+
+def test_csv_serisi_baglanti_degisince_ezilmez(sayfa):
+    """Gelen suyu aynı, can suyu farklı CSV: aylık akıştan yazılmış izi taşımaz."""
+    ornegi_ac(sayfa)
+    main = sayfa.locator("main")
+    sayfa.locator("#santral-sec").select_option(index=1)
+    ekrana_git(sayfa, "model", "hidroloji")
+    akis = main.get_by_label("Yıllık ortalama akış")
+    akis.fill("100")
+    akis.press("Tab")
+
+    def seriler():
+        with sayfa.expect_response("**/api/calistir", timeout=30_000) as yanit:
+            saatlik_coz(sayfa)
+        g = yanit.value.request.post_data_json
+        g = g.get("proje", g)
+        return g, g["santraller"][1]
+
+    g, once = seriler()
+    satirlar = ["zaman,giris_m3s,can_suyu_m3s,fiyat_tl_mwh"]
+    bas = datetime.fromisoformat(g["baslangic"])
+    for t, (q, f) in enumerate(zip(once["giris_m3s"], g["fiyat_tl_mwh"], strict=True)):
+        satirlar.append(f"{(bas + timedelta(hours=t)).isoformat()},{q!r},4.25,{f!r}")
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.locator("input[type=file][accept*=csv]").first.set_input_files(
+        {"name": "su.csv", "mimeType": "text/csv", "buffer": "\n".join(satirlar).encode()}
+    )
+    sayfa.locator("dialog").get_by_role("button", name="İkinci").click()
+    expect(sayfa.locator("footer")).to_contain_text("adım okundu")
+    ekrana_git(sayfa, "model", "ag")
+    sayfa.locator("#santral-sec").select_option(index=0)
+    main.get_by_label("Suyunu nereye bırakıyor?").select_option(label="Akarsuya, modelin dışına")
+    expect(main.locator(".ag [data-bag]")).to_have_count(0)
+    _, sonra = seriler()
+    assert sonra["giris_m3s"] == once["giris_m3s"]
+    assert sonra["can_suyu_m3s"] == [4.25] * len(once["giris_m3s"])

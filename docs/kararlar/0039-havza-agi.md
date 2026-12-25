@@ -15,6 +15,9 @@ giriş_toplam[i, t] = ara_havza[i, t] + Σ_{j ∈ U(i)} bırakılan[j, t − L_j
 - Dönem sonunda kalan suyun değeri, geçeceği bütün santrallerin toplam üretimiyle ölçülür. Farklı kollardaki
   1 hm³ bu yüzden farklı değerde olabilir.
 - Yoldaki su her yol için ayrı toplanır ve bütün sistemin su dengesi bununla denetlenir.
+- Ulaşım süresi dönemden uzunsa dönem içinde alttakine yalnız önceden bırakılmış su gelir.
+- Ortak satış teklifi modelin döneminden başka bir günü planlar. Bu yüzden modeldeki dönem öncesi debiyi değil, üstteki
+  santralin planın ilk günündeki akışını yoldaki su sayar; ulaşım süresini tam saate yuvarlar. İkisi de ekranda yazar.
 - Bütün santraller aynı fiyat ve zaman serisini kullanır, birlikte planlanır.
 - Kendi üstüne dönen yol, suyu ikiye ayıran santral ve olmayan hedef hesaba başlamadan reddedilir.
 
@@ -39,7 +42,7 @@ birleşiyorsa her santralde şunlar bulunur:
 - Aylık akış, santralin yerindeki **toplam** akıştır. Kendi havzasının suyu, bundan üstteki santrallerin toplam akışı
   çıkarılarak bulunur ve sıfırın altına inmez. Bağlantı değişince aylık akıştan üretilmiş seriler yeniden yazılır;
   saatlik veri veya CSV ile verilmiş seriye dokunulmaz.
-- Silinen santralin üstündekiler suyunu onun altındakine bırakır, iki yolun süresi toplanır.
+- Silinen santralin üstündekiler suyunu onun altındakine bırakır, iki yolun süresi toplanır. Bu, tek kolda da geçerlidir.
 
 ## Kapsam dışı
 

@@ -126,7 +126,9 @@ def planla_degisken(
             for b in kaskat.baglantilar:
                 if b.ust == i:
                     k = len(b.gecmis_birakilan_m3s)
-                    alttaki[: n - k] = su_degeri[b.alt][k:]
+                    # Yol dönemden uzunsa bırakılan su alttakine dönem içinde ulaşmaz
+                    ulasan = su_degeri[b.alt][k:]
+                    alttaki[: len(ulasan)] = ulasan
             mwh_hm3 = 9.81 * (plan_dusu[i] or x.santral.net_dusu_m) * x.santral.satis_verimi / 3.6
             aday = p * oranlar[i] - (su_degeri[i] - alttaki) / mwh_hm3
             yeni[i] = np.maximum(aday, np.where(p > 0, EN_AZ_FIYAT_ORANI * p, p))
