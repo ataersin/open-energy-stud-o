@@ -77,7 +77,8 @@ async function gonder(islem, veri) {
   return sonuc;
 }
 function durumMetni(metin, hata = false) { $("#durum").textContent = metin; $("footer").classList.toggle("hata", hata); }
-function bildir(metin, hata = false) { durumMetni(metin, hata); gunluk.ekle(hata ? "hata" : "bilgi", metin); }
+let bildirimNo = 0;
+function bildir(metin, hata = false) { bildirimNo++; durumMetni(metin, hata); gunluk.ekle(hata ? "hata" : "bilgi", metin); }
 // Uzun bir isteği bekler. Bu sırada başka proje veya senaryo açıldıysa sonuç ona yazılmasın diye işi bırakır.
 const beklerken = (soz) => bekci()(soz);
 // Birkaç bekleyişli iş için: hepsi, bekçinin alındığı proje ve senaryoya göre denetlenir
@@ -155,10 +156,11 @@ function gecmisteGez(kaynak, hedef) {
   secili = Math.min(secili, proje.santraller.length - 1);
   ciz(); degisti();
 }
-function durumYaz() {
+function durumYaz(bildirimKalsin = false) {
   if (hesapliyor) return;
   $("#calistir").disabled = hataliAlanlar.size > 0;
   if (hataliAlanlar.size) return durumMetni("Kırmızı kutulardaki değerleri düzeltin: " + [...hataliAlanlar.values()].join(", "), true);
+  if (bildirimKalsin) return;
   const c = seciliCalisma();
   if (!SAATLIK.includes(gorunum)) return durumMetni("Değişiklikler bu bilgisayarda kendiliğinden saklanır.");
   if (!c) durumMetni("Saatlik model hazır. Sonuç için Çalıştır düğmesine basın.");
@@ -874,7 +876,7 @@ export const CIZIMLER = { denetci: denetci.ekran, kilavuz: kilavuz.ekran, kosula
 let cizSirasi = 0;
 async function ciz() {
   if (!temel.acikMi(gorunum)) gorunum = "temel";  // geri al, santral kurulmadan önceki hâle dönebilir
-  const no = ++cizSirasi;
+  const no = ++cizSirasi, ilkBildirim = bildirimNo;  // çizim sürerken gelen "Kaydedildi" gibi bir bildirim silinmez
   if (gorunum !== "baslangic") await ekranlar.gucleriAl();
   if (no !== cizSirasi) return;
   hataliAlanlar.clear();  // ekran geçerli değerlerle yeniden çizilir
@@ -886,7 +888,7 @@ async function ciz() {
   const odak = document.activeElement?.closest("main") && document.activeElement.id;  // sekme tuşuyla ilerlerken yer kaybolmasın
   const parcalar = icerik.flat().filter(Boolean), serit = temel.oneriSeridi(gorunum);
   if (serit) parcalar.splice(1, 0, serit);  // başlığın hemen altında
-  $("main").replaceChildren(...parcalar, ...[temel.adimCubugu(gorunum, baslangic.EKRANLAR)].filter(Boolean)); if (gorunum === "baslangic") durumMetni("Hazır"); else durumYaz();
+  $("main").replaceChildren(...parcalar, ...[temel.adimCubugu(gorunum, baslangic.EKRANLAR)].filter(Boolean)); if (gorunum === "baslangic") durumMetni("Hazır"); else durumYaz(bildirimNo !== ilkBildirim);
   kabuk.panelCiz(); sekmeler.yanCiz();
   if (odak) { const el = document.getElementById(odak); el?.focus({ preventScroll: true }); el?.select?.(); }
 }

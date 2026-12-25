@@ -553,6 +553,24 @@ def senaryo_satiri(p, ad):
     return p.locator(f'tr[data-senaryo="{ad}"]')
 
 
+def test_gec_biten_cizim_kaydedildi_yazisini_silmez(sayfa):
+    """Ekran çizilirken Kaydet'e basılır: çizim sonradan bitince de bildirim kalır."""
+    ekrana_git(sayfa, "model", "dinamik")
+    ekrana_git(sayfa, "model", "turbin")
+    bekleyen, birak = [], []
+    sayfa.route("**/api/kurulu_guc", lambda yol: yol.continue_() if birak else bekleyen.append(yol))
+    verim_yaz(sayfa, "71")
+    yaprak(sayfa, "dinamik").click()
+    sayfa.get_by_role("button", name="Kaydet", exact=True).click()
+    expect(sayfa.locator("footer")).to_contain_text("Kaydedildi")
+    assert bekleyen
+    birak.append(True)
+    for yol in bekleyen:
+        yol.continue_()
+    expect(sayfa.locator("main")).to_contain_text("Atalet süresi Tm")
+    expect(sayfa.locator("footer")).to_contain_text("Kaydedildi")
+
+
 def test_senaryolar_birbirini_degistirmez(sayfa):
     main = sayfa.locator("main")
     senaryo_kopyala(sayfa, "Düşük verim")
