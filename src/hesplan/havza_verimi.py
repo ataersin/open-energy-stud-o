@@ -245,7 +245,73 @@ SINIR_PAYI_KM = 5  # sadeleştirme ve kıyıdaki yerler için
 KOMSU = 4  # ağırlıklı ortalamaya giren en yakın nokta sayısı
 YEREL_US = 0.25  # yerin yağıştan bulunan akışının havzasınınkine oranı bu üsle girer
 YEREL_SINIR = (0.5, 2.0)
-ARALIK = (0.6, 1.6)  # ölçülen akışın hesaba oranı; 18 istasyonun yaklaşık onda sekizi
+ARALIK = (0.4, 1.6)  # ölçülen akışın hesaba oranı; 90 istasyonun yaklaşık onda sekizi (0045)
+KOT_KATSAYISI = 1.0  # havza, NASA hücresinden 1 km yüksekse akış e^1 katı (0045)
+KOT_SINIRI = 2.0
+EN_COK_NOKTA = 200
+# NASA POWER (MERRA-2) hücrelerinin ortalama yüksekliği, m. Satır: enlem, ilk sütun, yükseklikler;
+# sütun k'nin boylamı 0,625 x k'dir
+HUCRE_KOTU = (
+    (36.0, 47, "72 77 35 - - 185 175 7 - - 92 364 336"),
+    (36.5, 44, "40 44 12 629 1020 345 7 149 1157 1098 718 268 0 39 317 463 485 425 395 379 464"),
+    (
+        37.0,
+        44,
+        "51 318 546 1226 1457 456 536 1181 1590 1394 1669 1332 232 81 459 773 738 569 538 523 492 509 497 500 497 949 1153 1339",
+    ),
+    (
+        37.5,
+        43,
+        "47 204 583 854 1181 1221 1067 1314 1431 1198 1064 1236 1476 1324 654 747 925 863 649 615 818 866 875 867 928 1197 1913 2115 2135",
+    ),
+    (
+        38.0,
+        42,
+        "41 66 254 502 676 823 1044 1240 1377 1442 1216 1071 1073 1420 1805 1457 1524 1519 1464 1426 1123 1000 841 700 834 1052 1779 2387 2516 2347",
+    ),
+    (
+        38.5,
+        42,
+        "67 127 249 541 686 898 1201 1250 1239 1102 1056 973 993 1259 1353 1577 1749 1714 1524 1071 1190 1156 1204 1215 1365 1718 1878 1877 2240 2432",
+    ),
+    (
+        39.0,
+        43,
+        "130 334 571 891 1091 1222 1247 1078 970 1024 1011 1063 1139 1166 1327 1620 1726 1700 1506 1282 1341 1488 1705 1714 1739 1837 1814 2161 2210",
+    ),
+    (
+        39.5,
+        42,
+        "106 277 428 501 846 978 1104 1093 990 942 1037 1055 1055 1081 1145 1407 1484 1486 1628 1572 1656 2128 1896 2058 2172 2013 1846 2160 2163 1687",
+    ),
+    (
+        40.0,
+        42,
+        "97 315 283 236 506 914 795 878 932 917 992 1128 959 1006 1181 1123 1280 1501 1601 1622 1764 1893 1856 1985 2187 2016 2071 2014 1390 1129",
+    ),
+    (
+        40.5,
+        42,
+        "33 56 70 62 122 297 529 770 1063 1277 1383 1321 959 853 982 861 874 1017 1356 1579 1751 1810 2057 2016 2122 1926 2032 1970 1729",
+    ),
+    (
+        41.0,
+        42,
+        "96 143 98 54 60 82 162 141 435 823 1024 1171 1319 1143 943 849 685 554 347 241 326 530 156 936 1623 1651 2059 2146 2129",
+    ),
+    (
+        41.5,
+        42,
+        "199 119 175 115 6 7 0 1 36 161 559 904 1092 977 676 488 158 2 - - - - - - 83 983 1753 1854",
+    ),
+    (42.0, 42, "257 278 341 95 - - - - - - 15 260 335 291 181 1 0"),
+)
+_KOT = {
+    (enlem, ilk + k): float(kot)
+    for enlem, ilk, satir in HUCRE_KOTU
+    for k, kot in enumerate(satir.split())
+    if kot != "-"
+}
 
 
 def _uzaklik_km(e1: float, b1: float, e2: float, b2: float) -> float:
@@ -268,6 +334,54 @@ def turkiyede(enlem: float, boylam: float) -> bool:
         if icinde:
             return True
     return False
+
+
+def hucre_kotu(enlem: float, boylam: float) -> float:
+    """Yağışın alındığı NASA hücresinin ortalama yüksekliği, m; tablo dışında en yakın hücreninki."""
+    yer = (round(enlem * 2) / 2, round(boylam / 0.625))
+    if yer in _KOT:
+        return _KOT[yer]
+    return min(_KOT.items(), key=lambda h: _uzaklik_km(enlem, boylam, h[0][0], 0.625 * h[0][1]))[1]
+
+
+def havza_akisi(
+    noktalar: list[tuple[float, float]],
+    turc_mm: float,
+    ortalama_kot_m: float,
+    hucre_yagisi: bool = True,
+) -> dict | None:
+    """Yağış alanına eşit yayılmış noktalardan alanın yıllık akışı, mm (kurallar: 0045).
+
+    Noktaların akış derinliği ortalanır. Alan, içindeki NASA hücrelerinden yüksekse hücrenin yağışı ona
+    az gelir; akış her km için e katına çıkar, alçaksa aynı oranda azalır. Yağış hücreden değil alanın
+    kendi ölçümünden geliyorsa (`hucre_yagisi` yanlış) bu düzeltme yapılmaz. DSİ ortalaması yalnız
+    alanın Türkiye'deki payına uygulanır, sınırın ötesindeki paya yağıştan hesap (`turc_mm`) yazılır.
+    Noktaların hiçbiri Türkiye'de değilse None."""
+    ic = [(n, r) for n in noktalar if (r := akis_derinligi(*n, turc_mm))]
+    if not ic:
+        return None
+
+    def ortala(anahtar):
+        return sum(r[anahtar] for _, r in ic) / len(ic)
+
+    adlar = [r["havza"] for _, r in ic]
+    # Ortalama kot bütün alanındır, hücre kotu da bütün noktalardan alınır
+    fark_m = ortalama_kot_m - sum(hucre_kotu(*n) for n in noktalar) / len(noktalar)
+    kat = min(KOT_SINIRI, max(1 / KOT_SINIRI, math.exp(KOT_KATSAYISI * fark_m / 1000)))
+    if not hucre_yagisi:
+        kat = 1.0
+    ic_oran = len(ic) / len(noktalar)
+    temel, verim = ortala("akis_mm"), ortala("havza_mm")
+    return {
+        "akis_mm": ic_oran * temel * kat + (1 - ic_oran) * max(0.0, turc_mm),
+        "ic_oran": ic_oran,
+        "havza": max(dict.fromkeys(adlar), key=adlar.count),
+        "havza_mm": verim,
+        "yerel_kat": temel / verim,
+        "kot_kat": kat,
+        "kot_farki_m": fark_m,
+        "hucre_yagisi": hucre_yagisi,
+    }
 
 
 def akis_derinligi(enlem: float, boylam: float, turc_mm: float) -> dict | None:

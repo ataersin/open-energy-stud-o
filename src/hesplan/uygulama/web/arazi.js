@@ -230,6 +230,15 @@ export function yagisAlani(ag, akis, cikis) {
   return { maske, alan_km2: alan, ortalama_m: toplamZ / alan, kenarda };
 }
 
+// Yağış alanına eşit yayılmış en çok `adet` hücre, [x, y]
+export function alanOrnekleri(ag, maske, adet = 48) {
+  let toplam = 0, k = 0;
+  for (const m of maske) if (m) toplam++;
+  const n = Math.min(adet, toplam), sonuc = [];
+  for (let c = 0; c < maske.length && sonuc.length < n; c++) if (maske[c] && k++ >= Math.floor((sonuc.length + 0.5) * toplam / n)) sonuc.push([c % ag.en, Math.floor(c / ag.en)]);
+  return sonuc;
+}
+
 // Baraj hücresinin gerisinde, su `seviye` m kotuna çıkınca oluşan göl. e: barajın ekseni (eksen).
 // Geniş vadide baraja yakın yamaçlar suyunu barajın altına verir ama göl oraya da yayılır. Bu yüzden baraja
 // eksenin üç katı kadar yakın yerde gölü yağış alanı değil eksen sınırlar. Su eksenin çevresinden dolanıp

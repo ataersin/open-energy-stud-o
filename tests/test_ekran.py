@@ -18,7 +18,7 @@ import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 from test_yagis_akis import veri as yagis_akis_verisi
 
-from hesplan import isletme
+from hesplan import havza_verimi, isletme
 from hesplan.denetim import SenaryoHatasi
 from hesplan.kaskat import simule_kaskat
 from hesplan.makine import kurulu_guc_mw
@@ -109,6 +109,14 @@ def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
 
 def yaprak(p, ekran):
     return p.locator(f"nav [data-ekran={ekran}]")
+
+
+def kadar(p, kosul):
+    """Söz döndüren koşul doğru olana kadar bekler; wait_for_function sözü beklemeden doğru sayar."""
+    son = time.monotonic() + 10
+    while not p.evaluate(kosul):
+        assert time.monotonic() < son, f"Koşul sağlanmadı: {kosul}"
+        p.wait_for_timeout(50)
 
 
 def ekrana_git(p, grup, ekran):
@@ -2174,7 +2182,7 @@ def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
             sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
         with sayfa.expect_response("**/api/nehir"):
             dugme.click()
-        sayfa.wait_for_function(f"async () => !!(await ({tesis})()).isletme.nehir")
+        kadar(sayfa, f"async () => !!(await ({tesis})()).isletme.nehir")
 
     tahmin_al()
     assert tahminler == [{"enlem": 39.05, "boylam": 35}]
@@ -2201,7 +2209,7 @@ def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
     )
     main.get_by_label("Enlem").fill("40")
     main.get_by_label("Enlem").press("Tab")
-    sayfa.wait_for_function(f"async () => !(await ({tesis})()).gunluk_degisim")
+    kadar(sayfa, f"async () => !(await ({tesis})()).gunluk_degisim")
     yeni = sayfa.evaluate(tesis)
     assert "sureklilik_m3s" not in yeni and yeni["akis_m3s"] == t["akis_m3s"]
 
@@ -2275,3 +2283,38 @@ def test_plan_karari_konular_ve_santral_tablosu(sayfa):
     satir.nth(1).get_by_role("button").click()
     expect(sayfa.locator("#ag-tablo tr.secili")).to_have_count(1)
     assert sayfa.locator("#santral-sec").input_value() == "1"
+
+
+def test_elle_yazilan_yagista_yukseklik_duzeltmesi_kullanicinindir(sayfa, monkeypatch):
+    """Yerel ölçümde düzeltme yoktur; kullanıcı 'hücre verisi' derse 500 m için e^0,5 kat uygulanır."""
+    monkeypatch.setattr(cevrim_ici, "karo", vadi_karosu)
+    baraj = harita_baraji("Tek", 35.0, 500, akis_kaynagi="yagis")
+    noktalar, kot = [[39.0, 35.0]], havza_verimi.hucre_kotu(39.0, 35.0) + 500
+    iklim = {"yagis_mm": [50.0] * 12, "sicaklik": [10.0] * 12, "kot_m": kot, "kaynak": "elle"}
+    istek = {"olcum_kotu": kot, "hedef_kot": kot, "enlem": 39.0, "boylam": 35.0, "alan_km2": 500}
+    istek |= {"havza_noktalari": noktalar, "hucre_yagisi": False}
+    akis = sunucu_modulu.ISLEMLER["akis"](istek | iklim)
+    baraj |= {"iklim": iklim, "havza_noktalari": noktalar, "ortalama_kot_m": kot, "akis": akis}
+    # Eski hesaba göre seçilmiş GloFAS hücresi: düzeltmeyle hesap 1,3 kattan çok değişince yeniden seçilir
+    eski = akis["ortalama_m3s"]
+    hucre = {"debi_m3s": [eski] * 12, "ortalama_m3s": eski, "yillar": "2015-2024"}
+    hucre["hucre"] = {"enlem": 39.0, "boylam": 35.0, "tasindi": False}
+    baraj["glofas"] = hucre | {"dayanak_m3s": eski}
+    istenen = []
+    monkeypatch.setitem(
+        sunucu_modulu.ISLEMLER,
+        "model_debisi",
+        lambda i: istenen.append(i["beklenen_m3s"]) or hucre,
+    )
+    p = proje() | {"harita": {"barajlar": [baraj]}}
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: p)
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "harita")
+    kutu = sayfa.locator("#h-hucre")
+    expect(kutu).not_to_be_checked()
+    expect(sayfa.locator("main")).not_to_contain_text("50 km'lik hücrelerden")
+    kutu.check()
+    expect(sayfa.locator("main")).to_contain_text("500 m yüksek; bunun için 1,65 ile çarpıldı")
+    expect(sayfa.locator("#h-hucre")).to_be_checked()
+    kadar(sayfa, "() => !document.querySelector('#h-hucre').disabled")
+    assert istenen == [pytest.approx(eski * 1.6487, rel=1e-3)]
