@@ -9,7 +9,7 @@ const SINIF = ["çok kurak", "kurak", "normal", "sulu", "çok sulu"];
 
 function girdi() {
   const i = u.secili(), g = hesapGirdisi(i), t = tesis(i), s = u.proje().santraller[i], a = t.isletme ?? {}, r = s.rezervuar, d = t.suDegeri ?? {};
-  return { akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, rezervuar: g.rezervuar, turbin_maks_m3s: s.santral.turbin_maks_m3s, santral: s.santral, dusu_egrisi: dusuEgrisi(i), ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh, baslangic: a.baslangic ?? u.acilis().bugun, hacim_hm3: Math.min(r.maks_hm3, Math.max(r.min_hm3, a.hacim_hm3 ?? r.baslangic_hm3)), bugunku_akis_m3s: a.bugunku_akis ?? null, akis_degisimi: d.akis_degisimi ?? 0.5, akis_surekliligi: d.akis_surekliligi ?? 0.8 };
+  return { akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, rezervuar: g.rezervuar, turbin_maks_m3s: s.santral.turbin_maks_m3s, santral: g.santral, dusu_egrisi: dusuEgrisi(i), ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh, baslangic: a.baslangic ?? u.acilis().bugun, hacim_hm3: Math.min(r.maks_hm3, Math.max(r.min_hm3, a.hacim_hm3 ?? r.baslangic_hm3)), bugunku_akis_m3s: a.bugunku_akis ?? null, akis_degisimi: d.akis_degisimi ?? 0.5, akis_surekliligi: d.akis_surekliligi ?? 0.8 };
 }
 export async function suDegeriEkrani() {
   const t = tesis(), s = u.proje().santraller[u.secili()], g = girdi(), k = JSON.stringify(g), ust = baslik("sudegeri", "Suyu bugün mü kullanmalı, sonra mı?");

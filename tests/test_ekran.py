@@ -65,6 +65,14 @@ def proje():
     return p
 
 
+def dereli(p):
+    """İlk santralin motora giden hâli: dere genişliği 4,8 √Q ile kestirilir (0021), eğim ve pürüzlülük varsayılan."""
+    s, akis = p["santraller"][0]["santral"], np.mean(p["santraller"][0]["giris_m3s"])
+    genislik = round(4.8 * max(s["turbin_maks_m3s"], akis) ** 0.5, 1)
+    dere = {"genislik_m": genislik, "egim": 0.005, "manning": 0.035, "ortalama_m3s": akis}
+    return s | {"makine": s["makine"] | {"dere": dere}}
+
+
 @pytest.fixture
 def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
     monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path / "p"))
@@ -143,7 +151,7 @@ def test_belirsiz_sayi_modele_girmez(sayfa):
 
 def test_ekrandaki_guc_motorunki(sayfa):
     # İki ünitenin toplam gücü; 5 m boru kaybı ve verim eğrisi dahil. Q x H x verim 17,7 MW verir.
-    mw = kurulu_guc_mw(Santral(**proje()["santraller"][0]["santral"]))
+    mw = kurulu_guc_mw(Santral(**dereli(proje())))
     assert mw < 16.5
     yazi = f"{mw:.1f}".replace(".", ",")
     ozet = sayfa.locator("[data-grup=model]")
@@ -256,7 +264,7 @@ def test_uc_guc_ayri_yazilir(sayfa):
     kayip.fill("10")
     kayip.press("Tab")
     ekrana_git(sayfa, "model", "turbin")
-    mw = kurulu_guc_mw(Santral(**proje()["santraller"][0]["santral"]))
+    mw = kurulu_guc_mw(Santral(**dereli(proje())))
     olculer = sayfa.locator(".olculer").first
     for ad, x in (("Hesaplanan en büyük güç", mw), ("Hesaplanan en büyük net güç", 0.9 * mw)):
         satir = olculer.locator("div", has_text=ad)
@@ -1038,6 +1046,23 @@ def test_farkli_unitelerle_oteki_hesaplar(sayfa):
     expect(main).to_contain_text("U2 ünitesi durur", timeout=30_000)
     ekrana_git(sayfa, "ekonomi", "fizibilite")
     expect(main).to_contain_text("NPV", timeout=30_000)
+
+
+def test_debi_degisim_hizi_ve_kuyruksuyu(sayfa):
+    ekrana_git(sayfa, "model", "turbin")
+    main = sayfa.locator("main")
+    expect(main).to_contain_text("kuyruksuyunun yükselmesi 0,")
+    kutu = main.get_by_label("Debi saatte en çok ne kadar değişsin")
+    kutu.fill("3")
+    kutu.press("Tab")
+    ekrana_git(sayfa, "plan", "veri")
+    sayfa.locator("#calistir").click()
+    expect(sayfa.locator("body")).to_contain_text("Debi değişim hızı", timeout=60_000)
+    # Ayarda düşü sabitlenince kuyruksuyu da sayılmaz
+    ekrana_git(sayfa, "proje", "ayarlar")
+    main.get_by_label("Düşü göl seviyesine göre değişsin").uncheck()
+    ekrana_git(sayfa, "model", "turbin")
+    expect(main).to_contain_text("kuyruksuyunun yükselmesi 0,00 m")
 
 
 def test_gun_sonunda_paranin_kalemleri(sayfa):

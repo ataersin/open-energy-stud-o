@@ -29,7 +29,7 @@ export const modelTahmini = (a, t) => a.model && modelKullanilir(t) ? { tarih: a
 const suKaynaklari = (a, t) => modelTahmini(a, t) ? [a.model.kaynak] : [a.hava?.kaynak, a.nehir?.kaynak].filter(Boolean);
 function girdi(i = u.secili()) {
   const g = hesapGirdisi(i), s = u.proje().santraller[i], t = tesis(i), a = { hacim_hm3: s.rezervuar.baslangic_hm3, ...(i === u.secili() ? ayar() : t.isletme) };
-  return { ad: s.ad, gun: a.gun, baslangic: a.baslangic, akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, santral: s.santral, rezervuar: g.rezervuar, baslangic_hm3: a.hacim_hm3, son_hacim_hm3: a.son_hacim_hm3 ?? null, kural: t.kural?.uygula ? kuralAyari(i) : null, dusu_egrisi: dusuEgrisi(i),
+  return { ad: s.ad, gun: a.gun, baslangic: a.baslangic, akis_m3s: g.akis_m3s, can_suyu_orani: g.can_suyu_orani, santral: g.santral, rezervuar: g.rezervuar, baslangic_hm3: a.hacim_hm3, son_hacim_hm3: a.son_hacim_hm3 ?? null, kural: t.kural?.uygula ? kuralAyari(i) : null, dusu_egrisi: dusuEgrisi(i),
     yagis_normal_mm: t.yagis_mm ?? null, hava: a.hava ?? null, nehir: a.nehir ?? null, model: modelTahmini(a, t), bugunku_akis_m3s: a.bugunku_akis ?? null, ptf: g.ptf, ortalama_fiyat_tl_mwh: g.ptf ? null : g.ortalama_fiyat_tl_mwh };
 }
 // Akarsudaki bütün santraller, seçili santralin takvimiyle

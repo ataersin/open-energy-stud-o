@@ -91,5 +91,5 @@ yeten debinin üstü güç vermez; plan bunu tercih olarak kullanır, geçmesi z
 
 ## Hesaplanmayanlar
 
-Kavitasyon, titreşim, rampa sınırı, debiyle yükselen kuyruksuyu, dönem içinde başlayan bakım. Gerçek cihaz veya saha
+Kavitasyon, titreşim, dönem içinde başlayan bakım. Rampa sınırı ve kuyruksuyu 0038'dedir. Gerçek cihaz veya saha
 doğrulaması yapılmamıştır.

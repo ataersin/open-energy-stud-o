@@ -71,7 +71,7 @@ const seciliCalisma = () => proje.calismalar.find((c) => c.id === calisma);
 // Simülasyona giden model: projeye göl seviyesinden düşü eğrisi eklenir
 function hesapModeli() {
   const m = JSON.parse(JSON.stringify(Object.fromEntries(MODEL.map((k) => [k, proje[k]]))));
-  m.santraller.forEach((s, i) => { delete s.rezervuar.dusu_egrisi; const e = proje.ayar?.sabit_dusu ? null : ekranlar.dusuEgrisi(i); if (e) s.rezervuar.dusu_egrisi = e.map((n) => n.map((x) => +x.toPrecision(7))); });
+  m.santraller.forEach((s, i) => { delete s.rezervuar.dusu_egrisi; const e = proje.ayar?.sabit_dusu ? null : ekranlar.dusuEgrisi(i); if (e) s.rezervuar.dusu_egrisi = e.map((n) => n.map((x) => +x.toPrecision(7))); s.santral = JSON.parse(JSON.stringify(ekranlar.motorSantrali(proje.santraller[i]))); });
   return m;
 }
 const etkinDisi = new WeakMap();  // açık olmayan senaryonun girdisi değişmez, model metni bir kez hesaplanır
@@ -259,14 +259,14 @@ function makineKarti(t, bildirGuc) {
     if (!m) return;
     const no = ++sira;
     try {
-      const b = await istek("makine", { santral: t });
+      const b = await istek("makine", { santral: ekranlar.motorSantrali(proje.santraller[secili]) });
       if (no !== sira) return;
       bildirGuc(b.kurulu_guc_mw, b.net_guc_mw);
       if (farkli) uniteler.gucleriYaz(b.uniteler);
       const [a, u] = b.dusu_araligi_m ?? [0, Infinity], uygun = t.net_dusu_m >= a && t.net_dusu_m <= u;
       if (!b.verim.length) return sonuc.replaceChildren(h("p", { class: "bilgi" }, "Modeldeki düşüde hiçbir ünite çalışmıyor: hepsi bakımda, arızalı veya düşü sınırlarının dışında. Plan üretim yapmaz, suyu savaklar. Göl seviyesi düşüyü sınırların içine getirirse üniteler yine çalışır."));
       sonuc.replaceChildren(h("p", { class: "not", style: "margin-top:10px" }, farkli ? `Santralin yüküne göre ulaşılan en yüksek toplam verim (%). %${sayi(100 * b.en_az_debi_orani)} yükün altında hiçbir ünite çalışmaz.` : `Ünite yüküne göre toplam verim (%). Bir ünite %${sayi(100 * b.en_az_debi_orani)} yükün altında çalışmaz.`), verimCizimi(b),
-        h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, tam debide şebekeye verilen güç ${sayi(b.guc_mw, 1)} MW.${farkli ? ` Ünite etiketlerinin toplamı ${sayi(b.etiket_mw, 1)} MW.` : ""}`),
+        h("p", { class: "not" }, `Tam debide boru kaybı ${sayi(b.boru_kaybi_m, 2)} m, kuyruksuyunun yükselmesi ${sayi(b.kuyruk_yukselmesi_m, 2)} m, tam debide şebekeye verilen güç ${sayi(b.guc_mw, 1)} MW.${farkli ? ` Ünite etiketlerinin toplamı ${sayi(b.etiket_mw, 1)} MW.` : ""}`),
         ...(uygun ? [] : [h("p", { class: "bilgi" }, `Bu türbin tipi genellikle ${sayi(a)}-${sayi(u)} m düşüde kullanılır. Modeldeki düşü ${sayi(t.net_dusu_m, 1)} m.`)]));
     } catch (e) { if (no === sira) sonuc.replaceChildren(h("p", { class: "bilgi hata" }, e.message)); }
   };
@@ -293,7 +293,8 @@ function makineKarti(t, bildirGuc) {
     const x = +tl.toPrecision(2), ayni = m.start_gideri_tl === x;
     giderNotu.replaceChildren(ayni ? "Uygulamanın tahmini (yarısı ile bir buçuk katı arasında olabilir). Bakım kaydınız varsa onu yazın." : `Uygulamanın tahmini ${sayi(x)} TL. `, ...(ayni ? [] : [h("button", { class: "sade", onclick: () => { degistir(() => { m.start_gideri_tl = x; }); ciz(); } }, "Tahmini kullan")]));
   }).catch(() => {});
-  if (farkli) { setTimeout(yenile, 0); return uniteler.girisKarti(t, sonuc, yenile); }
+  const rampa = m && alan("rampa_m3s_saat", { ad: "Debi saatte en çok ne kadar değişsin", birim: "m³/s", alt: 0.001, bos: true, ipucu: "Aşağıdaki derede su aniden yükselip çekilmesin diye. Boşsa sınır yoktur. Açılan ünite en az debisine hemen geçebilir." });
+  if (farkli) { setTimeout(yenile, 0); return h("div", {}, uniteler.girisKarti(t, sonuc, yenile), h("section", { class: "kart" }, rampa)); }
   yenile();
   return h("section", { class: "kart" }, h("h2", {}, "Türbin ve ünite işletmesi"),
     h("div", { class: "alan genis" }, h("label", { for: "turbin-tipi" }, "Türbin tipi"), tip),
@@ -303,7 +304,7 @@ function makineKarti(t, bildirGuc) {
       alan("en_az_calisma_saat", { ad: "Açılınca en az çalışma", birim: "saat" }), alan("en_az_durus_saat", { ad: "Durunca en az bekleme", birim: "saat" }),
       alan("start_gideri_tl", { ad: "Bir açılışın gideri", birim: "TL", ipucu: "Ünitenin bir kez açılıp durmasının aşınma, bakım ve boşa giden su karşılığı." }), giderNotu,
       alan("en_az_debi_orani", { ad: "En az yük", birim: "%", carpan: 0.01, ust: 100, bos: true, ipucu: "Boş bırakılırsa türbin tipinin değeri kullanılır." }),
-      alan("bastaki_unite", { ad: "Dönem başında çalışan", birim: "ünite", ust: 12, tam: true, bos: true }),
+      rampa, alan("bastaki_unite", { ad: "Dönem başında çalışan", birim: "ünite", ust: 12, tam: true, bos: true }),
       h("button", { onclick: () => { degistir(() => uniteler.ayir(t)); ciz(); } }, "Üniteleri tek tek yaz"),
       egri && h("div", { class: "alan genis" }, h("label", { for: "verim-egrisi" }, "Yük % ve verim %, her satıra bir nokta"), egri), sonuc]));
 }

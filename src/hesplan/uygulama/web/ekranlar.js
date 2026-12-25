@@ -88,19 +88,25 @@ export function akisiYaz(i = sira()) {  // aylık akıştan modelin gelen su ve 
   delete t.varsayim;
 }
 // Kurulu güç (MW) hesap motorundan gelir. gucAl değeri ister, guc son alınanı verir; alınamadıysa NaN döner.
-const gucler = new Map(), netler = new Map(), gucAnahtari = (s) => JSON.stringify({ ...s.santral, iletim_kaybi_orani: 0 });
+const gucler = new Map(), netler = new Map(), gucAnahtari = (s) => JSON.stringify({ ...motorSantrali(s), iletim_kaybi_orani: 0 });
+// Motora giden santral: türbin seçiliyse çıkıştaki dere de eklenir, su yükselince düşü azalır (0038)
+export function motorSantrali(s = santral()) {
+  const st = s.santral, i = p().santraller.indexOf(s);
+  if (!st.makine || i < 0 || p().ayar?.sabit_dusu) return st;
+  return { ...st, makine: { ...st.makine, dere: { ...dereYatagi(i), ortalama_m3s: r4(ort(tesis(i).akis_m3s)) } } };
+}
 export async function gucAl(s) {
   const k = gucAnahtari(s);
-  const kn = JSON.stringify(s.santral);
+  const st = motorSantrali(s), kn = JSON.stringify(st);
   if (!gucler.has(k) || !netler.has(kn)) {
-    const r = await u.istek("kurulu_guc", { santral: s.santral }).catch(() => null);
+    const r = await u.istek("kurulu_guc", { santral: st }).catch(() => null);
     if (gucler.size > 200) gucler.clear();
     if (netler.size > 200) netler.clear();
     if (r) { gucler.set(k, r.mw); netler.set(kn, r.net_mw); }
   }
   return gucler.get(k) ?? NaN;
 }
-export const netGuc = (s) => netler.get(JSON.stringify(s.santral)) ?? NaN;  // iletim kaybından sonra, motordan
+export const netGuc = (s) => netler.get(JSON.stringify(motorSantrali(s))) ?? NaN;  // iletim kaybından sonra, motordan
 // Etiket gücü üreticinin yazdığı değerdir; hesaba girmez, yalnız modelin gücüyle karşılaştırılır
 const ETIKET_FARKI = 0.05;
 function etiketNotu(mw, etiket) {
@@ -118,7 +124,7 @@ export function dereYatagi(i = sira()) {
 export function hesapGirdisi(i = sira()) {
   const pr = p(), s = pr.santraller[i], t = tesis(i), f = fiz();
   return {
-    santral: s.santral, rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, akis_m3s: t.akis_m3s, sureklilik_m3s: t.sureklilik_m3s ?? null, can_suyu_orani: t.can_orani,
+    santral: motorSantrali(s), rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, akis_m3s: t.akis_m3s, sureklilik_m3s: t.sureklilik_m3s ?? null, can_suyu_orani: t.can_orani,
     baraj: { ...t.baraj, egri: t.baraj.egri?.filter((n) => n[0] <= t.baraj.dere_kotu_m + t.baraj.yukseklik_m + 1e-6) }, hat: t.hat, kur_tl_usd: f.kur_tl_usd, birim: f.birim, ekonomi: f.ekonomi, gerceklesme_orani: f.gerceklesme_orani, yatirim_tl: t.yatirim_tl ?? null, dusu_egrisi: dusuEgrisi(i), dere: dereYatagi(i),
     ptf: pr.ptf ?? null, ortalama_fiyat_tl_mwh: f.ortalama_fiyat_tl_mwh ?? (pr.ptf ? null : ort(pr.fiyat_tl_mwh)),
   };
