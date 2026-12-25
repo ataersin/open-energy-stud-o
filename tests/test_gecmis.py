@@ -138,11 +138,18 @@ def test_bozuk_yedek_hicbir_seyi_degistirmez(klasor):
     assert not klasor.exists() or depo.listele() == []
 
 
-def test_yedekteki_yol_klasorden_cikamaz(klasor):
+@pytest.mark.parametrize(
+    ("ad", "neden"),
+    [
+        ("../kacak.hes.json", "proje yok"),
+        ("Gecmis/../../kacak.hes.json", "proje yok"),
+        # Windows'ta zipfile ters bölüyü düz yapar, ad listeyle tutmaz ve yedeğin tamamı reddedilir
+        ("..\\kacak.hes.json", "proje yok|yedeği değil"),
+    ],
+)
+def test_yedekteki_yol_klasorden_cikamaz(klasor, ad, neden):
     veri = json.dumps(proje()).encode()
-    adlar = ["../kacak.hes.json", "Gecmis/../../kacak.hes.json", "..\\kacak.hes.json"]
-    izler = {ad: gecmis.iz(veri) for ad in adlar}
-    icerik = dict.fromkeys(adlar, veri) | {"yedek.json": json.dumps({"izler": izler})}
-    with pytest.raises(SenaryoHatasi, match="proje yok"):
+    icerik = {ad: veri, "yedek.json": json.dumps({"izler": {ad: gecmis.iz(veri)}})}
+    with pytest.raises(SenaryoHatasi, match=neden):
         gecmis.geri_al(veri_b64=_zip(icerik))
-    assert not list(klasor.parent.rglob("kacak*"))
+    assert not list(klasor.parent.rglob("*kacak*"))
