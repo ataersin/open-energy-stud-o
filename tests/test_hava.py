@@ -91,6 +91,33 @@ def test_su_tahmini_birlesim():
     assert s["cok"][6] - s["az"][6] > s["cok"][1] - s["az"][1] > 0
 
 
+def test_ayarlanmis_model_kendi_gunlerinde_obur_tahminlerin_yerine_gecer():
+    m = {"tarih": TARIH[:3], "orta": [20.0] * 3, "az": [15.0] * 3, "cok": [30.0] * 3}
+    g = {"akis_m3s": [10.0] * 12, "yagis_normal_mm": [60.0] * 12, "nehir": nehir(1.5, 1.2, 2.0)}
+    s = isletme.su_tahmini(g | {"model": m}, GUNLER)
+    assert (s["az"][2], s["orta"][2], s["cok"][2]) == pytest.approx((15, 20, 30))
+    assert (s["az"][3], s["orta"][3], s["cok"][3]) == pytest.approx((12, 15, 20))  # GloFAS
+    assert "ayarlanmış" in s["kaynak"]
+    # Eski tahmin plan günlerini kapsamıyorsa kaynak olarak da yazılmaz
+    eski = m | {"tarih": ["2020-01-01"] * 3}
+    s = isletme.su_tahmini(g | {"model": eski}, GUNLER)
+    assert s["orta"][0] == pytest.approx(15) and "ayarlanmış" not in s["kaynak"]
+
+
+def test_gunluk_hava_coz():
+    p = {"20260414": 1.5, "20260415": -999.0, "20260416": 0.0}
+    t = {"20260414": -4.0, "20260415": 3.0, "20260416": -999.0}
+    r = cevrim_ici.gunluk_coz({"properties": {"parameter": {"PRECTOTCORR": p, "T2M": t}}})
+    assert r == {
+        "ilk_gun": "2026-04-14",
+        "yagis_mm": [1.5, None, 0.0],
+        "sicaklik": [-4.0, 3.0, None],
+    }
+    del p["20260415"]  # atlanan gün sırayı kaydırırdı
+    with pytest.raises(SenaryoHatasi):
+        cevrim_ici.gunluk_coz({"properties": {"parameter": {"PRECTOTCORR": p, "T2M": t}}})
+
+
 @pytest.mark.parametrize("hedef", [None, 3.0])
 def test_takvimde_su_araligi(hedef):
     g = takvim_girdisi()

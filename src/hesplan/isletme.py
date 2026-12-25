@@ -81,7 +81,8 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
     """Gelen su tahmini ve aralığı, m3/s: {"orta", "az", "cok", "kaynak"}.
 
     İki bağımsız tahmin birleştirilir: yağıştan hesaplanan akış ve GloFAS'ın normale oranı. İkisi de
-    olan günde orta, ikisinin ortalamasıdır; aralık en düşük ve en yüksek tahmindir. Yağışın az ve çok
+    olan günde orta, ikisinin ortalamasıdır; aralık en düşük ve en yüksek tahmindir. Ölçüme göre
+    ayarlanmış akış modeli varsa (0035) onun günlerinde yalnız o kullanılır. Yağışın az ve çok
     hali hava modellerinin arasındaki farktır. Hiç tahmin olmayan gün normaldir, aralığı yoktur."""
     akis, normal_yagis = g["akis_m3s"], g.get("yagis_normal_mm")
     hava, nehir, olculen = g.get("hava"), g.get("nehir"), g.get("bugunku_akis_m3s")
@@ -110,8 +111,18 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
             if d.isoformat() <= son_hava:
                 az, o, cok = min(az, uc["az"][n]), (o + orta[n]) / 2, max(cok, uc["cok"][n])
             orta[n], uc["az"][n], uc["cok"][n] = o, az, cok
+    model = g.get("model")
+    if model:  # havzanın ölçümüne göre ayarlanmış model öbür tahminlerin yerine geçer
+        sira = {t: i for i, t in enumerate(model["tarih"])}
+        for n, d in enumerate(gunler):
+            if (i := sira.get(d.isoformat())) is not None:
+                orta[n], uc["az"][n], uc["cok"][n] = (model[k][i] for k in ("orta", "az", "cok"))
+        if not any(d.isoformat() in sira for d in gunler):
+            model = None
     orta, az, cok = (_olcumle(q, olculen) for q in (orta, uc["az"], uc["cok"]))
     adlar = [a for a, v in (("yağış tahmini", hava), ("GloFAS akarsu tahmini", nehir)) if v]
+    if model:
+        adlar = ["ayarlanmış akış modeli"]
     return {
         "orta": orta,
         "az": [min(x, y) for x, y in zip(az, orta, strict=True)],

@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from dataclasses import asdict
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
@@ -43,6 +44,8 @@ from hesplan.su_yolu import MALZEMELER, YEREL
 from hesplan.uygulama import cevrim_ici, depo, epias, model, olcum, senaryolar
 
 gunluk = logging.getLogger(__name__)
+TURKIYE = timezone(timedelta(hours=3))
+AKIS_GECMISI_YIL = 25  # akış tahmininde havası denenen yıllar
 DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
@@ -206,6 +209,21 @@ def _ptf_dosya(i: dict) -> dict:
     return fiyat.dosyalardan(dosyalar, i.get("ptf"))
 
 
+def _akis_duzeltme(i: dict) -> dict:
+    v = i["veri"]
+    son = date.fromisoformat(v["ilk_gun"]) + timedelta(days=len(v["yagis_mm"]) - 1)
+    hucre = cevrim_ici.gunluk_hava(i["enlem"], i["boylam"], v["ilk_gun"], son.isoformat())
+    return yagis_akis.hava_duzeltme(v, hucre)
+
+
+def _akis_tahmin(i: dict) -> dict:
+    bugun = datetime.now(TURKIYE).date()
+    hava = cevrim_ici.gunluk_hava(
+        i["enlem"], i["boylam"], f"{bugun.year - AKIS_GECMISI_YIL}-01-01", bugun.isoformat()
+    )
+    return yagis_akis.topluluk(i | {"gecmis": hava})
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -302,6 +320,8 @@ ISLEMLER = {
         fiyat.dosya_metni(i["ad"], base64.b64decode(i["veri"], validate=True))
     ),
     "akis_ayarla": yagis_akis.ayarla,
+    "akis_duzeltme": _akis_duzeltme,
+    "akis_tahmin": _akis_tahmin,
     "takvim": lambda i: isletme.takvim(i, model.calistir),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),

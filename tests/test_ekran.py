@@ -1065,7 +1065,7 @@ def test_yalniz_gip_verisi_varken_kalite_tablosu(sayfa):
     expect(satir.locator("td").nth(4)).to_have_text("0")
 
 
-def test_akis_modeli_dosyadan_ayarlanir(sayfa):
+def test_akis_modeli_dosyadan_ayarlanir(sayfa, monkeypatch):
     v = yagis_akis_verisi(5)
     satirlar = ["Tarih;Yağış mm;Sıcaklık °C;Debi m³/s"]
     for i, d in enumerate(zip(v["yagis_mm"], v["sicaklik"], v["debi_m3s"], strict=True)):
@@ -1090,6 +1090,43 @@ def test_akis_modeli_dosyadan_ayarlanir(sayfa):
     expect(sayfa.locator("main input").first).to_be_visible()
     degerler = sayfa.locator("main input").evaluate_all("l => l.map((e) => e.value)")
     assert ocak in degerler
+
+    # Üretim planı artık suyu bu modelden alır; hava ve GloFAS alınamasa da
+    def yok(i):
+        raise SenaryoHatasi("bağlantı yok")
+
+    istekler = []
+
+    def tahmin(i):
+        istekler.append(i)
+        bas = date.fromisoformat(i["baslangic"])
+        gunler = [(bas + timedelta(days=k)).isoformat() for k in range(i["gun"])]
+        n = len(gunler)
+        return {
+            "tarih": gunler,
+            "orta": [21.0] * n,
+            "az": [17.0] * n,
+            "cok": [26.0] * n,
+            "uye": 25,
+            "duzeltildi": False,
+        }
+
+    for ad, f in (("hava", yok), ("nehir", yok), ("akis_tahmin", tahmin)):
+        monkeypatch.setitem(sunucu_modulu.ISLEMLER, ad, f)
+    ekrana_git(sayfa, "plan", "takvim")
+    sayfa.get_by_text("Hava ve akarsu tahmini", exact=True).click()
+    enlem = sayfa.locator("main").get_by_label("Enlem")
+    enlem.fill("38,5")
+    enlem.press("Tab")
+    sayfa.get_by_role("button", name="Tahmini al").click()
+    su = sayfa.locator(".kaynak", has_text="Su:")
+    expect(su).to_contain_text("ölçüme göre ayarlanmış akış modeli")
+    expect(sayfa.locator("main")).to_contain_text("25 yılın havası")
+    assert istekler[0]["modeli"]["hata"]["siniflar"] and istekler[0]["enlem"] == 38.5
+    assert istekler[0]["gun"] >= 31 and istekler[0]["hava"] is None
+    sayfa.locator("#calistir").click()
+    expect(sayfa.locator("#sonuc-durumu")).to_have_text("Güncel", timeout=60_000)
+    expect(sayfa.locator("#panel .veri-kaynagi").first).to_contain_text("ayarlanmış akış modeli")
 
 
 def test_konumsuz_yeni_santral_adim_adim(sayfa):

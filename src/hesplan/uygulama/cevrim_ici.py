@@ -154,6 +154,40 @@ def gecmis(enlem: float, boylam: float) -> dict:
     return gecmis_coz(json.loads(_getir(f"{GECMIS}?{sorgu}", "NASA POWER geçmiş")), enlem)
 
 
+def gunluk_hava(enlem: float, boylam: float, ilk: str, son: str) -> dict:
+    """NASA POWER günlük yağış ve sıcaklık: {"ilk_gun", "yagis_mm", "sicaklik"}; değeri olmayan gün None."""
+    sorgu = urllib.parse.urlencode(
+        {
+            "parameters": "PRECTOTCORR,T2M",
+            "community": "RE",
+            "latitude": round(enlem, 3),
+            "longitude": round(boylam, 3),
+            "start": ilk.replace("-", ""),
+            "end": son.replace("-", ""),
+            "format": "JSON",
+        }
+    )
+    return gunluk_coz(json.loads(_getir(f"{GECMIS}?{sorgu}", "NASA POWER günlük hava")))
+
+
+def gunluk_coz(veri: dict) -> dict:
+    try:
+        seriler = veri["properties"]["parameter"]
+        yagis, sicaklik = seriler["PRECTOTCORR"], seriler["T2M"]
+        gunler = sorted(yagis)
+        ilk, son = (datetime.strptime(gunler[k], "%Y%m%d").date() for k in (0, -1))
+        if (son - ilk).days + 1 != len(gunler):
+            raise ValueError
+        # -999: veri yok; son birkaç gün genellikle böyledir
+        return {
+            "ilk_gun": ilk.isoformat(),
+            "yagis_mm": [float(yagis[g]) if yagis[g] >= 0 else None for g in gunler],
+            "sicaklik": [float(sicaklik[g]) if sicaklik[g] > -100 else None for g in gunler],
+        }
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise SenaryoHatasi("NASA POWER beklenen biçimde yanıt vermedi") from None
+
+
 def gecmis_coz(veri: dict, enlem: float) -> dict:
     yillar: dict[int, list] = {}
     try:
