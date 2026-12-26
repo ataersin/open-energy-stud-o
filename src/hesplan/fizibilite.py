@@ -41,6 +41,8 @@ TABAN_ORANI = 0.8
 EGIM_TOPLAMI = 3.5
 EGRI_NOKTASI = 40  # debi-güç eğrisinin aralık sayısı
 EGRI_HATASI = 1e-3  # seyreltilen eğrinin en büyük güce oranla hatası
+EN_COK_KAYIP = 0.10  # önerilen boruda tam debi kaybı / düşü
+EN_COK_HIZ_M_S = 7.0
 DEBI_KATLARI = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0)  # türbin debisi / ortalama akış
 TAM_ADAY = 4  # tasarım taramasında kendi çapıyla yeniden çözülen aday sayısı
 # Birim maliyet kabulleri, ABD doları. Kullanıcı değiştirir.
@@ -978,6 +980,11 @@ def tasarim(g: dict) -> dict:
                 caplar |= {o["cap"]} | {
                     round(o["cap"] * x, 2) for x in (0.6, 0.7, 0.8, 0.9, 1.1, 1.2, 1.35, 1.5)
                 }
+            # Önerilen boru kayıp ve hız sınırını aşmaz (0061); hiçbiri uymuyorsa en genişi denenir
+            uyan = {c for c in caplar if _boru_kaybi(o, d, c) <= EN_COK_KAYIP * o["brut"]}
+            caplar = uyan or {max(caplar)}
+            if d == o["debi"] and o["cap"]:
+                caplar |= {o["cap"]}
         else:
             caplar = {None}
         noktalar += [
