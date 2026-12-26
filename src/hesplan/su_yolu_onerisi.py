@@ -13,6 +13,7 @@ from hesplan.fizibilite import (
     ADIM_SAAT,
     EN_COK_HIZ_M_S,
     EN_COK_KAYIP,
+    EN_COK_TUNEL_HIZI_M_S,
     EN_GENIS_CAP_M,
     TUNEL_EN_AZ_CAP_M,
     YolSigmaz,
@@ -34,7 +35,6 @@ from hesplan.fizibilite import (
 )
 from hesplan.makine import boru_kaybi_m
 
-EN_COK_TUNEL_HIZI_M_S = 5.0  # beton kaplama aşınmasın
 TEK_BORU_EN_COK_M = 5.0  # bundan geniş boru sahada kaynak ve ağır taşıma ister
 DIK_BORU_KATI = 2.5  # tünelli yolda çelik boru boyu / düşü
 SINIF = 40  # yıllık plandaki debiler bu kadar sınıfa toplanır
@@ -231,6 +231,9 @@ def oner(g: dict) -> dict:
     def esha_capi(q):
         return en_dar(lambda d: boru_kaybi(q, d, toplam) <= ESHA_KAYIP * brut, 0.1, EN_GENIS_CAP_M)
 
+    # Şimdiki boru sayısı bu yola yetmiyorsa ilk plan, yeten en az boruyla yapılır; öbür seçenekler yine denenir
+    ilkler = (n for n in (o["adet"], *adetler) if esha_capi(tam / n))
+    o["adet"] = next(ilkler, max(o["adet"], *adetler))
     ilk = esha_capi(tam / o["adet"]) or EN_GENIS_CAP_M
     t = planla(ilk)
     s = secenek(o["adet"], 0.0, t)

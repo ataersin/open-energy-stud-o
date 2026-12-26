@@ -18,7 +18,7 @@ Aranan çap, şu toplamı en küçük yapar: **borunun yıllık gideri + yılda 
 - Borudaki kayıp türbini de küçültür. Küçülen türbinin gideri kayıptan düşülür; 1 MW'ın bedeli, aşağıdaki maliyet kuralının
   o büyüklükteki eğimidir, yazılan birim fiyat varsa odur. En çok kaybın %80'i düşülür; bu sınır kabuldür.
 - Sınırlar: hız en çok 7 m/s, tam debide **tünel ve boru birlikte** kayıp düşünün en çok %10'u. Çap yukarı yuvarlanır, sınır
-  yuvarlanmış çapta sağlanır. 20 m çapla bile sağlanmıyorsa öneri yerine hata verilir. Sınır belirleyiciyse ekranda yazılır; ekonomik çap o
+  yuvarlanmış çapta sağlanır. Şimdiki boru sayısı yola yetmese de öbür sayılar denenir. 20 m çapla bile sağlanmıyorsa öneri yerine hata verilir. Sınır belirleyiciyse ekranda yazılır; ekonomik çap o
   zaman daha dardır.
 - Aralık: çelik %40 pahalı ve elektrik %30 ucuz ile çelik %30 ucuz ve elektrik %40 pahalı arasındaki çaplar.
 - Karşılaştırma için ESHA'nın (Guide on How to Develop a Small Hydropower Plant, 2004) %4 kayıp kuralı da yazılır.
@@ -64,5 +64,7 @@ karekök kuralı kabuldür, kaynağı yoktur. Bunlar ön inceleme içindir, tekl
   (5-120 m) ile güçle değişir; sınırın bir ve iki katı arasında kademeli geçilir. 1 m düşü veya 1 MW farkı projeyi
   değiştirmez, yarım MW'lık santrale yüksek baraj önerilmez. Bu sınırlar kabuldür.
 - Türbin tipi düşüye göre seçilir; ünite debisi o tipe uymuyorsa uyanların en verimlisi alınır.
-- Tasarım taraması bulunan boyutta 1-4 üniteyi de dener. Hızı 7 m/s'yi veya kaybı %10'u geçen boru aday olmaz;
+- Tasarım taraması bulunan boyutta 1-4 üniteyi de dener. Hızı 7 m/s'yi (tünelde 5 m/s'yi) veya kaybı %10'u geçen su yolu aday olmaz;
   kullanıcının şimdiki borusu sınırı aşıyorsa yalnız kıyas içindir ve ekran bunu yazar.
+- Baraj yüksekliği taramasında sınır her yüksekliğin kendi düşüsüyle yeniden denetlenir: düşü azalınca boru gerekiyorsa genişler,
+  sınıra uyan çap yoksa o yükseklik atlanır.

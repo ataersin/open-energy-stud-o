@@ -213,3 +213,52 @@ def test_kuculen_turbinin_degeri():
     # Ölçekli: 700 USD/kW x 60 MW^(1 - 0,2366) türevi = 0,7634 x 700.000; sabit işlerin payı ayrıca
     olcekli = g | {"birim": {"sabit_usd": 1e6}}
     assert s.mw_marjinal_usd(olcekli, o, 60) == pytest.approx(0.7634 * 700e3, rel=2e-3)
+
+
+def test_simdiki_boru_sayisi_yetmezse_oburleri_yine_denenir():
+    # 1.000 m3/s, 10 m, 20 km: tek 20 m boruda kayıp 4,4 m, dört boruda 0,3 m
+    g = girdi(debi=1000, dusu=10, boy=20000, akis=800, unite_sayisi=4, boru_adedi=1)
+    g["santral"]["makine"]["turbin_tipi"] = "kaplan"
+    adetler = {x["boru_adedi"] for x in s.oner(g)["secenekler"]}
+    assert 4 in adetler and 1 not in adetler
+
+
+def _sinirda(n, boy, dusu):
+    hiz = n["debi_m3s"] / (math.pi / 4 * n["cap_m"] ** 2)
+    return hiz <= 7 + 1e-9 and boru_kaybi_m(n["debi_m3s"], n["cap_m"], boy, 0.1, 1.0) <= 0.1 * dusu
+
+
+def test_baraj_alcalinca_boru_yeni_dusunun_sinirina_uyar():
+    # 1,7 m boruda kayıp 7,5 m: 100 m düşüde sınırın altında, 50 m düşüde üstünde
+    g = girdi(debi=10, dusu=100, boy=1000, akis=8, boru_capi_m=1.7, unite_sayisi=1)
+    assert _sinirda({"debi_m3s": 10, "cap_m": 1.7}, 1000, 100)
+    assert not _sinirda({"debi_m3s": 10, "cap_m": 1.7}, 1000, 50)
+    # Düz duvarlı göl: hacim yükseklikle doğru orantılı; su seviyesinin ortası yüksekliğin %80'i
+    egri = [[float(z), z / 10] for z in range(5, 101, 5)]
+    g["rezervuar"] = {"min_hm3": 6, "maks_hm3": 10}
+    g["baraj"] = {"tip": "beton", "yukseklik_m": 100, "tepe_boyu_m": 300, "egri": egri}
+    g["baraj"]["dere_kotu_m"] = 0.0
+    taramalar = [f.tasarim(g)["yukseklik"], f.tasarim(g | {"yer": True})["yer"]]
+    for liste in taramalar:
+        assert len(liste) >= 4
+        for n in liste:
+            dusu = 100 - 0.8 * (100 - n["yukseklik_m"])
+            assert _sinirda(n, 1000, dusu)
+    caplar = {round(n["yukseklik_m"]): n["cap_m"] for n in taramalar[0]}
+    assert caplar[100] == 1.7 < caplar[40]
+
+
+def test_dar_tunel_hicbir_adayda_uygun_sayilmaz():
+    # 3,5 m tünelde 5 m/s, 48,1 m3/s demektir; 60 m3/s 6,24 m/s olur
+    g = girdi(
+        *(60, 100, 250, 40), boru_capi_m=5.0, isale_capi_m=3.5, isale_boyu_m=300.0, unite_sayisi=2
+    )
+    r = f.tasarim(g)
+    assert not r["simdiki_uyar"] and r["simdiki"]
+    assert max(n["debi_m3s"] for n in [*r["noktalar"], r["en_iyi"]]) <= 48.2
+    assert f.sinir_capi(f._oku(g), 60) is None
+    g["santral"]["makine"]["isale_capi_m"] = 4.0
+    assert f.tasarim(g)["simdiki_uyar"]
+    g["santral"]["makine"]["isale_capi_m"] = 2.0  # denenen en küçük debi 20 m3/s: 6,4 m/s
+    with pytest.raises(f.YolSigmaz, match="tünel dar"):
+        f.tasarim(g)

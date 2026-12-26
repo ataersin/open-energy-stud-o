@@ -43,6 +43,7 @@ EGRI_NOKTASI = 40  # debi-güç eğrisinin aralık sayısı
 EGRI_HATASI = 1e-3  # seyreltilen eğrinin en büyük güce oranla hatası
 EN_COK_KAYIP = 0.10  # önerilen boruda tam debi kaybı / düşü
 EN_COK_HIZ_M_S = 7.0
+EN_COK_TUNEL_HIZI_M_S = 5.0  # beton kaplama aşınmasın
 EN_GENIS_CAP_M = 20.0
 DEBI_KATLARI = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0)  # türbin debisi / ortalama akış
 TAM_ADAY = 4  # tasarım taramasında kendi çapıyla yeniden çözülen aday sayısı
@@ -235,11 +236,20 @@ def en_dar(sart, alt: float, ust: float) -> float | None:
     return ust
 
 
-def sinira_uyar(o: dict, debi: float, cap: float) -> bool:
-    """Önerilebilen boru: hız en çok 7 m/s, tünelle birlikte kayıp düşünün en çok %10'u (0061)."""
+def tunel_uyar(o: dict, debi: float) -> bool:
+    cap = o["isale"][0]
+    return not cap or 4 * debi / math.pi / cap**2 <= EN_COK_TUNEL_HIZI_M_S + 1e-9
+
+
+def sinira_uyar(o: dict, debi: float, cap: float | None) -> bool:
+    """Önerilebilen su yolu: boruda hız en çok 7 m/s, tünelde 5 m/s, toplam kayıp düşünün en çok %10'u (0061).
+    Borunun çapı veya boyu yazılmadıysa yalnız tünelin hızına bakılır."""
+    if not cap or not o["boy"]:
+        return tunel_uyar(o, debi)
     hiz = 4 * debi / o["adet"] / math.pi / cap**2
     return (
-        hiz <= EN_COK_HIZ_M_S + 1e-9
+        tunel_uyar(o, debi)
+        and hiz <= EN_COK_HIZ_M_S + 1e-9
         and _boru_kaybi(o, debi, cap) <= EN_COK_KAYIP * o["brut"] + 1e-9
     )
 
@@ -1034,11 +1044,16 @@ def tasarim(g: dict) -> dict:
                 }
             caplar = {c for c in caplar | {sinir_capi(o, d)} if c and sinira_uyar(o, d, c)}
         else:
-            caplar = {None}
+            caplar = {None} if tunel_uyar(o, d) else set()
         noktalar += [
             n for c in sorted(caplar, key=lambda x: x or 0) if (n := npv(d, c, tarama, o, g))
         ]
     if not noktalar:
+        if planlar and not any(tunel_uyar(o, d) for d in planlar):
+            raise YolSigmaz(
+                f"Yazılan tünel dar: denenen her debide su {EN_COK_TUNEL_HIZI_M_S:g} m/s'den hızlı akıyor. "
+                "Tünel çapını büyütün veya boru önerisini yeniden çalıştırın"
+            )
         raise SenaryoHatasi(
             "Denenen hiçbir boyutta üretim çıkmadı veya boru hız ve kayıp sınırına uymadı. "
             "Boru sayısını, boyunu ve düşüyü denetleyin"
@@ -1072,8 +1087,8 @@ def tasarim(g: dict) -> dict:
         "uniteler": uniteler,
         "yapma": en_iyi["npv_tl"] <= 0,  # yapmamanın NPV'si sıfırdır
         "simdiki": simdiki,
-        # Şimdiki boru sınırları aşıyorsa yalnız kıyas içindir, öneri olamaz
-        "simdiki_uyar": not (o["cap"] and o["boy"]) or sinira_uyar(o, o["debi"], o["cap"]),
+        # Şimdiki su yolu sınırları aşıyorsa yalnız kıyas içindir, öneri olamaz
+        "simdiki_uyar": sinira_uyar(o, o["debi"], o["cap"]),
         "yukseklik": _yukseklik_tara(g, o, planla, npv),
     }
 
@@ -1205,7 +1220,9 @@ def su_yolu_incele(g: dict) -> dict:
 
 
 def _yukseklik_tara(g, o, planla, npv, debi=None, cap=None, paylar=None, tipler=None) -> list[dict]:
-    """Baraj alçaldıkça düşü, hacim ve gövde birlikte küçülür. Haritadaki eğrinin üstüne çıkılmaz."""
+    """Baraj alçaldıkça düşü, hacim ve gövde birlikte küçülür. Haritadaki eğrinin üstüne çıkılmaz.
+    Düşü azalınca aynı kayıp büyük kalır: boru, o düşünün sınırına uyacak kadar genişletilir; olmuyorsa
+    o yükseklik atlanır."""
     baraj = g.get("baraj") or {}
     egri, h = baraj.get("egri"), baraj.get("yukseklik_m")
     if not egri or not h or not baraj.get("tepe_boyu_m"):
@@ -1221,7 +1238,6 @@ def _yukseklik_tara(g, o, planla, npv, debi=None, cap=None, paylar=None, tipler=
         return float(np.interp((ust + alt) / 2, hacim, kot)), float(alt), float(ust)
 
     simdiki, sonuc = orta_kot(h)[0], []
-    kayip = _kayip(o, debi, cap)
 
     def dusu(alt, ust):
         if g.get("dusu_egrisi") is None:
@@ -1241,16 +1257,21 @@ def _yukseklik_tara(g, o, planla, npv, debi=None, cap=None, paylar=None, tipler=
             "baraj": baraj | {"yukseklik_m": h * pay, "tepe_boyu_m": baraj["tepe_boyu_m"] * pay},
         }
         o2 = o | {"brut": brut}
-        e = _guc(o2, debi, cap, g2)
+        c = cap
+        if not sinira_uyar(o2, debi, c):
+            c = sinir_capi(o2, debi) if c and o["boy"] else None
+            if c is None:
+                continue
+        e = _guc(o2, debi, c, g2)
         if e is None:
             continue
         try:
-            plan = planla(debi, e, kayip, rez, dusu(alt, ust))
+            plan = planla(debi, e, _kayip(o2, debi, c), rez, dusu(alt, ust))
         except SavakYetmez:
             continue
         denenen = []
         for tip in tipler or (baraj.get("tip"),):
-            n = npv(debi, cap, plan, o2, g2 | {"baraj": g2["baraj"] | {"tip": tip}})
+            n = npv(debi, c, plan, o2, g2 | {"baraj": g2["baraj"] | {"tip": tip}})
             if n:
                 denenen.append(n | {"tip": tip})
         if denenen:
@@ -1275,8 +1296,6 @@ def _yer_tara(g, o, planla, npv, debiler) -> list[dict]:
     for debi in debiler:
         # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
         cap = o["cap"] and math.ceil(100 * o["cap"] * math.sqrt(debi / o["debi"]) - 1e-6) / 100
-        if cap and o["boy"]:
-            cap = max(cap, sinir_capi(o, debi) or cap)
         for x in _yukseklik_tara(
             g | {"baraj": baraj}, o, planla, npv, debi, cap, paylar, ("beton", "dolgu")
         ):
