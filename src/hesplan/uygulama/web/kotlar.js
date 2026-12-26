@@ -16,7 +16,7 @@ export function kuralAyari(i = u.secili()) {
 }
 function girdi() {
   const i = u.secili(), t = tesis(i), s = santral(), k = t.kural ?? {}, m = s.santral.makine;
-  return { ...k, ...kuralAyari(i), akis_m3s: t.akis_m3s, can_suyu_orani: t.can_orani, rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, turbin_maks_m3s: s.santral.turbin_maks_m3s, gol_egrisi: golEgrisi(i), dere_kotu_m: t.baraj.dere_kotu_m ?? k.dere_kotu_m ?? 0, ek_dusu_m: t.baraj.ek_dusu_m, agiz_capi_m: m?.boru_capi_m ?? null };
+  return { ...k, ...kuralAyari(i), akis_m3s: t.akis_m3s, can_suyu_orani: t.can_orani, rezervuar: { min_hm3: s.rezervuar.min_hm3, maks_hm3: s.rezervuar.maks_hm3 }, turbin_maks_m3s: s.santral.turbin_maks_m3s / (m?.isale_capi_m ? 1 : m?.boru_adedi ?? 1), gol_egrisi: golEgrisi(i), dere_kotu_m: t.baraj.dere_kotu_m ?? k.dere_kotu_m ?? 0, ek_dusu_m: t.baraj.ek_dusu_m, agiz_capi_m: m?.isale_capi_m ?? m?.boru_capi_m ?? null };
 }
 const alan = (k, ek) => { const t = tesis(); return u.sayiAlani({ ...ek, deger: t.kural?.[k] ?? ek.varsayilan ?? null, yaz: (x) => { t.kural ??= {}; if (x === null) delete t.kural[k]; else t.kural[k] = x; setTimeout(u.ciz, 0); } }); };
 

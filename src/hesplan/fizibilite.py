@@ -1128,7 +1128,11 @@ def su_yolu_incele(g: dict) -> dict:
         "kalinlik_mm": kalinlik,
     }
     ek = {k: v for k, v in ek.items() if v is not None and k in ("kapanma_s", "agiz_derinligi_m")}
-    return su_yolu.incele(girdi | ek) | {"kalinlik_mm": kalinlik}
+    return su_yolu.incele(girdi | ek) | {
+        "kalinlik_mm": kalinlik,
+        "boru_adedi": o["adet"],
+        "tunel_kaybi_m": _isale_kaybi(o, o["debi"]),
+    }
 
 
 def _yukseklik_tara(g, o, planla, npv, debi=None, cap=None, paylar=None, tipler=None) -> list[dict]:
