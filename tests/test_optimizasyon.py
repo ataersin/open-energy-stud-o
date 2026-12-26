@@ -546,3 +546,107 @@ def test_on_fiyat_kesin_sayilmaz():
 
     assert "27.12 fiyatı kesinleşmedi" in kaynak(date(2026, 12, 27))
     assert "kesinleşmedi" not in kaynak(date(2026, 12, 26))
+
+
+# ---------------------------------------------------------------- ortak plan
+
+
+def ortak_isler(monkeypatch, senaryolar):
+    """`ortak`a ekran girdisi yerine hazır senaryolar verir; su yolu ve can suyu kuralları aynen çalışır."""
+    dengeli = optimizasyon.MODLAR["dengeli"]
+    isler = [
+        optimizasyon._Is(s, dengeli, round(60 * s.adim_saat), s.baslangic, {"birlikte": None})
+        for s in senaryolar
+    ]
+    sira = iter(isler)
+    monkeypatch.setattr(optimizasyon, "_hazirla", lambda g: next(sira))
+    return [{"ad": s.ad, "son_hacim_hm3": 1.0, "optimizasyon": {}} for s in senaryolar]
+
+
+@pytest.mark.parametrize("en_az", [0, 3])
+def test_ortak_plan_butun_acma_kapama_dizilerinin_en_iyisi(monkeypatch, en_az):
+    """İki santral, 9 saat, 2 saat yolculuk, 20:00'de başlar: 2^18 dizinin hepsi burada ayrıca denenir."""
+    n, gecikme, hm3 = 9, 2, 0.0036
+    fiyat = np.array([900, 3000, 2500, 400, 300, 2800, 2600, 500, 1500.0])
+    # Üstte 5 saatlik su var. Alttaki göl küçük: üstten geleni bir-iki saatten çok tutamaz
+    bas = {"baslangicta_calisiyor": False, "bastaki_sure_saat": 9.0, "en_az_calisma_saat": en_az}
+    ust = senaryo((unite("Ü", 10, **bas),), fiyat, son=5.0 - 5 * 10 * hm3, bas_saat=20)
+    alt = senaryo((unite("L", 12, **bas),), fiyat, son=5.0, bas_saat=20)
+    alt = replace(alt, ad="alt", rezervuar=Rezervuar(4.98, 5.06, 5.0, 5.0))
+    ust, alt = (
+        replace(s, santral=replace(s.santral, savak_maks_m3s=0.0, net_dusu_m=h))
+        for s, h in ((ust, 50), (alt, 30))
+    )
+    g = ortak_isler(monkeypatch, [ust, alt])
+    r = optimizasyon.ortak(
+        {"santraller": g, "baglantilar": [{"ust": 0, "alt": 1, "ulasim_saat": gecikme}]}
+    )
+
+    diziler = np.array(list(product((0, 1), repeat=n)))
+
+    def sureli(d):  # açılan ünite plan bitmeden durursa en az süreyi doldurmuş olmalı
+        bloklar = "".join(map(str, d)).split("0")
+        son = len(bloklar) - 1
+        return all(not b or len(b) >= en_az or i == son for i, b in enumerate(bloklar))
+
+    uygun = diziler[[sureli(d) for d in diziler]]
+    hacim_u = 5 - np.cumsum(uygun, axis=1) * 10 * hm3
+    ustler = uygun[(hacim_u.min(axis=1) >= 1 - 1e-9) & (hacim_u[:, -1] >= 5 - 50 * hm3 - 1e-9)]
+    en_iyi = -np.inf
+    k = 9.81e-3 * 0.9
+    for u in ustler:
+        gelen = np.r_[[0] * gecikme, 10 * u[:-gecikme]]  # plandan önce yolda su yok
+        v = 5 + np.cumsum(gelen - 12 * uygun, axis=1) * hm3
+        iyi = (v.min(axis=1) >= 4.98 - 1e-9) & (v.max(axis=1) <= 5.06 + 1e-9)
+        iyi &= v[:, -1] >= 5.0 - 1e-9
+        if iyi.any():
+            altin = (uygun[iyi] @ fiyat).max()
+            en_iyi = max(en_iyi, k * (10 * 50 * (u @ fiyat) + 12 * 30 * altin))
+    assert en_iyi > 0
+    assert r["gelir_tl"] == pytest.approx(en_iyi, rel=1e-3)
+    # Alttakine giden su, üsttekinin iki saat önce bıraktığıdır; iki göl de her adımda dengededir
+    a, b = r["santraller"]
+    birakilan = [x["turbin_m3s"] + x["savak_m3s"] for x in a["adimlar"]]
+    assert b["ustten_m3s"] == pytest.approx([0, 0, *birakilan[:-2]])
+    v = 5.0
+    for x in b["adimlar"]:
+        v += (x["gelen_m3s"] - x["turbin_m3s"] - x["savak_m3s"]) * hm3
+        assert x["hacim_hm3"] == pytest.approx(v, abs=1e-6)
+    if r["ayri_tl"] is not None:
+        assert r["gelir_tl"] >= r["ayri_tl"]
+
+
+def test_ortak_planda_ara_havzanin_suyu_iki_kez_sayilmaz():
+    """Alttaki santralin akışı üsttekini de içerir: 12 + 8 = 20 m3/s. Toplam su bundan çok olamaz."""
+    o = {"zaman": "2026-12-27T00:00", "adim_dk": 60, "gun": 1, "sakla": True}
+    ust = GIRDI | {"ad": "Üst", "optimizasyon": o}
+    alt = GIRDI | {"ad": "Alt", "akis_m3s": [20.0] * 12, "optimizasyon": o}
+    r = optimizasyon.ortak(
+        {"santraller": [ust, alt], "baglantilar": [{"ust": 0, "alt": 1, "ulasim_saat": 2}]}
+    )
+    a, b = r["santraller"]
+    cikan = [x["turbin_m3s"] + x["savak_m3s"] for x in a["adimlar"]]
+    # Can suyu yatağa ayrıca bırakılır: 1,2 m3/s. Yoldaki su, üsttekinin doğal akışı 12 m3/s'dir
+    beklenen = [12, 12, *[x + 1.2 for x in cikan[:-2]]]
+    assert b["ustten_m3s"] == pytest.approx(beklenen, abs=1e-6)
+    assert [x["gelen_m3s"] for x in b["adimlar"]] == pytest.approx(
+        [8 + x for x in beklenen], abs=1e-6
+    )
+    # Karneye giden kayıt aynı planı yeniden kurar
+    from hesplan import hafta_karnesi
+
+    k = b["karne_kaydi"]
+    assert k["ustten"] == ["Üst"]
+    s = simule_et(hafta_karnesi._senaryo(k), k["turbin_m3s"], k["savak_m3s"], k["unite_debisi_m3s"])
+    assert s.gelir_tl == pytest.approx(b["ozet"]["gelir_tl"]) and not s.ihlaller
+
+
+def test_ortak_plan_tek_santralle_veya_farkli_saatle_kurulmaz():
+    o = {"zaman": "2026-12-27T00:00", "adim_dk": 60, "gun": 1}
+    with pytest.raises(SenaryoHatasi, match="en az iki"):
+        optimizasyon.ortak({"santraller": [GIRDI | {"optimizasyon": o}], "baglantilar": []})
+    iki = [
+        GIRDI | {"optimizasyon": o | {"zaman": z}} for z in ("2026-12-27T00:00", "2026-12-27T05:00")
+    ]
+    with pytest.raises(SenaryoHatasi, match="aynı saatten"):
+        optimizasyon.ortak({"santraller": iki, "baglantilar": []})

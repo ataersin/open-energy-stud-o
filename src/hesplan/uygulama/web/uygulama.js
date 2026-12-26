@@ -73,8 +73,8 @@ let projeNo = 0, kayitli = "", kayitliAd = null, kayitIzi = null, hesapliyor = f
 const gecmis = [], ileri = [], gecmisler = new Map(), hataliAlanlar = new Map();
 
 // Uzun süren işlemler alt çubukta süresiyle görünür ve durdurulabilir
-const UZUN = { takvim: "Üretim planı", fizibilite: "Kârlılık", tasarim: "Boyut taraması", calistir: "Simülasyon", deneme: "Simülasyon", fiyat_riski: "Fiyat riski", bakim: "Bakım zamanı", optimizasyon: "Optimizasyon", optimizasyon_kiyas: "Tür karşılaştırması" };
-const istek = (islem, veri = {}) => ["takvim", "fizibilite", "tasarim", "debi_onerisi", "fiyat_riski", "bakim", "optimizasyon", "optimizasyon_kiyas"].includes(islem) ? motorda(islem, veri) : gonder(islem, veri);
+const UZUN = { takvim: "Üretim planı", fizibilite: "Kârlılık", tasarim: "Boyut taraması", calistir: "Simülasyon", deneme: "Simülasyon", fiyat_riski: "Fiyat riski", bakim: "Bakım zamanı", optimizasyon: "Optimizasyon", optimizasyon_ortak: "Ortak haftalık plan", optimizasyon_kiyas: "Tür karşılaştırması" };
+const istek = (islem, veri = {}) => ["takvim", "fizibilite", "tasarim", "debi_onerisi", "fiyat_riski", "bakim", "optimizasyon", "optimizasyon_ortak", "optimizasyon_kiyas"].includes(islem) ? motorda(islem, veri) : gonder(islem, veri);
 async function gonder(islem, veri) {
   let yanit;
   try {
