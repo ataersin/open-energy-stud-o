@@ -44,6 +44,7 @@ import * as sudegeri from "./sudegeri.js";
 import * as yagisakis from "./yagisakis.js";
 import * as piyasa from "./piyasa.js";
 import * as ptfgun from "./ptfgun.js";
+import * as optimizasyon from "./optimizasyon.js";
 import * as formul from "./formul.js";
 import * as senaryo from "./senaryo.js";
 import * as tarama from "./tarama.js";
@@ -69,8 +70,8 @@ let projeNo = 0, kayitli = "", kayitliAd = null, kayitIzi = null, hesapliyor = f
 const gecmis = [], ileri = [], gecmisler = new Map(), hataliAlanlar = new Map();
 
 // Uzun süren işlemler alt çubukta süresiyle görünür ve durdurulabilir
-const UZUN = { takvim: "Üretim planı", fizibilite: "Kârlılık", tasarim: "Boyut taraması", calistir: "Simülasyon", deneme: "Simülasyon", fiyat_riski: "Fiyat riski", bakim: "Bakım zamanı" };
-const istek = (islem, veri = {}) => ["takvim", "fizibilite", "tasarim", "fiyat_riski", "bakim"].includes(islem) ? motorda(islem, veri) : gonder(islem, veri);
+const UZUN = { takvim: "Üretim planı", fizibilite: "Kârlılık", tasarim: "Boyut taraması", calistir: "Simülasyon", deneme: "Simülasyon", fiyat_riski: "Fiyat riski", bakim: "Bakım zamanı", optimizasyon: "Optimizasyon", optimizasyon_kiyas: "Tür karşılaştırması" };
+const istek = (islem, veri = {}) => ["takvim", "fizibilite", "tasarim", "fiyat_riski", "bakim", "optimizasyon", "optimizasyon_kiyas"].includes(islem) ? motorda(islem, veri) : gonder(islem, veri);
 async function gonder(islem, veri) {
   let yanit;
   try {
@@ -238,9 +239,9 @@ async function girdiyeDon(metin, ad) {
   await ciz(); bildir(`${ad} girdilerine dönüldü. Geri al ile önceki hâle dönebilirsiniz.`);
 }
 // Sol alttaki kutu: seçilen hesap tek düğmeyle çalışır. Seçilmediyse açık ekranın hesabı önerilir.
-const HESAPLAR = { gun1: "Günlük plan", gun3: "3 günlük plan", gun7: "Haftalık plan", gun30: "Aylık plan", karar: "Kârlılık (yatırım)", saatlik: "Saatlik model" };
+const HESAPLAR = { gun1: "Günlük plan", gun3: "3 günlük plan", gun7: "Haftalık plan", gun30: "Aylık plan", optimizasyon: "Optimizasyon", karar: "Kârlılık (yatırım)", saatlik: "Saatlik model" };
 let secilenHesap = null;  // {tur, yer}: yer, seçimin yapıldığı ekran
-const ekraninHesabi = () => SAATLIK.includes(gorunum) ? "saatlik" : gorunum === "takvim" ? `gun${takvim.varsayilan().gun}` : ["fizibilite", "tasarim", "finans"].includes(gorunum) ? "karar" : null;
+const ekraninHesabi = () => SAATLIK.includes(gorunum) ? "saatlik" : gorunum === "optimizasyon" ? "optimizasyon" : gorunum === "takvim" ? `gun${takvim.varsayilan().gun}` : ["fizibilite", "tasarim", "finans"].includes(gorunum) ? "karar" : null;
 const hesapTuru = () => (secilenHesap?.yer === gorunum ? null : ekraninHesabi()) ?? secilenHesap?.tur ?? (baslangic.yol() === "kur" ? "karar" : "gun1");
 const hesapSec = (tur) => { secilenHesap = { tur, yer: gorunum }; };
 // Ekrandaki planın durumu: sağ panel ve durum çubuğu bunu gösterir
@@ -271,6 +272,7 @@ async function anaIslem() {
   if (proje.taslak) return git("genel")();  // Temel bilgilere döner, nedenini söyler
   if (tur === "saatlik") return calistir();
   if (tur === "karar") return git("fizibilite")();
+  if (tur === "optimizasyon") { git("optimizasyon")(); return optimizasyon.calistir("plan")(); }
   if (gorunum !== "takvim") git("takvim")();
   await takvim.hesaplat(+tur.slice(3));
 }
@@ -874,9 +876,9 @@ const santralSec = (i) => { secili = i; secimNo++; ciz(); };
 const calismaSec = (id) => { calisma = id; saat = 0; if (kiyas === id) kiyas = null; git("sonuc")(); };
 const yerNo = () => `${projeNo}/${proje.senaryo}`;  // ekranların sonuçları proje ve senaryoya göre saklanır
 export const ortak = { eskiHaliAc, kayitliAd: () => kayitliAd, kaydet, beklerken, bekci, hataliMi: () => hataliAlanlar.size > 0, hataliAlanlar: () => [...hataliAlanlar.values()], sonuc: sonucDurumu, veriKaynaklari, calisma: seciliCalisma, guncelMi, santralSec, calismaSec, santralEkle, santralSil: dene(santralSil), epiasKarti: () => piyasa.epiasKarti(), sonPlan: () => takvim.sonPlan(), ortakGirdi: () => takvim.ortakGirdi(), simuleEt: (g) => { git("takvim")(); takvim.hesaplat(g); }, fiyatiKullan, modelVerisi: () => Object.fromEntries(MODEL.map((k) => [k, proje[k]])), projeNo: yerNo, senaryoyaGec, eskilik, planDisiFark, tamGirdi, senaryoMetni, cozumHatasi, topluCoz, denemeler, model: hesapModeli, modelMetni: () => modelMetni(hesapModeli()), senaryoAdi: () => senaryo.etkin().ad, ilerleme: () => ilerleme, degisti, proje: () => proje, secili: () => secili, gorunum: () => gorunum, acilis: () => acilis, istek, degistir, bildir, dene, sayiAlani, sayiOku, soru, ciz: () => ciz(), agac, git: (g) => git(g)(), calistir: dene(calistir), sifirla, yeniYol, projeSec, projeAc: async (ad) => { if (await kaybolmasin()) await kayitliyiAc(ad); }, sonProje: () => devamEdilecek, devam: () => git(proje.taslak ? "temel" : "genel")(), HESAPLAR, hesapTuru, hesapSec, makineKarti, ustSantral, TURBINLER, turbinAdi };
-ekranlar.bagla(ortak); ptfgun.bagla(ortak); mevsim.bagla(ortak); fiyatriski.bagla(ortak); temel.bagla(ortak); formul.bagla(ortak); kabuk.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(ortak); finans.bagla(ortak); suozellik.bagla(ortak); gunici.bagla(ortak); dinamik.bagla(ortak); masa.bagla(ortak); gip.bagla(ortak); kotlar.bagla(ortak); karne.bagla(ortak); scada.bagla(ortak); govde.bagla(ortak); turbinsecim.bagla(ortak); denge.bagla(ortak); sudegeri.bagla(ortak); yagisakis.bagla(ortak); gecmisEkrani.bagla(ortak); piyasa.bagla(ortak); ayarlar.bagla(ortak); ptf.bagla(ortak); yagmur.bagla(ortak); senaryo.bagla(ortak); tarama.bagla(ortak); uniteler.bagla(ortak); ag.bagla(ortak); baslangic.bagla(ortak);
+ekranlar.bagla(ortak); ptfgun.bagla(ortak); optimizasyon.bagla(ortak); mevsim.bagla(ortak); fiyatriski.bagla(ortak); temel.bagla(ortak); formul.bagla(ortak); kabuk.bagla(ortak); takvim.bagla(ortak); taskin.bagla(ortak); suyolu.bagla(ortak); finans.bagla(ortak); suozellik.bagla(ortak); gunici.bagla(ortak); dinamik.bagla(ortak); masa.bagla(ortak); gip.bagla(ortak); kotlar.bagla(ortak); karne.bagla(ortak); scada.bagla(ortak); govde.bagla(ortak); turbinsecim.bagla(ortak); denge.bagla(ortak); sudegeri.bagla(ortak); yagisakis.bagla(ortak); gecmisEkrani.bagla(ortak); piyasa.bagla(ortak); ayarlar.bagla(ortak); ptf.bagla(ortak); yagmur.bagla(ortak); senaryo.bagla(ortak); tarama.bagla(ortak); uniteler.bagla(ortak); ag.bagla(ortak); baslangic.bagla(ortak);
 
-export const CIZIMLER = { fiyatriski: fiyatriski.ekran, mevsim: mevsim.ekran, turbinsecim: turbinsecim.ekran, denetci: denetci.ekran, kilavuz: kilavuz.ekran, kosular: kosular.ekran, grafikler: cizelge.ekran, gecmis: gecmisEkrani.ekran, baslangic: baslangic.baslangicEkrani, genel: ekranlar.genelEkrani, temel: temel.temelEkrani, hidroloji: ekranlar.hidrolojiEkrani, yagisakis: yagisakis.yagisAkisEkrani, baraj: ekranlar.barajEkrani, suyolu: suyolu.suyoluEkrani, finans: finans.finansEkrani, suozellik: suozellik.suOzellikEkrani, gunici: gunici.gunIciEkrani, dinamik: dinamik.dinamikEkrani, teklif: masa.teklifEkrani, gip: gip.gipEkrani, kotlar: kotlar.kotlarEkrani, karne: karne.karneEkrani, scada: scada.scadaEkrani, govde: govde.govdeEkrani, denge: denge.dengeEkrani, sudegeri: sudegeri.suDegeriEkrani, takip: masa.takipEkrani, bakim: masa.bakimEkrani, turbinici: dinamik.turbinIciEkrani, ayarlar: ayarlar.ayarlarEkrani, turbin: ekranlar.turbinEkrani, sebeke: ekranlar.sebekeEkrani, izin: ekranlar.izinEkrani, fizibilite: ekranlar.fizibiliteEkrani, tasarim: ekranlar.tasarimEkrani, takvim: takvim.takvimEkrani, piyasa: piyasa.piyasaEkrani, taskin: taskin.taskinEkrani, veri: veriEkrani, ptf: ptf.ptfEkrani, yagmur: yagmur.yagmurEkrani, harita: haritaCiz, ag: ag.agEkrani, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, senaryolar: senaryo.senaryolarEkrani, kiyas: senaryo.kiyasEkrani, tarama: tarama.taramaEkrani };
+export const CIZIMLER = { optimizasyon: optimizasyon.ekran, fiyatriski: fiyatriski.ekran, mevsim: mevsim.ekran, turbinsecim: turbinsecim.ekran, denetci: denetci.ekran, kilavuz: kilavuz.ekran, kosular: kosular.ekran, grafikler: cizelge.ekran, gecmis: gecmisEkrani.ekran, baslangic: baslangic.baslangicEkrani, genel: ekranlar.genelEkrani, temel: temel.temelEkrani, hidroloji: ekranlar.hidrolojiEkrani, yagisakis: yagisakis.yagisAkisEkrani, baraj: ekranlar.barajEkrani, suyolu: suyolu.suyoluEkrani, finans: finans.finansEkrani, suozellik: suozellik.suOzellikEkrani, gunici: gunici.gunIciEkrani, dinamik: dinamik.dinamikEkrani, teklif: masa.teklifEkrani, gip: gip.gipEkrani, kotlar: kotlar.kotlarEkrani, karne: karne.karneEkrani, scada: scada.scadaEkrani, govde: govde.govdeEkrani, denge: denge.dengeEkrani, sudegeri: sudegeri.suDegeriEkrani, takip: masa.takipEkrani, bakim: masa.bakimEkrani, turbinici: dinamik.turbinIciEkrani, ayarlar: ayarlar.ayarlarEkrani, turbin: ekranlar.turbinEkrani, sebeke: ekranlar.sebekeEkrani, izin: ekranlar.izinEkrani, fizibilite: ekranlar.fizibiliteEkrani, tasarim: ekranlar.tasarimEkrani, takvim: takvim.takvimEkrani, piyasa: piyasa.piyasaEkrani, taskin: taskin.taskinEkrani, veri: veriEkrani, ptf: ptf.ptfEkrani, yagmur: yagmur.yagmurEkrani, harita: haritaCiz, ag: ag.agEkrani, ekonomi: ekonomiEkrani, sonuc: sonucEkrani, senaryolar: senaryo.senaryolarEkrani, kiyas: senaryo.kiyasEkrani, tarama: tarama.taramaEkrani };
 let cizSirasi = 0;
 async function ciz() {
   if (!temel.acikMi(gorunum)) gorunum = "temel";  // geri al, santral kurulmadan önceki hâle dönebilir

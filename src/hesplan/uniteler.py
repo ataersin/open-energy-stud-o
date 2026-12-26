@@ -88,7 +88,7 @@ class Unite:
     start_gideri_tl: float = 0
     durdurma_gideri_tl: float = 0
     baslangicta_calisiyor: bool = False
-    # İşletme kuralları (docs/kararlar/0056); boş olan kural uygulanmaz
+    # İşletme kuralları (docs/kararlar/0057); boş olan kural uygulanmaz
     isletme_maks_m3s: float | None = None  # bu debinin üstüne çıkılmaz; verim eğrisi değişmez
     en_cok_calisma_saat: float | None = None  # aralıksız
     en_cok_durus_saat: float | None = None  # aralıksız; kapalı saatlerde aranmaz

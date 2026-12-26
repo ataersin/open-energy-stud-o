@@ -59,6 +59,7 @@ const E = {
   finans: ["Kredi, YEKDEM, vergi ve kesintilerle yıllık nakit akışı.", "Borç karşılama oranı bankanın istediği değerin altına inmemelidir."],
   ekonomi: ["Saatlik model sonucuna dayanan ayrıntılı yatırım hesabı.", "Dönem geliri yıla ölçeklendiği için dönemin yılı temsil etmesi gerekir."],
   takvim: ["Saat saat üretim planı: hangi saatte ne kadar üretilmeli.", "Gün kutusuna basınca o günün saatleri açılır. Neden satırı, seçilen saatin kararını açıklar."],
+  optimizasyon: ["Şu andan başlayarak hangi ünitenin saat kaçta çalışıp duracağı; 15, 20, 30 veya 60 dakikalık adımlarla.", "Ünite kurallarını bir kez yazın, arızalı üniteyi işaretleyin, koruyucu, dengeli veya agresif türü seçip En iyi planı bul düğmesine basın."],
   grafikler: ["Plan sonuçlarının seçtiğiniz serilerle iki eksende çizimi.", "Sürükleyerek dönem seçin; imleç altındaki değerler Okuma tablosuna yazılır."],
   gunici: ["Şu andaki göl, ünite ve akışla günün kalanının yeniden planlanması.", "Gerçekleşen değer plandan saptıkça yeniden çalıştırın."],
   sudegeri: ["Göldeki bir metreküp suyun gelecekte kazandıracağı para.", "Fiyat bu değerin üstündeyse üretin, altındaysa bekletin."],

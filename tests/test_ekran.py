@@ -3411,3 +3411,41 @@ def test_piyasa_dun_bugun_yarin(sayfa):
     expect(sayfa.locator("#ptf-gun-tablo tbody tr").last).to_have_text("23:002.0003.500")
     expect(sayfa.locator("#piyasa-saatleri li")).to_have_count(5)
     expect(sayfa.locator("#piyasa-saatleri li.su-an")).to_have_count(1)
+
+
+def test_optimizasyon_ariza_ve_turle_calisir(sayfa):
+    ekrana_git(sayfa, "plan", "optimizasyon")
+    sayfa.evaluate(
+        """async () => {
+          const u = (await import("./uygulama.js")).ortak;
+          u.degistir((p) => { p.santraller[0].santral.makine = { turbin_tipi: "francis", unite_sayisi: 2 }; });
+          u.ciz();
+        }"""
+    )
+    expect(sayfa.locator(".opt-unite")).to_have_count(2)
+    sayfa.get_by_role("button", name="Yarın 00:00 (teklif için)").click()
+    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="30 dk").click()
+    sayfa.get_by_role("group", name="Kaç gün?").get_by_role("button", name="1", exact=True).click()
+    sayfa.locator("#opt-kullan-1").uncheck()  # U2 arızalı
+    expect(sayfa.locator("#opt-ozet")).to_contain_text("Bu planda çalışmaz.")
+    sayfa.locator("label.tur", has_text="Koruyucu").click()
+    expect(sayfa.locator("#opt-ozet")).to_contain_text("Günde en çok 1 kez açılır.")
+    expect(sayfa.locator("#opt-ozet")).to_contain_text("48 adım sürer")
+    sayfa.locator("#opt-calistir").click()
+    program = sayfa.locator("#opt-program li")
+    expect(program).to_have_count(2, timeout=60_000)
+    expect(program.nth(0)).to_contain_text("başla")
+    expect(program.nth(1)).to_contain_text("Bu planda hiç çalışmaz")
+    expect(sayfa.locator("#opt-saatler tbody tr")).to_have_count(24)
+    sayfa.locator("#opt-adim-ac summary").click()
+    expect(sayfa.locator("#opt-adimlar tbody tr")).to_have_count(48)
+    # Ünite kuralı kaydedilir ve öbür üniteye de uygulanır
+    sayfa.locator("#opt-kurallar > summary").click()
+    kutu = sayfa.locator("#ok0-Aralıksız-en-çok-çalışma")
+    kutu.fill("5")
+    kutu.press("Tab")
+    expect(sayfa.locator("#opt-ozet")).to_contain_text("Aralıksız en çok 5 saat çalışır.")
+    sayfa.get_by_role("button", name="U1 kurallarını bütün ünitelere uygula").click()
+    expect(sayfa.locator("#ok1-Aralıksız-en-çok-çalışma")).to_have_value("5")
+    # Çalıştır düğmesi bu ekranda optimizasyonu yeniden çözer
+    expect(sayfa.locator("#hesap-sec")).to_have_value("optimizasyon")

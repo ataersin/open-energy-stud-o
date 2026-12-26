@@ -2,7 +2,7 @@
 
 Yağmurun akışa geçen payı SCS birim hidrografıyla saatlere yayılır. Günlük debinin düzeyi bu modülden değil,
 `isletme.su_tahmini`nden gelir; burada yalnız gün içindeki dağılım bulunur. Kurallar:
-docs/kararlar/0055-saatlik-yagis-ve-akis.md
+docs/kararlar/0056-saatlik-yagis-ve-akis.md
 """
 
 import itertools
