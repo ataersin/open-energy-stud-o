@@ -1,0 +1,539 @@
+"""İşletme optimizasyonu: 15, 20, 30 veya 60 dakikalık adımlarla, günün herhangi bir saatinden başlayan plan.
+
+Her ünitenin kendi işletme kuralları (en az ve en çok debi, süreler, açılış kayıpları), o günün arızaları ve
+işletme türü (koruyucu, dengeli, agresif) plana birlikte girer. Plan karma tam sayılı programla bulunur, ayrı
+simülatörde aynı kurallarla denetlenir. Kurallar: docs/kararlar/0057-optimizasyon.md
+"""
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+
+from hesplan import iptal, isletme
+from hesplan.denetim import SenaryoHatasi, _sayi
+from hesplan.kaskat import Kaskat
+from hesplan.makine import Makine
+from hesplan.planlayici import CozumYok, PlanBulunamadi, planla_kaskat
+from hesplan.senaryo import HM3_CARPANI, Rezervuar, Santral, Senaryo
+from hesplan.simulator import simule_et
+from hesplan.uniteler import (
+    Unite,
+    anma_gucleri,
+    ortalama_verim,
+    toplam_debi_m3s,
+    unite_satirlari,
+)
+
+TURKIYE = timezone(timedelta(hours=3))
+EN_COK_GUN = {15: 2, 20: 3, 30: 5, 60: 7}  # adım (dk) → bir kerede çözülebilen gün
+BOLGE_ADIMI = 201
+
+
+@dataclass(frozen=True)
+class Mod:
+    """İşletme türü. Süreler kayıtlı kurallardan kısaysa kural geçerlidir."""
+
+    ad: str
+    baslatma: int  # bir ünitenin günde en çok açılışı
+    en_az_calisma_saat: float
+    en_az_durus_saat: float
+    verim_payi: float | None  # yalnız en iyi verimin bu payından iyi yükler
+    gider_kati: float  # açılış giderinin karardaki ağırlığı; gelir gerçek giderle hesaplanır
+
+
+MODLAR = {
+    "koruyucu": Mod("Koruyucu", 1, 4, 2, 0.95, 2),
+    "dengeli": Mod("Dengeli", 2, 0, 0, None, 1),
+    "agresif": Mod("Agresif", 4, 0, 0, None, 1),
+}
+
+# Kayıtlı ünite kuralı → Unite alanı
+KURAL_ALANLARI = (
+    "en_az_calisma_saat",
+    "en_az_durus_saat",
+    "en_cok_calisma_saat",
+    "en_cok_durus_saat",
+    "start_gideri_tl",
+    "durdurma_gideri_tl",
+    "baslatma_su_m3",
+)
+
+
+def tek_tek(santral: Santral) -> Santral:
+    """Eş üniteleri aynı değerlerle tek tek yazılmış ünitelere çevirir; güç ve verim değişmez."""
+    m = santral.makine or Makine()
+    if m.uniteler:
+        return santral
+    n, q = m.unite_sayisi, santral.turbin_maks_m3s / m.unite_sayisi
+    uniteler = tuple(
+        Unite(
+            f"U{i + 1}",
+            q,
+            santral.verim,
+            m.turbin_tipi,
+            debi_min_m3s=q * m.en_az_debi_orani if m.en_az_debi_orani else None,
+            verim_egrisi=m.verim_egrisi,
+            jet_sayisi=m.jet_sayisi,
+            en_az_calisma_saat=m.en_az_calisma_saat,
+            en_az_durus_saat=m.en_az_durus_saat,
+            start_gideri_tl=m.start_gideri_tl,
+            baslangicta_calisiyor=i < m.bastaki_unite,
+        )
+        for i in range(n)
+    )
+    return _uniteli(santral, m, uniteler)
+
+
+def _uniteli(santral: Santral, m: Makine, uniteler, **ek) -> Santral:
+    makine = replace(m, uniteler=tuple(uniteler), dusuye_gore_verim=False, **ek)
+    return replace(
+        santral,
+        turbin_maks_m3s=toplam_debi_m3s(uniteler),
+        verim=ortalama_verim(uniteler),
+        makine=makine,
+    )
+
+
+def bolge(santral: Santral, i: int, pay: float = 0.95) -> dict:
+    """Ünite tek başına çalışırken debi, güç, verim eğrisi ve en iyi verimin `pay`ından iyi yükler."""
+    u = santral.makine.uniteler[i]
+    q = np.linspace(u.debi_min_m3s, u.debi_maks_m3s, BOLGE_ADIMI)
+    n = len(santral.makine.uniteler)
+    satir = [
+        unite_satirlari(santral, [float(x) if k == i else 0.0 for k in range(n)])[i] for x in q
+    ]
+    verim = np.array([v for v, _, _ in satir])
+    mw = np.array([g if s is None else min(g, s) for _, g, s in satir])
+    # Boru kaybı da sayılsın diye 1 m3/s'nin verdiği güce bakılır
+    birim = mw / q
+    en_iyi = int(np.argmax(birim))
+    iyi = birim >= pay * birim[en_iyi]
+    alt = ust = en_iyi
+    while alt > 0 and iyi[alt - 1]:
+        alt -= 1
+    while ust < len(q) - 1 and iyi[ust + 1]:
+        ust += 1
+    sec = slice(None, None, 5)
+    return {
+        "debi_m3s": q[sec].tolist(),
+        "mw": mw[sec].tolist(),
+        "verim": verim[sec].tolist(),
+        "en_iyi_m3s": float(q[en_iyi]),
+        "en_iyi_mw": float(mw[en_iyi]),
+        "alt_m3s": float(q[alt]),
+        "ust_m3s": float(q[ust]),
+        "alt_mw": float(mw[alt]),
+        "ust_mw": float(mw[ust]),
+    }
+
+
+def uniteler(santral: dict) -> dict:
+    """Ünite kuralları kartının verisi: her ünitenin eğrisi, önerilen bölgesi ve bugünkü değerleri."""
+    s = tek_tek(Santral(**santral) if isinstance(santral, dict) else santral)
+    guc = anma_gucleri(s)
+    return {
+        "uniteler": [
+            {
+                "ad": u.kimlik,
+                "hazir": u.durum == "hazir",
+                "debi_min_m3s": u.debi_min_m3s,
+                "debi_maks_m3s": u.debi_maks_m3s,
+                "etiket_mw": guc[i],
+                **{k: getattr(u, k) for k in KURAL_ALANLARI},
+                "bolge": bolge(s, i),
+            }
+            for i, u in enumerate(s.makine.uniteler)
+        ],
+        "modlar": {k: {"ad": m.ad, "baslatma": m.baslatma} for k, m in MODLAR.items()},
+        "en_cok_gun": EN_COK_GUN,
+    }
+
+
+def _an(metin: str, ne: str) -> datetime:
+    try:
+        z = datetime.fromisoformat(metin)
+    except (TypeError, ValueError):
+        raise SenaryoHatasi(f"{ne} okunamadı: {metin}") from None
+    return z.replace(tzinfo=TURKIYE) if z.tzinfo is None else z.astimezone(TURKIYE)
+
+
+def _kurallari_uygula(u: Unite, kural: dict, gun: dict, mod: Mod, baslatma, bas, bolgesi) -> Unite:
+    """Kayıtlı kural, o günün durumu ve işletme türü birlikte. Kayıtlı en az süre kısaltılmaz."""
+    deger = {k: kural[k] for k in KURAL_ALANLARI if kural.get(k) is not None}
+    alt = kural.get("min_m3s") or u.debi_min_m3s
+    ust = kural.get("maks_m3s") or u.debi_maks_m3s
+    for ad, x in (("en az debi", alt), ("en çok debi", ust)):
+        _sayi(f"{u.kimlik} {ad}", x)
+    if not u.debi_min_m3s - 1e-9 <= alt <= ust <= u.debi_maks_m3s + 1e-9:
+        raise SenaryoHatasi(
+            f"{u.kimlik}: çalışma aralığı {u.debi_min_m3s:.2f} ile {u.debi_maks_m3s:.2f} m³/s "
+            "içinde olmalı ve en az debi en çoktan büyük olmamalı"
+        )
+    if mod.verim_payi:
+        dar = max(alt, bolgesi["alt_m3s"]), min(ust, bolgesi["ust_m3s"])
+        if dar[0] < dar[1]:
+            alt, ust = dar
+    calisma = max(deger.get("en_az_calisma_saat", u.en_az_calisma_saat), mod.en_az_calisma_saat)
+    durus = max(deger.get("en_az_durus_saat", u.en_az_durus_saat), mod.en_az_durus_saat)
+    # Tür uzatması kayıtlı en çok süreyi aşamaz
+    en_cok = deger.get("en_cok_calisma_saat"), deger.get("en_cok_durus_saat")
+    kayitli = (
+        deger.get("en_az_calisma_saat", u.en_az_calisma_saat),
+        deger.get("en_az_durus_saat", u.en_az_durus_saat),
+    )
+    calisma = max(kayitli[0], min(calisma, en_cok[0] or math.inf))
+    durus = max(kayitli[1], min(durus, en_cok[1] or math.inf))
+    kapali = []
+    for a, b in gun.get("kapali") or ():
+        x, y = _an(a, "Arıza başlangıcı"), _an(b, "Arıza bitişi")
+        if y <= x:
+            raise SenaryoHatasi(f"{u.kimlik}: arızanın bitişi başlangıcından sonra olmalı")
+        x, y = ((z - bas) / timedelta(hours=1) for z in (x, y))
+        if y > 0:
+            kapali.append((max(0.0, x), y))
+    calisiyor = gun.get("calisiyor", u.baslangicta_calisiyor) is True
+    kullan = gun.get("kullan", True) is not False and u.durum == "hazir"
+    return replace(
+        u,
+        **deger
+        | {
+            "debi_min_m3s": max(u.debi_min_m3s, alt),
+            "isletme_maks_m3s": min(u.debi_maks_m3s, ust),
+            "yasak_bolgeler": tuple(b for b in u.yasak_bolgeler if b[0] > alt),
+            "en_az_calisma_saat": calisma,
+            "en_az_durus_saat": durus,
+            "en_cok_baslatma": baslatma,
+            "kapali_saatler": tuple(kapali),
+            "bastaki_sure_saat": gun.get("sure_saat"),
+            "baslangicta_calisiyor": calisiyor and kullan,
+            "durum": "hazir" if kullan else ("bakim" if u.durum == "hazir" else u.durum),
+        },
+    )
+
+
+@dataclass(frozen=True)
+class _Is:
+    senaryo: Senaryo
+    mod: Mod
+    adim_dk: int
+    bas: datetime
+    bilgi: dict
+
+
+def _hazirla(g: dict) -> _Is:
+    o = g["optimizasyon"]
+    dk = o.get("adim_dk", 60)
+    if dk not in EN_COK_GUN:
+        raise SenaryoHatasi("Adım 15, 20, 30 veya 60 dakika olabilir")
+    gun = o.get("gun", 1)
+    if gun not in range(1, EN_COK_GUN[dk] + 1):
+        raise SenaryoHatasi(f"{dk} dakikalık adımla en çok {EN_COK_GUN[dk]} gün planlanabilir")
+    if o.get("mod", "dengeli") not in MODLAR:
+        raise SenaryoHatasi("İşletme türü koruyucu, dengeli veya agresif olmalı")
+    mod = MODLAR[o.get("mod", "dengeli")]
+    baslatma = mod.baslatma if o.get("baslatma") is None else o["baslatma"]
+    istenen = _an(o["zaman"], "Başlangıç saati")
+    gece = istenen.replace(hour=0, minute=0, second=0, microsecond=0)
+    bas = gece + timedelta(minutes=dk * math.ceil((istenen - gece) / timedelta(minutes=dk)))
+    if bas.date() != gece.date():
+        raise SenaryoHatasi("Günün son adımı da geçti; başlangıcı ertesi güne alın")
+    son = gece + timedelta(days=gun)
+    n = round((son - bas) / timedelta(minutes=dk))
+    saat = dk / 60
+
+    gunler = [gece.date() + timedelta(days=i) for i in range(gun)]
+    fiyat = isletme.fiyat_tahmini(g.get("ptf"), g.get("ortalama_fiyat_tl_mwh"), gunler[0], gun)
+    kayit, su, son_hm3, can_m3s, _ = isletme._santral_kaydi(g, gunler)
+    zaman = [bas + timedelta(minutes=dk * k) for k in range(n)]
+    sira = [((z - gece) // timedelta(days=1), z.hour) for z in zaman]
+    ptf = [float(fiyat["fiyat"][i][s]) for i, s in sira]
+    saatlik = o.get("saatlik") or {}
+    olcek = dict(zip(saatlik.get("zaman", ()), saatlik.get("gelen_m3s", ()), strict=True))
+    giris = [
+        float(olcek.get(z.strftime("%Y-%m-%dT%H:00"), su["orta"][i]))
+        for z, (i, _) in zip(zaman, sira, strict=True)
+    ]
+    can = [min(q, can_m3s) for q in giris]
+    santral = tek_tek(Santral(**kayit["santral"]))
+    m = santral.makine
+    kurallar, bugun = o.get("kurallar") or [], o.get("bugun") or []
+    uniteleri = [
+        _kurallari_uygula(
+            u,
+            (kurallar[i] if i < len(kurallar) else None) or {},
+            (bugun[i] if i < len(bugun) else None) or {},
+            mod,
+            baslatma,
+            bas,
+            bolge(santral, i, mod.verim_payi) if mod.verim_payi and u.durum == "hazir" else None,
+        )
+        for i, u in enumerate(m.uniteler)
+    ]
+    if not any(u.durum == "hazir" for u in uniteleri):
+        raise SenaryoHatasi("Çalışacak en az bir ünite seçin")
+    birlikte = o.get("en_cok_unite")
+    santral = _uniteli(santral, m, uniteleri, en_cok_unite=birlikte)
+    rez = kayit["rezervuar"]
+    v = rez["baslangic_hm3"]
+    for q, c in zip(giris, can, strict=True):  # gün ortasından başlayınca gelen su da azdır
+        v = min(rez["maks_hm3"], v + (q - c) * HM3_CARPANI * saat)
+    hedef = max(rez["min_hm3"], min(son_hm3, v - 1e-9))
+    senaryo = Senaryo(
+        g.get("ad") or "Santral",
+        bas,
+        saat,
+        santral,
+        Rezervuar(**rez | {"son_min_hm3": hedef}),
+        tuple(giris),
+        tuple(can),
+        tuple(ptf),
+    )
+    return _Is(
+        senaryo,
+        mod,
+        dk,
+        bas,
+        {
+            "fiyat_kaynagi": fiyat["kaynak"],
+            "uyari": fiyat["uyari"],
+            "su_kaynagi": su["kaynak"] + (", saatlik yağışla dağıtılmış" if olcek else ""),
+            "yuvarlandi": bas != istenen,
+            "birlikte": birlikte,
+        },
+    )
+
+
+def _saat(x: float) -> str:
+    return f"{x:g}".replace(".", ",") + " saat"
+
+
+def _sayi_tr(x: float, basamak: int = 0) -> str:
+    return f"{x:,.{basamak}f}".translate(str.maketrans(",.", ".,"))
+
+
+def kurallar_metni(i: _Is) -> list[dict]:
+    """Plana giren kurallar, ünite ünite; ekranda çalıştırmadan önce de görünür."""
+    sonuc = []
+    for u in i.senaryo.santral.makine.uniteler:
+        if u.durum != "hazir":
+            sonuc.append({"ad": u.kimlik, "kapali": True, "maddeler": ["Bu planda çalışmaz."]})
+            continue
+        ust = u.isletme_maks_m3s or u.debi_maks_m3s
+        m = [
+            f"Çalışırken {_sayi_tr(u.debi_min_m3s, 1)} ile {_sayi_tr(ust, 1)} m³/s arası su geçirir.",
+            f"Günde en çok {u.en_cok_baslatma} kez açılır.",
+            f"Açılınca en az {_saat(u.en_az_calisma_saat)} çalışır.",
+            f"Durunca en az {_saat(u.en_az_durus_saat)} bekler.",
+        ]
+        if u.en_cok_calisma_saat is not None:
+            m.append(f"Aralıksız en çok {_saat(u.en_cok_calisma_saat)} çalışır.")
+        if u.en_cok_durus_saat is not None:
+            m.append(f"Aralıksız en çok {_saat(u.en_cok_durus_saat)} durur.")
+        kayip = []
+        if u.start_gideri_tl or u.durdurma_gideri_tl:
+            kayip.append(
+                f"açılış {_sayi_tr(u.start_gideri_tl)} TL, durdurma {_sayi_tr(u.durdurma_gideri_tl)} TL"
+            )
+        if u.baslatma_su_m3:
+            kayip.append(f"her açılışta {_sayi_tr(u.baslatma_su_m3)} m³ su")
+        if kayip:
+            m.append(f"Kayıplar: {', '.join(kayip)}.")
+        for a, b in u.kapali_saatler:
+            x, y = (i.bas + timedelta(hours=k) for k in (a, b))
+            m.append(f"{x:%d.%m %H:%M} - {y:%d.%m %H:%M} arası kapalı.")
+        sonuc.append({"ad": u.kimlik, "kapali": False, "maddeler": m})
+    return sonuc
+
+
+def kurallar(g: dict) -> dict:
+    """Çalıştırmadan önce gösterilen kurallar; plan çözülmez."""
+    i = _hazirla(g)
+    return {
+        "bas": i.bas.isoformat(timespec="minutes"),
+        "adim_sayisi": i.senaryo.adim_sayisi,
+        "uniteler": kurallar_metni(i),
+        **i.bilgi,
+    }
+
+
+# Plan çıkmayınca sırayla kaldırılıp denenen kurallar
+_GEVSETME = (
+    ("aralıksız en çok duruş süresi", {"en_cok_durus_saat": None}),
+    ("aralıksız en çok çalışma süresi", {"en_cok_calisma_saat": None}),
+    ("günlük açılış sınırı", {"en_cok_baslatma": None}),
+    ("en az çalışma ve bekleme süreleri", {"en_az_calisma_saat": 0, "en_az_durus_saat": 0}),
+)
+
+
+def _unitelerle(s: Senaryo, uniteleri) -> Senaryo:
+    m = replace(s.santral.makine, uniteler=tuple(uniteleri))
+    return replace(s, santral=replace(s.santral, makine=m))
+
+
+def _neden(s: Senaryo) -> str:
+    """Hangi kural kaldırılınca plan çıktığını arar."""
+    for ad, degisen in _GEVSETME:
+        yeni = [replace(u, **degisen) for u in s.santral.makine.uniteler]
+        if all(getattr(u, k) == v for u in s.santral.makine.uniteler for k, v in degisen.items()):
+            continue
+        try:
+            planla_kaskat(Kaskat(s.ad, (_unitelerle(s, yeni),)))
+        except PlanBulunamadi:
+            continue
+        return f"Bu kurallarla plan çıkmıyor. Engel olan kural: {ad}. Bu kuralı gevşetince plan bulunuyor."
+    return ""
+
+
+def _coz(i: _Is):
+    """Kararı veren plan ve gerçek giderlerle geliri."""
+    s = i.senaryo
+    karar = s
+    if i.mod.gider_kati != 1:
+        karar = _unitelerle(
+            s,
+            [
+                replace(
+                    u,
+                    start_gideri_tl=i.mod.gider_kati * u.start_gideri_tl,
+                    durdurma_gideri_tl=i.mod.gider_kati * u.durdurma_gideri_tl,
+                )
+                for u in s.santral.makine.uniteler
+            ],
+        )
+    try:
+        plan = planla_kaskat(Kaskat(s.ad, (karar,)))
+    except CozumYok:
+        if neden := _neden(karar):
+            raise SenaryoHatasi(neden) from None
+        raise
+    r = simule_et(s, *plan.santraller[0].plan)
+    if r.ihlaller:
+        raise RuntimeError(f"Plan işletme kuralını bozuyor: {r.ihlaller[0]}")
+    # Düşü göl seviyesiyle değişiyorsa veya üçten çok ünite varsa üst sınır kanıtlı değildir
+    kanitli = s.rezervuar.dusu_egrisi is None and len(s.santral.makine.uniteler) <= 2
+    fark = None
+    if kanitli and plan.ust_sinir_tl is not None and plan.gelir_tl > 0:
+        fark = max(0.0, plan.ust_sinir_tl - plan.gelir_tl) / plan.gelir_tl
+    return r, fark
+
+
+def _olaylar(s: Senaryo, debiler, bas: datetime, dk: int) -> list[dict]:
+    sonuc = []
+    for k, u in enumerate(s.santral.makine.uniteler):
+        onceki, basi = u.baslangicta_calisiyor, 0
+        for t, q in enumerate([d[k] for d in debiler]):
+            if (q > 0) != onceki:
+                sonuc.append(
+                    {
+                        "unite": u.kimlik,
+                        "zaman": (bas + timedelta(minutes=dk * t)).isoformat(timespec="minutes"),
+                        "tur": "basla" if q > 0 else "dur",
+                        "sure_saat": (t - basi) * dk / 60,  # önceki durum bu planda ne kadar sürdü
+                    }
+                )
+                onceki, basi = q > 0, t
+    return sorted(sonuc, key=lambda x: x["zaman"])
+
+
+def _topla(satirlar: list[dict], saat: float) -> dict:
+    """Bir saatin veya günün toplamı."""
+    enerji = math.fsum(x["mwh"] for x in satirlar)
+    ciro = math.fsum(x["mwh"] * x["ptf"] for x in satirlar)
+    n = len(satirlar)
+    return {
+        "zaman": satirlar[0]["zaman"],
+        "ptf": math.fsum(x["ptf"] for x in satirlar) / n,
+        "gelen_m3s": math.fsum(x["gelen_m3s"] for x in satirlar) / n,
+        "turbin_m3s": math.fsum(x["turbin_m3s"] for x in satirlar) / n,
+        "savak_m3s": math.fsum(x["savak_m3s"] for x in satirlar) / n,
+        "su_hm3": math.fsum(x["turbin_m3s"] for x in satirlar) * HM3_CARPANI * saat,
+        "mw": enerji / (n * saat),
+        "mwh": enerji,
+        "gelir_tl": math.fsum(x["gelir_tl"] for x in satirlar),
+        "satis_ptf": ciro / enerji if enerji > 0 else None,
+        "calisma_saat": sum(x["turbin_m3s"] > 0 for x in satirlar) * saat,
+        "hacim_hm3": satirlar[-1]["hacim_hm3"],
+    }
+
+
+def calistir(g: dict) -> dict:
+    """Planı bulur ve adım adım, saat saat, gün gün yazar."""
+    i = _hazirla(g)
+    s = i.senaryo
+    r, fark = _coz(i)
+    debiler = r.unite_debisi_m3s
+    saat = i.adim_dk / 60
+    satirlar = [
+        {
+            "zaman": (i.bas + timedelta(minutes=i.adim_dk * t)).isoformat(timespec="minutes"),
+            "ptf": s.fiyat_tl_mwh[t],
+            "gelen_m3s": s.giris_m3s[t],
+            "turbin_m3s": r.turbin_m3s[t],
+            "savak_m3s": r.savak_m3s[t],
+            "uniteler_m3s": list(debiler[t]),
+            "uniteler_mw": list(r.unite_gucu_mw[t]),
+            "mw": r.guc_mw[t],
+            "mwh": r.guc_mw[t] * saat,
+            "gelir_tl": r.gelir_adim_tl[t],
+            "hacim_hm3": r.hacim_hm3[t],
+        }
+        for t in range(s.adim_sayisi)
+    ]
+    gunler, saatler = defaultdict(list), defaultdict(list)
+    for x in satirlar:
+        gunler[x["zaman"][:10]].append(x)
+        saatler[x["zaman"][:13]].append(x)
+    olaylar = _olaylar(s, debiler, i.bas, i.adim_dk)
+    acilis = defaultdict(int)
+    for x in olaylar:
+        acilis[x["unite"]] += x["tur"] == "basla"
+    kayip_su = math.fsum(u.baslatma_su_m3 * acilis[u.kimlik] for u in s.santral.makine.uniteler)
+    toplam = _topla(satirlar, saat)
+    duz_ptf = toplam["ptf"]
+    return {
+        "bas": i.bas.isoformat(timespec="minutes"),
+        "adim_dk": i.adim_dk,
+        "mod": i.mod.ad,
+        "unite_adlari": [u.kimlik for u in s.santral.makine.uniteler],
+        "adimlar": satirlar,
+        "saatler": [_topla(x, saat) for x in saatler.values()],
+        "gunler": [{"tarih": d} | _topla(x, saat) for d, x in gunler.items()],
+        "olaylar": olaylar,
+        "kurallar": kurallar_metni(i),
+        "ozet": toplam
+        | {
+            "ilk_hacim_hm3": s.rezervuar.baslangic_hm3,
+            "savak_hm3": r.savak_hm3,
+            "baslatma": sum(acilis.values()),
+            "ac_kapa_gideri_tl": r.start_gideri_tl,
+            "baslatma_su_m3": kayip_su,
+            "fiyat_ustunlugu": (toplam["satis_ptf"] / duz_ptf - 1)
+            if toplam["satis_ptf"] and duz_ptf > 0
+            else None,
+            "cozum_farki": fark,
+        },
+        **i.bilgi,
+    }
+
+
+def turleri_kiyasla(g: dict) -> dict:
+    """Aynı gün, aynı su ve fiyatla üç işletme türü."""
+    sonuc = []
+    for k, m in MODLAR.items():
+        iptal.denetle()
+        try:
+            r = calistir(g | {"optimizasyon": g["optimizasyon"] | {"mod": k, "baslatma": None}})
+        except (SenaryoHatasi, PlanBulunamadi) as e:
+            sonuc.append({"mod": k, "ad": m.ad, "hata": str(e)})
+            continue
+        sonuc.append(
+            {"mod": k, "ad": m.ad, "hata": None}
+            | {
+                a: r["ozet"][a]
+                for a in ("gelir_tl", "mwh", "su_hm3", "baslatma", "satis_ptf", "hacim_hm3")
+            }
+        )
+    return {"turler": sonuc}

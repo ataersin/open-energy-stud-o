@@ -53,6 +53,7 @@ class Makine:
     uniteler: tuple[Unite, ...] | None = (
         None  # farklı üniteler; varsa yukarıdaki ünite alanlarının yerine
     )
+    en_cok_unite: int | None = None  # aynı anda çalışabilecek ünite; yalnız farklı ünitelerde
     dere: Dere | None = None  # santral çıkışı; varsa kuyruksuyunun yükselmesi düşüden iner
     dusuye_gore_verim: bool = False  # düşü tasarımdan ayrılınca verim değişsin (eş üniteler)
     rampa_m3s_saat: float | None = (
@@ -70,6 +71,12 @@ class Makine:
             object.__setattr__(self, "unite_sayisi", len(self.uniteler))
             baslayan = sum(u.baslangicta_calisiyor for u in self.uniteler)
             object.__setattr__(self, "bastaki_unite", baslayan)
+        if self.en_cok_unite is not None:
+            _sayi("en_cok_unite", self.en_cok_unite)
+            if self.en_cok_unite < 1 or self.en_cok_unite != int(self.en_cok_unite):
+                raise SenaryoHatasi("birlikte çalışacak ünite sayısı en az 1 olmalı")
+            if not self.uniteler:
+                raise SenaryoHatasi("en_cok_unite yalnız tek tek yazılan ünitelerle kullanılır")
         if isinstance(self.dere, dict):
             object.__setattr__(self, "dere", Dere.sozlukten(self.dere))
         if self.rampa_m3s_saat is not None:

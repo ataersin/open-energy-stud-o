@@ -88,6 +88,14 @@ class Unite:
     start_gideri_tl: float = 0
     durdurma_gideri_tl: float = 0
     baslangicta_calisiyor: bool = False
+    # İşletme kuralları (docs/kararlar/0056); boş olan kural uygulanmaz
+    isletme_maks_m3s: float | None = None  # bu debinin üstüne çıkılmaz; verim eğrisi değişmez
+    en_cok_calisma_saat: float | None = None  # aralıksız
+    en_cok_durus_saat: float | None = None  # aralıksız; kapalı saatlerde aranmaz
+    en_cok_baslatma: int | None = None  # bir takvim gününde
+    baslatma_su_m3: float = 0  # her açılışta türbinden güç üretmeden geçen su
+    bastaki_sure_saat: float | None = None  # dönem başındaki durumun ne zamandır sürdüğü
+    kapali_saatler: tuple[tuple[float, float], ...] = ()  # planın başından saat; arıza, bakım
     jet_sayisi: int = 2
     verim_egrisi: tuple[tuple[float, float], ...] | None = None
     performans: PerformansTablosu | None = None
@@ -162,6 +170,7 @@ class Unite:
             _sayi(ad, getattr(self, ad))
             if getattr(self, ad) < 0:
                 raise SenaryoHatasi(f"{ad} negatif olamaz: {getattr(self, ad)}")
+        self._kurallari_denetle()
         if self.turbin_tipi == "ozel" and not self.performans:
             object.__setattr__(self, "verim_egrisi", egri_denetle(self.verim_egrisi))
         elif self.verim_egrisi is not None:
@@ -170,6 +179,62 @@ class Unite:
         if t and not (t.debi_m3s[0] <= self.debi_min_m3s and self.debi_maks_m3s <= t.debi_m3s[-1]):
             raise SenaryoHatasi("performans tablosu ünitenin bütün debi aralığını kapsamalı")
         self._bolgeleri_denetle()
+
+    def _kurallari_denetle(self):
+        if self.isletme_maks_m3s is not None:
+            _sayi("isletme_maks_m3s", self.isletme_maks_m3s)
+            if not self.debi_min_m3s <= self.isletme_maks_m3s <= self.debi_maks_m3s:
+                raise SenaryoHatasi(
+                    f"işletmede en çok debi {self.debi_min_m3s:g} ile {self.debi_maks_m3s:g} m3/s "
+                    f"arasında olmalı: {self.isletme_maks_m3s:g}"
+                )
+        for ad in ("en_cok_calisma_saat", "en_cok_durus_saat", "bastaki_sure_saat"):
+            if getattr(self, ad) is not None:
+                _sayi(ad, getattr(self, ad))
+                if getattr(self, ad) < 0:
+                    raise SenaryoHatasi(f"{ad} negatif olamaz: {getattr(self, ad)}")
+        for en_cok, en_az, ne in (
+            (self.en_cok_calisma_saat, self.en_az_calisma_saat, "çalışma"),
+            (self.en_cok_durus_saat, self.en_az_durus_saat, "duruş"),
+        ):
+            if en_cok is not None and (en_cok < en_az or en_cok == 0):
+                raise SenaryoHatasi(
+                    f"en çok {ne} süresi en az süreden kısa olamaz: {en_cok:g} < {en_az:g} saat"
+                )
+        if self.en_cok_baslatma is not None:
+            _sayi("en_cok_baslatma", self.en_cok_baslatma)
+            if self.en_cok_baslatma < 0 or self.en_cok_baslatma != int(self.en_cok_baslatma):
+                raise SenaryoHatasi("günde en çok başlatma sıfır veya pozitif tam sayı olmalı")
+        _sayi("baslatma_su_m3", self.baslatma_su_m3)
+        if self.baslatma_su_m3 < 0:
+            raise SenaryoHatasi(f"baslatma_su_m3 negatif olamaz: {self.baslatma_su_m3}")
+        saatler = []
+        for aralik in self.kapali_saatler:
+            if not isinstance(aralik, (list, tuple)) or len(aralik) != 2:
+                raise SenaryoHatasi("kapali_saatler [[baş, son], ...] biçiminde olmalı")
+            for x in aralik:
+                _sayi("kapali_saatler", x)
+            if not 0 <= aralik[0] < aralik[1]:
+                raise SenaryoHatasi("kapalı saatlerin sonu başından büyük olmalı")
+            saatler.append((float(aralik[0]), float(aralik[1])))
+        object.__setattr__(self, "kapali_saatler", tuple(sorted(saatler)))
+
+    @property
+    def tek_izlenir(self) -> bool:
+        """Kural ünitenin kendisine bağlıysa eş ünitelerle bir arada sayılamaz."""
+        return bool(
+            self.en_cok_calisma_saat is not None
+            or self.en_cok_durus_saat is not None
+            or self.en_cok_baslatma is not None
+            or self.baslatma_su_m3
+            or self.bastaki_sure_saat is not None
+            or self.kapali_saatler
+        )
+
+    def kapali_mi(self, adim: int, adim_saat: float) -> bool:
+        """Adımın bir bölümünde bile kapalı olan ünite o adımda çalışmaz."""
+        bas, son = adim * adim_saat, (adim + 1) * adim_saat
+        return any(a < son - 1e-9 and b > bas + 1e-9 for a, b in self.kapali_saatler)
 
     def _bolgeleri_denetle(self):
         if not isinstance(self.yasak_bolgeler, (list, tuple)):
@@ -196,7 +261,9 @@ class Unite:
         """Sürekli çalışılabilen debi aralıkları, m3/s. Yasak bölgenin iki ucu serbesttir."""
         uclar = [self.debi_min_m3s, *(x for b in self.yasak_bolgeler for x in b)]
         uclar.append(self.debi_maks_m3s)
-        return tuple(zip(uclar[::2], uclar[1::2], strict=True))
+        tavan = self.isletme_maks_m3s or self.debi_maks_m3s
+        araliklar = zip(uclar[::2], uclar[1::2], strict=True)
+        return tuple((a, min(b, tavan)) for a, b in araliklar if a <= tavan)
 
 
 def uniteleri_denetle(uniteler) -> tuple[Unite, ...]:
@@ -239,6 +306,7 @@ def olceklenmis(uniteler, debi_m3s: float) -> tuple[Unite, ...]:
             u,
             debi_maks_m3s=k * u.debi_maks_m3s,
             debi_min_m3s=k * u.debi_min_m3s,
+            isletme_maks_m3s=u.isletme_maks_m3s and k * u.isletme_maks_m3s,
             etiket_mw=u.etiket_mw and k * u.etiket_mw,
             yasak_bolgeler=tuple((k * a, k * b) for a, b in u.yasak_bolgeler),
             performans=u.performans
@@ -253,7 +321,8 @@ def gruplar(uniteler) -> list[tuple[int, ...]]:
     sonuc = {}
     for i, u in enumerate(uniteler):
         if u.durum == "hazir":
-            sonuc.setdefault(replace(u, kimlik="-", baslangicta_calisiyor=False), []).append(i)
+            es = u if u.tek_izlenir else replace(u, kimlik="-", baslangicta_calisiyor=False)
+            sonuc.setdefault(es, []).append(i)
     return [tuple(g) for g in sonuc.values()]
 
 
