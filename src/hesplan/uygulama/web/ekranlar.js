@@ -34,6 +34,12 @@ export function konular(kimlik, liste) {
 export const olcu = (ad, deger, birim = "") => h("div", {}, h("span", {}, ad), h("b", {}, deger), " " + birim);
 export const debiYaz = (q) => q === 0 ? "0" : olcuDeger(q, "m³/s", q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
 export const kart = (baslik, ...ic) => h("section", { class: "kart" }, baslik && h("h2", {}, baslik), ...ic);
+// Başlığına tıklanınca açılıp kapanan kart; durumu program açık kaldıkça hatırlanır
+const kartHali = new Map();
+export const acilir = (id, baslik, acik, ...ic) => {
+  const d = h("details", { class: "kart acilir", id, open: kartHali.get(id) ?? acik, ontoggle: () => kartHali.set(id, d.open) }, h("summary", {}, h("h2", {}, baslik)), ...ic);
+  return d;
+};
 export const not = (metin) => h("p", { class: "not" }, metin);
 export const bilgi = (metin) => h("p", { class: "bilgi" }, metin);
 export function baslik(simge, ad, ...sag) { return h("div", { class: "ust" }, h("h1", {}, ad), p().santraller.length > 1 && h("span", { class: "not" }, santral().ad), h("div", { class: "sag ust" }, ...sag)); }

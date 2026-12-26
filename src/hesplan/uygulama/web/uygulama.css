@@ -232,3 +232,11 @@ table.saatlik { font-size: 12.5px; } table.saatlik th, table.saatlik td { paddin
 .tablo.metin th, .tablo.metin td { white-space: normal; text-align: left; vertical-align: top; }
 #k-islemler { margin-bottom: 10px; }
 #k-islemler textarea { height: 38px; }
+.acilir > summary { cursor: pointer; } .acilir > summary h2 { display: inline; }
+.acilir[open] > summary { margin-bottom: 10px; }
+.seri-sec i { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; }
+.seri-sec[aria-pressed="false"] { opacity: 0.6; } .seri-sec[aria-pressed="true"] { border-color: var(--mavi-y); background: var(--secili); }
+.piyasa-saatleri { list-style: none; padding: 0; margin: 10px 0; }
+.piyasa-saatleri li { display: grid; grid-template-columns: 120px 1fr; gap: 4px 14px; padding: 7px 10px; border-left: 3px solid var(--cizgi); }
+.piyasa-saatleri li .not { margin: 2px 0 0; } .piyasa-saatleri li.simdi { border-left-color: var(--mavi-y); background: var(--secili); } .piyasa-saatleri li.gecti { opacity: 0.7; }
+@media (max-width: 640px) { .piyasa-saatleri li { grid-template-columns: 1fr; } }

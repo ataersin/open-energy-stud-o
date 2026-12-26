@@ -61,6 +61,7 @@ from hesplan.uygulama import (
     olcum,
     senaryolar,
     tercihler,
+    ulke_hava,
     veri_dosyasi,
 )
 
@@ -137,6 +138,7 @@ DOSYALAR = {
     "/ayarlar.js": "text/javascript",
     "/taskin.js": "text/javascript",
     "/piyasa.js": "text/javascript",
+    "/ptfgun.js": "text/javascript",
     "/turkiye.json": "application/json",
     "/akarsular.json": "application/json",
 }
@@ -431,6 +433,7 @@ ISLEMLER = {
     "epias_giris": lambda i: epias.giris(i["kullanici"], i["sifre"], i.get("hatirla") is True),
     "epias_cikis": lambda i: epias.cikis(),
     "epias_cek": lambda i: epias.cek(i["seri"], i["gun"]),
+    "ulke_hava": lambda i: ulke_hava.guncelle(),
     "epias_goster": lambda i: epias.goster(i["gun"]),
     "epias_ptf": lambda i: epias.ptf_gecmisi(),
     "kurulu_guc": lambda i: model.kurulu_guc(i["santral"]),
