@@ -54,7 +54,7 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
   kaç yılda çamurla dolacağını gösterir. [Kurallar](docs/kararlar/0011-piyasa-fikirleri.md)
 - **Kurak yıl riski:** 1991'den bu yana yağışla her yılın üretimi, P90 ve 5.000 denemede zarar olasılığı.
 - **PTF tahmini:** geçmiş fiyat, tatiller, mevsim, gaz, talep, su ve kurdan saatlik tahmin; olasılık aralığı,
-  "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md), [son sürüm](docs/kararlar/0055-ptf-tahmini.md)
+  "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md), [son sürüm](docs/kararlar/0055-ptf-tahmini.md), [7 günlük veri](docs/kararlar/0063-yedi-gunluk-ptf-verisi.md)
 - **Haftalık piyasa planı:** gelecek 7 günün saatlik PTF tahmini, saat saat eminliği ve bu fiyatlarla haftalık üretim
   planı aynı ekranda; aynı akarsudaki santraller birlikte planlanır. [Kurallar](docs/kararlar/0058-haftalik-piyasa.md),
   [ortak plan](docs/kararlar/0062-ortak-haftalik-plan.md)

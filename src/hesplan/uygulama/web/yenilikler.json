@@ -7,6 +7,7 @@
       "Türbin ve santral maliyeti gücün, düşünün ve ünite sayısının büyüklüğüne göre değişir; küçük santral artık olduğundan ucuz görünmez",
       "Haftalık planın karnesi: plan saklanır, hafta bitince gerçek fiyatla karşılaştırılır, kaçan gelir TL olarak yazılır",
       "Aynı akarsudaki santraller haftalık planda birlikte planlanır: üsttekinin bıraktığı su yol süresinden sonra alttakine gelir; tek tek planlamaya göre kazanç yazılır",
+      "Haftalık PTF tahmini rüzgâr, güneş ve tüketimi 7 gün ilerisi için de dener; geçmiş denemede hatayı azaltmıyorsa kullanmaz",
       "Bugün ekranı: günün ve yarının planı ile bekleyen işler tek sayfada",
       "Gerçek fiyat yoksa Kârlılık ekranı sonucun örnek fiyata dayandığını baştan söyler ve beklenen fiyatı sorar"
     ]
