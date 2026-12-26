@@ -28,6 +28,8 @@ aynı gerçek fiyatla satılır:
 - Ön fiyat ve uydurma geçmiş gerçek sayılmaz. Plan ve gerçek ekranında üretim yazıldıysa onun geliri de gösterilir.
 - Paylaşılan dosyaya, hem sonuç hem fiyat istenmedikçe saklanan planlar girmez; senaryoların içi de temizlenir.
 
+- Aynı akarsudaki ortak planda alttaki santralin gelen suyu, üsttekinin planladığı suyu da içerir (0062).
+
 Sınır: su planda beklenen sudur, gerçekleşen değil; dengesizlik bedeli yoktur. Bu yüzden gerçek üretimin geliriyle fark yalnız
 fiyattan gelmez.
 

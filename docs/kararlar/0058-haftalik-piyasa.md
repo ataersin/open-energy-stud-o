@@ -43,6 +43,5 @@ Sayı, söylenen eminlik / gerçekte tutan pay, %:
   bugünkü durumu yarın da aynı ve en az süresi dolmuş sayılır; bu varsayım planın özelliklerinde yazar.
 - Durdurulan veya başka projeye geçilen hesap bütün santraller için bırakılır, önceki plan kalır.
 - 336 adım tek seferde çözülür. Denemede bir ile dört ünite 1-16 saniye sürdü.
-- Birden çok santral ayrı ayrı planlanır. Aynı akarsuda bağlı olanlar bu ekranda planlanmaz, çünkü birinin bıraktığı su
-  öbürüne gelir; ortak plan Satış teklifi ekranındadır.
+- Birden çok santral ayrı ayrı planlanır. Aynı akarsuda bağlı olanlar birlikte planlanır (0062).
 - Gelir, beklenen fiyatla bulunur; fiyatın yanılma payı gelire yansıtılmaz.

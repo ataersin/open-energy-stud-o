@@ -3550,9 +3550,10 @@ def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
     ekrana_git(sayfa, "piyasa", "piyasa")
     ekran = sayfa.locator("main")
     expect(ekran).to_contain_text("uydurma geçmişten gelir")
-    # Fikstürün iki santrali aynı akarsudadır: tek tek planlanmaz, nedeni ve çıkış yolu yazar
+    # Fikstürün iki santrali aynı akarsudadır: nedeni ve çıkış yolu yazar (birlikte planlanırlar, 0062)
     expect(ekran).to_contain_text("aynı akarsuda birbirine bağlı")
-    expect(sayfa.locator("#hafta-calistir")).to_be_disabled()
+    expect(ekran).to_contain_text("birlikte planlanırlar")
+    expect(sayfa.locator("#hafta-calistir")).to_be_enabled()
     sayfa.evaluate(
         """async () => { const u = (await import("./uygulama.js")).ortak, t = await import("./topoloji.js");
         u.degistir((p) => t.bagla(p, 0, null)); await u.ciz(); }"""
@@ -3567,6 +3568,38 @@ def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
     assert gelir[2] == pytest.approx(gelir[0] + gelir[1], abs=1)
     satirlar.nth(1).get_by_role("button", name="İkinci").click()
     expect(sayfa.locator("#hafta-plan h3").first).to_have_text("İkinci")
+
+
+def test_piyasa_ayni_akarsudaki_santraller_birlikte_planlanir(sayfa):
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("ptf_ornek");
+        u.degistir((p) => { p.ptf = { ilk_gun: v.ilk_gun, fiyat_tl_mwh: v.fiyat_tl_mwh }; }); }"""
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
+    # Yalnız bir santral seçilse de bağlı olanla birlikte planlanır
+    secim = sayfa.get_by_role("group", name="Hangi santraller?")
+    secim.get_by_role("button").nth(1).click()
+    sayfa.locator("#hafta-calistir").click()
+    satirlar = sayfa.locator("#hafta-santral tbody tr")
+    expect(satirlar).to_have_count(3, timeout=170_000)
+    gelir = [
+        int(satirlar.nth(i).locator("td").nth(1).inner_text().replace(".", "")) for i in range(3)
+    ]
+    ortak = sayfa.locator("[data-ortak]")
+    expect(ortak).to_contain_text("birlikte planlandı")
+    yazan = int(re.search(r"planlandı: ([\d.]+)", ortak.inner_text())[1].replace(".", ""))
+    assert gelir[2] == pytest.approx(gelir[0] + gelir[1], abs=1) == pytest.approx(yazan, abs=1)
+    # Alttaki santralin suyunda üsttekinin planı da var; iki plan da kendi karnesinde saklanır
+    ust, alt = (satirlar.nth(i).get_by_role("button").inner_text() for i in range(2))
+    satirlar.nth(1).get_by_role("button", name=alt).click()
+    expect(sayfa.locator("#plan-ozellik")).to_contain_text(
+        f"{ust} planında bırakılan su da eklendi"
+    )
+    kayit = sayfa.evaluate(
+        """async () => (await import("./uygulama.js")).ortak.proje().haftalar.map((x) => x.kayit.ustten?.[0] ?? null)"""
+    )
+    assert kayit == [None, ust]
 
 
 def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa, tmp_path):
