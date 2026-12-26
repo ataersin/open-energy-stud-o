@@ -33,24 +33,33 @@ DUSU_TURU = 6  # değişken düşüde en çok yeniden çözüm
 CELIK_GERILMESI_PA = 140e6
 CELIK_KG_M3 = 7850
 PURUZLULUK_MM = 0.1
+TUNEL_PURUZU_MM = 1.0  # beton kaplama
+TUNEL_KAZI_PAYI_M = 0.6  # kaplama için kazı çapı, iç çaptan bu kadar büyük
+TUNEL_EN_AZ_CAP_M = 2.2  # makine girebilsin diye en küçük iç çap
 TEPE_M = {"beton": 6.0, "dolgu": 8.0}
 TABAN_ORANI = 0.8
 EGIM_TOPLAMI = 3.5
 EGRI_NOKTASI = 40  # debi-güç eğrisinin aralık sayısı
 EGRI_HATASI = 1e-3  # seyreltilen eğrinin en büyük güce oranla hatası
+DEBI_KATLARI = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0)  # türbin debisi / ortalama akış
 TAM_ADAY = 4  # tasarım taramasında kendi çapıyla yeniden çözülen aday sayısı
 # Birim maliyet kabulleri, ABD doları. Kullanıcı değiştirir.
 BIRIM = {
     "beton_usd_m3": 130.0,
     "dolgu_usd_m3": 14.0,
     "celik_usd_kg": 4.5,
-    "elektromekanik_usd_kw": 450.0,
-    "santral_yapisi_usd_kw": 250.0,
+    "tunel_usd_m3": 300.0,  # kazı, destek ve kaplama birlikte
+    "elektromekanik_usd_kw": 450.0,  # 60 MW, 100 m, 2 ünite için; ölçeği birim_maliyet verir
+    "santral_yapisi_usd_kw": 250.0,  # aynı
     "hat_usd_km": 150_000.0,
     "sabit_usd": 1_000_000.0,
     "diger_orani": 0.35,
     "isletme_orani": 0.025,
 }
+# Yazılmayan maliyetlerin ölçeği (0061). kW başına maliyet güç ve düşü arttıkça azalır.
+OLCEK_MW, OLCEK_DUSU_M, OLCEK_UNITE = 60.0, 100.0, 2
+GUC_USSU = -0.2366  # Alvarado-Ancieta (2009): elektromekanik = 1,1948 x P^0,7634 milyon USD
+DUSU_USSU = -0.12  # Ogayar ve Vidal (2009): Kaplan -0,114, Francis -0,127
 
 
 class SavakYetmez(SenaryoHatasi):
@@ -180,6 +189,9 @@ def _oku(g: dict) -> dict:
         "debi": tam,
         "verim": s["verim"],
         "cap": makine.get("boru_capi_m"),
+        "adet": makine.get("boru_adedi") or 1,
+        "isale": (makine.get("isale_capi_m"), makine.get("isale_boyu_m")),
+        "isale_puruz": makine.get("isale_puruzlulugu_mm") or TUNEL_PURUZU_MM,
         "boy": makine.get("boru_boyu_m"),
         "kayip": makine.get("boru_kaybi_m") or 0.0,
         "puruz": makine.get("boru_puruzlulugu_mm") or PURUZLULUK_MM,
@@ -191,9 +203,16 @@ def _oku(g: dict) -> dict:
 
 
 def _boru_kaybi(o: dict, debi: float, cap: float | None) -> float:
+    tunel = _isale_kaybi(o, debi)
     if cap and o["boy"]:
-        return boru_kaybi_m(debi, cap, o["boy"], o["puruz"], o["yerel_k"], o["sicaklik"])
-    return o["kayip"] * (debi / o["debi"]) ** 2
+        bir = debi / o["adet"]
+        return tunel + boru_kaybi_m(bir, cap, o["boy"], o["puruz"], o["yerel_k"], o["sicaklik"])
+    return tunel + o["kayip"] * (debi / o["debi"]) ** 2
+
+
+def _isale_kaybi(o: dict, debi: float) -> float:
+    cap, boy = o["isale"]
+    return boru_kaybi_m(debi, cap, boy, o["isale_puruz"], 0.0, o["sicaklik"]) if cap else 0.0
 
 
 def _kayip(o: dict, debi: float, cap: float | None) -> float:
@@ -382,9 +401,34 @@ def _saat_dagilimi(t, adim) -> np.ndarray:
     return np.repeat(t.reshape(365, adim).mean(axis=0), ADIM_SAAT)
 
 
+def birim_maliyet(g: dict, o: dict, mw: float) -> dict:
+    """Bu santralin birim maliyetleri. Kullanıcının yazdığı aynen kullanılır; yazmadıkları güç, düşü,
+    ünite sayısı ve hat gerilimiyle ölçeklenir (0061)."""
+    yazilan = {k: v for k, v in (g.get("birim") or {}).items() if v is not None}
+    makine, kv = g["santral"].get("makine") or {}, (g.get("hat") or {}).get("kv")
+    unite = len(makine.get("uniteler") or ()) or makine.get("unite_sayisi") or OLCEK_UNITE
+
+    def sinirla(x, alt, ust):
+        return min(ust, max(alt, x))
+
+    kat = (max(mw, 1e-6) / OLCEK_MW) ** GUC_USSU * (o["brut"] / OLCEK_DUSU_M) ** DUSU_USSU
+    olcekli = {
+        "elektromekanik_usd_kw": sinirla(kat * (unite / OLCEK_UNITE) ** -GUC_USSU, 0.5, 4),
+        "santral_yapisi_usd_kw": sinirla(kat, 0.5, 4),
+        "sabit_usd": sinirla((mw / 10) ** 0.5, 0.2, 3),
+        "hat_usd_km": 0.4 if kv and kv < 100 else 1.0,
+    }
+    return {k: v * olcekli.get(k, 1.0) for k, v in BIRIM.items()} | yazilan
+
+
+def tunel_usd_m(cap_m: float, birim: dict) -> float:
+    """Kaplamalı tünelin bir metresi, ABD doları: kazı kesiti x birim fiyat."""
+    return math.pi / 4 * (cap_m + TUNEL_KAZI_PAYI_M) ** 2 * birim["tunel_usd_m3"]
+
+
 def maliyet(g: dict, o: dict, debi: float, cap: float | None, mw: float) -> list[tuple[str, float]]:
     """Kalem kalem yatırım, ABD doları."""
-    b = BIRIM | {k: v for k, v in (g.get("birim") or {}).items() if v is not None}
+    b = birim_maliyet(g, o, mw)
     for ad, x in b.items():
         _sayi(ad, x)
         if x < 0:
@@ -403,8 +447,10 @@ def maliyet(g: dict, o: dict, debi: float, cap: float | None, mw: float) -> list
         )
         kalemler.append(("Baraj gövdesi", hacim * b[f"{tip}_usd_m3"]))
     if cap and o["boy"]:
-        ag = boru_agirligi_kg(cap, o["boy"], o["brut"])
+        ag = o["adet"] * boru_agirligi_kg(cap, o["boy"], o["brut"])
         kalemler.append(("Cebri boru", ag * b["celik_usd_kg"]))
+    if o["isale"][0]:
+        kalemler.append(("Su tüneli", tunel_usd_m(o["isale"][0], b) * o["isale"][1]))
     kalemler += [
         ("Türbin, jeneratör, trafo", mw * 1000 * b["elektromekanik_usd_kw"]),
         ("Santral yapısı", mw * 1000 * b["santral_yapisi_usd_kw"]),
@@ -582,6 +628,7 @@ def _boru(o, debi, cap) -> dict:
     else:
         kayip = _boru_kaybi(o, debi, cap)
         boru = {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": kayip}
+        boru |= {"isale_capi_m": None, "isale_boyu_m": None}  # tünel kaybı yukarıdakinin içinde
     return boru | {"dere": None, "rampa_m3s_saat": None}  # eş ünitede kuyruksuyu ayrıca düşülür
 
 
@@ -763,7 +810,7 @@ def fizibilite(g: dict) -> dict:
     guc = ortala(lambda p, w, e, t: w)
     savak, hacim = ortala(lambda p, *_: p["savak_hm3"]), ortala(lambda p, *_: p["hacim"])
     kalemler = maliyet(g, o, o["debi"], o["cap"], mw)
-    birim = BIRIM | {a: v for a, v in (g.get("birim") or {}).items() if v is not None}
+    birim = birim_maliyet(g, o, mw)
     yatirim = sum(x for _, x in kalemler) * kur
     if g.get("yatirim_tl") is not None:  # teklif veya keşif varsa o kullanılır
         yatirim = g["yatirim_tl"]
@@ -827,6 +874,7 @@ def fizibilite(g: dict) -> dict:
         "sureklilik_m3s": sureklilik.tolist(),
         "guvenilir_debi_m3s": float(sureklilik[95]),
         "maliyet": [[a, x * kur] for a, x in kalemler],
+        "birim": birim,
         "yatirim_tl": yatirim,
         "yatirim_usd_kw": yatirim / kur / (mw * 1000),
         "isletme_tl_yil": isletme,
@@ -845,7 +893,7 @@ def tasarim(g: dict) -> dict:
     Sonra en iyi TAM_ADAY aday kendi eğrisiyle yeniden çözülür (`tam`)."""
     o, kur, oran = _oku(g), _kur(g), _oran(g)
     akis, can, yil_f, _ = _girdi(g)
-    isletme_orani = (BIRIM | (g.get("birim") or {}))["isletme_orani"]
+    isletme_orani = birim_maliyet(g, o, 1.0)["isletme_orani"]
     yillar = _yillar(g)
 
     def planla(debi, egri, kayip, rez, egri_dusu, tam=False):
@@ -883,7 +931,9 @@ def tasarim(g: dict) -> dict:
         return {
             "debi_m3s": debi,
             "cap_m": cap,
-            "hiz_m_s": 4 * debi / math.pi / cap**2 if cap else None,
+            "hiz_m_s": 4 * debi / o2["adet"] / math.pi / cap**2 if cap else None,
+            "boru_adedi": o2["adet"],
+            "unite_sayisi": (g2["santral"].get("makine") or {}).get("unite_sayisi"),
             "guc_mw": mw,
             "enerji_mwh": enerji,
             "yatirim_tl": yatirim,
@@ -903,11 +953,13 @@ def tasarim(g: dict) -> dict:
     kayip, dusu = _kayip(o, o["debi"], o["cap"]), g.get("dusu_egrisi")
     planlar = {}
     kesin_yil = len(yillar) > 1  # kurak ve sulu yıl da adayın kendi eğrisi ve düşüsüyle çözülür
-    iptal.basla(len(debiler) + TAM_ADAY + kesin_yil + 8 * bool((g.get("baraj") or {}).get("egri")))
+    iptal.basla(
+        len(debiler) + TAM_ADAY + kesin_yil + 3 + 8 * bool((g.get("baraj") or {}).get("egri"))
+    )
     for d in debiler:
         # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
         cap = o["cap"] and o["cap"] * math.sqrt(d / o["debi"])
-        e = _guc(o, d, cap, g) or _guc(o, d, math.sqrt(4 * d / math.pi / 1.5), g)
+        e = _guc(o, d, cap, g) or _guc(o, d, math.sqrt(4 * d / o["adet"] / math.pi / 1.5), g)
         if e is None:
             continue
         try:
@@ -919,7 +971,8 @@ def tasarim(g: dict) -> dict:
     for d, tarama in planlar.items():
         if o["boy"]:  # hız yaklaşık 1,5 ile 7 m/s arası
             caplar = {
-                round(math.sqrt(4 * d / math.pi / v), 1) or 0.1 for v in (7, 6, 5, 4, 3, 2, 1.5)
+                round(math.sqrt(4 * d / o["adet"] / math.pi / v), 1) or 0.1
+                for v in (7, 6, 5, 4, 3, 2, 1.5)
             }
             if d == o["debi"] and o["cap"]:
                 caplar |= {o["cap"]} | {
@@ -953,11 +1006,88 @@ def tasarim(g: dict) -> dict:
                 if (n["debi_m3s"], n["cap_m"]) == (o["debi"], o["cap"]):
                     noktalar[i] = simdiki
     en_iyi = max((n for n in noktalar if n["tam"]), key=lambda n: n["npv_tl"])
+    uniteler = _unite_tara(g, o, en_iyi, planla, npv, dusu)
+    en_iyi = max([en_iyi, *uniteler], key=lambda n: n["npv_tl"])
     return {
         "noktalar": noktalar,
         "en_iyi": en_iyi,
+        "uniteler": uniteler,
+        "yapma": en_iyi["npv_tl"] <= 0,  # yapmamanın NPV'si sıfırdır
         "simdiki": simdiki,
         "yukseklik": _yukseklik_tara(g, o, planla, npv),
+    }
+
+
+def _unite_tara(g, o, n, planla, npv, dusu) -> list[dict]:
+    """Bulunan debi ve çapta 1-4 eş ünite: az ünite ucuzdur, çok ünite az suda verimli çalışır."""
+    makine = g["santral"].get("makine")
+    if not makine or makine.get("uniteler"):
+        return []
+    simdiki, sonuc = makine.get("unite_sayisi") or 1, [n]
+    for adet in {1, 2, 3, 4} - {simdiki}:
+        m = {**makine, "unite_sayisi": adet, "bastaki_unite": 0}
+        g2 = g | {"santral": {**g["santral"], "makine": m}}
+        egri = _guc(o, n["debi_m3s"], n["cap_m"], g2)
+        if egri is None:
+            continue
+        kayip = _kayip(o, n["debi_m3s"], n["cap_m"])
+        plan = planla(n["debi_m3s"], egri, kayip, g["rezervuar"], dusu, tam=True)
+        if x := npv(n["debi_m3s"], n["cap_m"], plan, o, g2):
+            sonuc.append(x | {"tam": True})
+    return sorted(sonuc, key=lambda x: x["unite_sayisi"] or 0)
+
+
+def debi_onerisi(g: dict) -> dict:
+    """Yeni santralin türbin debisi: doğal akış aynı kalırken en yüksek NPV'yi veren debi.
+
+    Hızlı tarama: düşü sabit, normal yıl. Boru her debide kendi ekonomik çapındadır. Hiçbir debi kâra
+    geçmiyorsa `debi_m3s` None olur; en az zararlısı öneri diye verilmez."""
+    from hesplan.su_yolu_onerisi import oner
+
+    o, kur, oran = _oku(g), _kur(g), _oran(g)
+    akis, can, yil_f, kaynak = _girdi(g)
+    ort, noktalar = float(akis.mean()), []
+    if ort <= 0:
+        raise SenaryoHatasi("Akarsuda su yok")
+    iptal.basla(len(DEBI_KATLARI))
+    for kat in DEBI_KATLARI:
+        debi = _yuvarla(ort * kat)
+        makine = g["santral"].get("makine")
+        g2 = g | {"santral": {**g["santral"], "turbin_maks_m3s": debi}}
+        if makine and o["boy"]:
+            m = {**makine, **oner(g2)["secilen"]["makine"]}
+            g2["santral"]["makine"] = m
+        o2 = _oku(g2)
+        egri = _guc(o2, debi, o2["cap"], g2)
+        iptal.ilerle()
+        if egri is None:
+            continue
+        kayip = o2["brut"] - egri.net
+        plan = _yil_plani(debi, g["rezervuar"], akis, can, yil_f, None, kayip, egri, g2["santral"])
+        enerji, gelir = (float(x.sum()) for x in _aylik(plan, egri.uret(plan)))
+        yatirim = sum(x for _, x in maliyet(g2, o2, debi, o2["cap"], egri.mw)) * kur
+        isletme = yatirim * birim_maliyet(g2, o2, egri.mw)["isletme_orani"]
+        npv = degerlendir(_ekonomi(g2, yatirim, enerji, gelir * oran, isletme)).npv_tl
+        noktalar.append(
+            {
+                "kat": kat,
+                "debi_m3s": debi,
+                "guc_mw": egri.mw,
+                "enerji_mwh": enerji,
+                "yatirim_tl": yatirim,
+                "npv_tl": npv,
+            }
+        )
+    if not noktalar:
+        raise SenaryoHatasi("Denenen hiçbir debide üretim çıkmadı")
+    en = max(noktalar, key=lambda n: n["npv_tl"])
+    return {
+        "debi_m3s": en["debi_m3s"] if en["npv_tl"] > 0 else None,
+        "kat": en["kat"],
+        "noktalar": noktalar,
+        "ortalama_akis_m3s": ort,
+        "ortalama_fiyat_tl_mwh": float(yil_f.mean()),
+        "fiyat_kaynagi": kaynak,
     }
 
 
@@ -969,13 +1099,13 @@ def boru_egrisi(g: dict) -> list[dict]:
     sonuc = []
     for i in range(25):
         hiz = 9 * (1.2 / 9) ** (i / 24)  # 9 ile 1,2 m/s arası
-        cap = math.sqrt(4 * o["debi"] / math.pi / hiz)
+        cap = math.sqrt(4 * o["debi"] / o["adet"] / math.pi / hiz)
         sonuc.append(
             {
                 "cap_m": cap,
                 "hiz_m_s": hiz,
                 "kayip_m": _boru_kaybi(o, o["debi"], cap),
-                "agirlik_t": boru_agirligi_kg(cap, o["boy"], o["brut"]) / 1000,
+                "agirlik_t": o["adet"] * boru_agirligi_kg(cap, o["boy"], o["brut"]) / 1000,
             }
         )
     return sonuc
@@ -988,7 +1118,7 @@ def su_yolu_incele(g: dict) -> dict:
         raise SenaryoHatasi("Boru çapını ve boyunu yazın")
     kalinlik = ek.get("kalinlik_mm") or 1000 * et_kalinligi_m(o["cap"], o["brut"])
     girdi = {
-        "debi_m3s": o["debi"],
+        "debi_m3s": o["debi"] / o["adet"],  # bir borunun; tünelin önünde denge bacası varsayılır
         "brut_m": o["brut"],
         "cap_m": o["cap"],
         "boy_m": o["boy"],
