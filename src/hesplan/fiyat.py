@@ -366,9 +366,11 @@ def dosyalardan(dosyalar: list[tuple[str, bytes]], eski: dict | None = None) -> 
         if eski:
             notlar.insert(0, f"Eldeki geçmişe {max(0, yeni) // 24} gün eklendi.")
         sonuc |= {k: fiyat[k] for k in ("ilk_gun", "fiyat_tl_mwh")}
-        on_gun = eski.get("on_gun")  # dosyada o gün yoksa eldeki fiyat hâlâ kesinleşmemiştir
-        if on_gun and not any(t.date().isoformat() == on_gun for t in gelen["ptf"]):
-            sonuc["on_gun"] = on_gun
+        if on_gun := eski.get("on_gun"):  # ilk fiyat, dosyada o günün 24 saati de varsa kesinleşir
+            saat = sum(
+                t.date().isoformat() == on_gun and x is not None for t, x in gelen["ptf"].items()
+            )
+            sonuc["on_gun"] = on_gun if saat < 24 else None
     elif not eski:
         raise SenaryoHatasi("Önce PTF dosyasını alın; yük, rüzgâr ve güneş onun üstüne eklenir")
     saatlik = dict(eski.get("saatlik") or {})

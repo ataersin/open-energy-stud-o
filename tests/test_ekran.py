@@ -3514,11 +3514,13 @@ def test_piyasa_haftalik_tahmin_ve_plan(sayfa):
     son = tablo.locator("tbody tr").last.locator("td")
     expect(son.first).to_have_text("2.677kesin")
     expect(son.nth(1)).to_contain_text("%")
+    expect(sayfa.locator("main")).to_contain_text("Türkiye fiyatlarıyla sınanmadı")
     expect(sayfa.locator("#gerceklesen tr", has_text="SMF")).to_contain_text("2.200")
     sayfa.get_by_role("group", name="Tablonun rengi").get_by_role(
         "button", name="Ucuz ve pahalı"
     ).click()
     expect(sayfa.locator("main")).to_contain_text("Mavi ucuz, turuncu pahalı saattir.")
+    expect(tablo).not_to_contain_text("%")  # yüzde, yalnız ne olduğu yazılıyken görünür
     sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
     sayfa.locator("#hafta-calistir").click()
     plan = sayfa.locator("#plan-hafta")
@@ -3567,7 +3569,7 @@ def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
     expect(sayfa.locator("#hafta-plan h3").first).to_have_text("İkinci")
 
 
-def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa):
+def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa, tmp_path):
     bugun = datetime.now(epias.TR).date()
     ptf = {(bugun - timedelta(days=i)).isoformat(): [2000.0 + 7 * i] * 24 for i in range(60)}
     epias._yaz({"ptf": ptf, "on_ptf": {(bugun + timedelta(days=1)).isoformat(): [1000.0] * 24}})
@@ -3579,6 +3581,22 @@ def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa):
     expect(sayfa.locator("#ptf-hafta tbody td").first).to_have_text("1.000ön fiyat")
     expect(sayfa.locator("#ptf-hafta")).not_to_contain_text("kesin")
     expect(sayfa.locator("main")).to_contain_text("itiraz süresi bitene kadar değişebilir")
+
+    def yukle(saat):
+        yarin = bugun + timedelta(days=1)
+        satir = [f"{yarin:%d.%m.%Y};{h:02d}:00;1300,00" for h in range(saat)]
+        dosya = tmp_path / f"ptf{saat}.csv"
+        dosya.write_text("\n".join(["Tarih;Saat;PTF (TL/MWh)", *satir]), encoding="utf-8")
+        sayfa.locator("input[type=file][accept*=csv]").first.set_input_files(dosya)
+
+    sayfa.locator("main summary", has_text="Verinin kaynağı").first.click()
+    yukle(1)
+    ilk = sayfa.locator("#ptf-hafta tbody tr")
+    expect(ilk.nth(0).locator("td").first).to_have_text("1.300ön fiyat")
+    expect(ilk.nth(1).locator("td").first).to_have_text("1.000ön fiyat")
+    yukle(24)
+    expect(ilk.nth(1).locator("td").first).to_have_text("1.300kesin")
+    expect(sayfa.locator("main")).not_to_contain_text("itiraz süresi bitene kadar değişebilir")
 
 
 @pytest.mark.parametrize("olay", ["durdur", "gecis"])

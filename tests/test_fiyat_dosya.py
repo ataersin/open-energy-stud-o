@@ -173,9 +173,12 @@ def test_olculer_elle():
     assert o["pahali_saat"] == 1
 
 
-def test_dosya_ilk_fiyatin_isaretini_yalniz_o_gunu_icerirse_kaldirir():
+def test_dosya_ilk_fiyatin_isaretini_yalniz_o_gunun_tamamiyla_kaldirir():
     eski = dosyalardan([("a.csv", csv_yap("2026-12-01", [100] * 48))]) | {"on_gun": "2026-12-02"}
-    assert (
-        dosyalardan([("b.csv", csv_yap("2026-12-01", [90] * 24))], eski)["on_gun"] == "2026-12-02"
-    )
-    assert "on_gun" not in dosyalardan([("b.csv", csv_yap("2026-12-02", [90] * 24))], eski)
+    for ilk, saat, isaret in (
+        ("2026-12-01", 24, "2026-12-02"),
+        ("2026-12-02", 23, "2026-12-02"),
+        ("2026-12-02", 24, None),
+    ):
+        r = dosyalardan([("b.csv", csv_yap(ilk, [90] * saat))], eski)
+        assert r["on_gun"] == isaret, (ilk, saat)
