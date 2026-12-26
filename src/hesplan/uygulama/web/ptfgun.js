@@ -18,7 +18,7 @@ const GOP = [
   [840, 1080, "Yarının PTF'si kesinleşti", "14:00'ten sonra", "Kabul edilen teklifler o saatin PTF'sinden satılmıştır. Plan artık gerçek fiyatla kurulur."],
   [1080, 1440, "Yarın için gün içi piyasası açık", "18:00'den sonra", "GİP'te fazla veya eksik üretim, teslim saatinden bir saat öncesine kadar alınıp satılır."],
 ];
-const trSaati = () => { const t = new Date(Date.now() + 3 * 36e5); return t.getUTCHours() * 60 + t.getUTCMinutes(); };
+export const trSaati = () => { const t = new Date(Date.now() + 3 * 36e5); return t.getUTCHours() * 60 + t.getUTCMinutes(); };
 export function gopDurumu(simdi = trSaati()) {
   const kalan = (son) => { const d = son - simdi; return `${d >= 60 ? `${Math.floor(d / 60)} saat ` : ""}${d % 60} dakika`; };
   return simdi < 750 ? `Yarının teklifi için ${kalan(750)} kaldı.` : simdi < 810 ? `İlk fiyatın yayımlanmasına ${kalan(810)} kaldı.` : simdi < 840 ? `Kesin fiyata ${kalan(840)} kaldı.` : "Yarının fiyatı açıklanmış olmalı.";

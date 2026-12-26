@@ -1,5 +1,13 @@
 [
   {
+    "baslik": "27 Aralık 2026: karne ve Bugün ekranı",
+    "maddeler": [
+      "Haftalık planın karnesi: plan saklanır, hafta bitince gerçek fiyatla karşılaştırılır, kaçan gelir TL olarak yazılır",
+      "Bugün ekranı: günün ve yarının planı ile bekleyen işler tek sayfada",
+      "Gerçek fiyat yoksa Kârlılık ekranı sonucun örnek fiyata dayandığını baştan söyler ve beklenen fiyatı sorar"
+    ]
+  },
+  {
     "baslik": "26 Aralık 2026: optimizasyon, saatlik yağış ve PTF",
     "maddeler": [
       "Optimizasyon ekranı: 15, 20, 30 veya 60 dakikalık adımlarla, istediğiniz saatten başlayan plan; gün gün ve saat saat PTF, debi, üretim ve gelir",

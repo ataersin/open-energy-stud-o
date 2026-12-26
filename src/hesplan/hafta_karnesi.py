@@ -1,0 +1,148 @@
+"""Haftalık planın karnesi: plan ne bekledi, gerçek fiyat ne getirdi, ne kadar gelir kaçtı?
+
+Bütün karşılaştırmalar aynı suyla, aynı ilk ve son göl hacmiyle ve aynı ünite kurallarıyla yapılır; yalnız
+fiyat değişir. Kurallar: docs/kararlar/0060-haftalik-karne.md"""
+
+import math
+from dataclasses import replace
+from datetime import date, datetime, timedelta
+
+import numpy as np
+
+from hesplan import iptal, optimizasyon
+from hesplan.denetim import SenaryoHatasi
+from hesplan.planlayici import PlanBulunamadi
+from hesplan.senaryo import Rezervuar, Santral, Senaryo
+from hesplan.simulator import simule_et
+
+PAHALI_SAAT = 8  # günün en pahalı kaç saatine bakılır
+
+
+def _senaryo(k: dict) -> Senaryo:
+    return Senaryo(
+        k["ad"],
+        datetime.fromisoformat(k["bas"]),
+        k["adim_dk"] / 60,
+        Santral(**k["santral"]),
+        Rezervuar(**k["rezervuar"]),
+        tuple(k["giris_m3s"]),
+        tuple(k["can_suyu_m3s"]),
+        tuple(k["fiyat_tl_mwh"]),
+    )
+
+
+def _gunluk(x, k: dict) -> np.ndarray:
+    """Adım serisinin gün x 24 saatlik hâli; plan gece yarısı başlar."""
+    return np.reshape(x, (-1, 24, 60 // k["adim_dk"])).mean(axis=2)
+
+
+def _saatlik_fiyat(fiyat: list, k: dict) -> tuple[float, ...]:
+    return tuple(np.repeat(np.ravel(fiyat), 60 // k["adim_dk"]).tolist())
+
+
+def _denetle_gun(ad: str, gunler: list, n: int) -> None:
+    if len(gunler) != n:
+        raise SenaryoHatasi(f"{ad}: {n} gün gerekli, {len(gunler)} gün var")
+    for d in gunler:
+        if d is not None and (
+            len(d) != 24
+            or any(isinstance(x, bool) or not isinstance(x, int | float) for x in d)
+            or not all(map(math.isfinite, d))
+        ):
+            raise SenaryoHatasi(f"{ad}: her günde 24 sayı olmalı")
+
+
+def karne(g: dict) -> dict:
+    """`kayit`: saklanan plan; `ptf`: gün başına 24 gerçek fiyat veya None; `onceki_ptf`: plandan önceki hafta
+    (varsa); `uretim_mw`: gün başına 24 gerçek üretim veya None (varsa)."""
+    k = g["kayit"]
+    s = _senaryo(k)
+    tahmin = _gunluk(s.fiyat_tl_mwh, k)
+    n = len(tahmin)
+    ptf, uretim = g["ptf"], g.get("uretim_mw") or [None] * n
+    _denetle_gun("Gerçekleşen PTF", ptf, n)
+    _denetle_gun("Gerçekleşen üretim", uretim, n)
+    plan = k["turbin_m3s"], k["savak_m3s"], k["unite_debisi_m3s"]
+    beklenen = simule_et(s, *plan)
+    if beklenen.ihlaller:
+        raise SenaryoHatasi("Saklanan plan okunamadı; dosya değişmiş olabilir")
+    ilk = date.fromisoformat(k["bas"][:10])
+    plan_mw = _gunluk(beklenen.guc_mw, k)
+    gunler = []
+    for i in range(n):
+        x = {
+            "tarih": (ilk + timedelta(days=i)).isoformat(),
+            "tahmin": tahmin[i].tolist(),
+            "gercek": ptf[i],
+            "plan_mwh": float(plan_mw[i].sum()),
+            "plan_tl": float(plan_mw[i] @ tahmin[i]),
+        }
+        x |= dict.fromkeys(("mae", "sapma", "pahali", "gercek_tl", "uretim_mwh", "uretim_tl"))
+        if ptf[i] is not None:
+            p = np.array(ptf[i], float)
+            pahali = [set(np.argsort(-a, kind="stable")[:PAHALI_SAAT]) for a in (p, tahmin[i])]
+            x |= {
+                "mae": float(np.abs(tahmin[i] - p).mean()),
+                "sapma": float((tahmin[i] - p).mean()),
+                "pahali": len(pahali[0] & pahali[1]),
+                "gercek_tl": float(plan_mw[i] @ p),
+            }
+            if uretim[i] is not None:
+                x |= {"uretim_mwh": math.fsum(uretim[i]), "uretim_tl": float(np.dot(uretim[i], p))}
+        gunler.append(x)
+    dolu = [x for x in gunler if x["mae"] is not None]
+    sonuc = {
+        "gunler": gunler,
+        "ozet": {
+            "gun": len(dolu),
+            "mae": float(np.mean([x["mae"] for x in dolu])) if dolu else None,
+            "sapma": float(np.mean([x["sapma"] for x in dolu])) if dolu else None,
+            "pahali": float(np.mean([x["pahali"] for x in dolu])) if dolu else None,
+        },
+        "gelir": None,
+    }
+    if len(dolu) < n:  # hafta bitmeden kaçan gelir bilinmez: kalan su başka güne kayabilir
+        return sonuc
+    gercek = replace(s, fiyat_tl_mwh=_saatlik_fiyat(ptf, k))
+
+    def degeri(p) -> float:
+        return simule_et(gercek, *p).gelir_tl
+
+    def planla(fiyatlar):
+        iptal.denetle()
+        i = optimizasyon._Is(
+            replace(s, fiyat_tl_mwh=fiyatlar),
+            optimizasyon.MODLAR[k["mod"]],
+            k["adim_dk"],
+            s.baslangic,
+            {},
+        )
+        r = optimizasyon._coz(i)[0]
+        return r.turbin_m3s, r.savak_m3s, r.unite_debisi_m3s
+
+    planin = degeri(plan)
+    kopya = None
+    if g.get("onceki_ptf"):
+        _denetle_gun("Önceki haftanın PTF'si", g["onceki_ptf"], n)
+        if None not in g["onceki_ptf"]:
+            try:
+                kopya = degeri(planla(_saatlik_fiyat(g["onceki_ptf"], k)))
+            except PlanBulunamadi:
+                kopya = None
+    try:
+        bulunan = degeri(planla(gercek.fiyat_tl_mwh))
+    except PlanBulunamadi:
+        bulunan = planin
+    # Çözücü süre sınırında durabilir: bilinen en iyi plandan kötüsü "en iyi" sayılmaz
+    en_iyi = max(x for x in (bulunan, planin, kopya) if x is not None)
+    tam_uretim = all(x["uretim_tl"] is not None for x in gunler)
+    sonuc["gelir"] = {
+        "beklenen_tl": beklenen.gelir_tl,
+        "plan_tl": planin,
+        "en_iyi_tl": en_iyi,
+        "kacan_tl": en_iyi - planin,
+        "yakalanan": planin / en_iyi if en_iyi > 0 else None,
+        "kopya_tl": kopya,
+        "uretim_tl": math.fsum(x["uretim_tl"] for x in gunler) if tam_uretim else None,
+    }
+    return sonuc

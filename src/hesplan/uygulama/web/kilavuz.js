@@ -49,7 +49,7 @@ const E = {
   dinamik: ["Yük birden değişince devir, basınç ve frekansın saniyelik davranışı.", "Devir artışı ve basınç birlikte sınırların altında kalmalıdır; biri düzelirken öbürü bozulur."],
   piyasa: ["Gelecek 7 günün saatlik PTF tahmini, ne kadar emin olunduğu ve bu fiyatlarla haftalık üretim planı. Altında gerçekleşen PTF, GİP ve SMF.", "Yeşil saate daha çok, turuncu saate daha az güvenin. Gerçek fiyat yoksa hesaplar örnek fiyatla yapılır ve sonuçta bu yazar."],
   ptf: ["Önümüzdeki günlerin saatlik PTF tahmini.", "Yöntem, geçmişte en az yanılan olarak kendiliğinden seçilir. Hata payı yanında yazar."],
-  karne: ["Tahminlerin gerçekleşen fiyatla karşılaştırılması.", "Ortalama hata büyüyorsa fiyat geçmişini yenileyin."],
+  karne: ["Haftalık planın ve fiyat tahmininin gerçekleşen fiyatla karşılaştırılması.", "Kaçan gelir, fiyat önceden bilinseydi alınacak gelirle planınızın geliri arasındaki farktır. Ortalama hata büyüyorsa fiyat geçmişini yenileyin."],
   teklif: ["Ertesi gün için saatlik satış teklifi.", "Fiyat-miktar basamakları suyun değerinden çıkar."],
   gip: ["Gün içi piyasasında kalan suyla yapılabilecek alış ve satış.", "Makas ve ücret düşüldükten sonra kazanç kalıyorsa işlem önerilir."],
   takip: ["Planlanan ile gerçekleşen üretimin ve paranın karşılaştırılması.", "Dengesizlik bedelini gün gün gösterir."],
@@ -69,6 +69,7 @@ const E = {
   kiyas: ["Senaryo sonuçlarının yan yana karşılaştırması.", "Dönemi veya fiyatı farklı sonuçlar doğrudan karşılaştırılmaz; ekran bunu uyarır."],
   tarama: ["Bir girdiyi değiştirerek sonucun duyarlılığını, rastgele denemelerle belirsizliğini bulma.", "Kasırga grafiğinde en uzun çubuk, en dikkatli ölçülmesi gereken girdidir."],
   kosular: ["Biten hesapların listesi.", "İki satır seçip girdi ve sonuç farkını görebilir, eski girdilere dönebilirsiniz."],
+  bugun: ["Günün ve yarının planı, bekleyen işler tek sayfada.", "Yalnız gösterir. Yapılacaklar listesindeki düğme ilgili ekranı açar."],
   bakim: ["Ünite bakımının en az gelir kaybettiren tarihi.", "Fiyatın düşük, suyun az olduğu günler önerilir."],
   scada: ["Santralin göl, güç ve debi ölçümlerini yalnız okuma.", "Uygulama hiçbir zaman komut göndermez."],
 };

@@ -3654,3 +3654,81 @@ def test_haftalik_hesap_birakilinca_oteki_santrale_gecmez(sayfa, monkeypatch, ol
     sayfa.wait_for_timeout(500)
     assert len(gelen) == 1
     expect(sayfa.locator("#gunluk")).not_to_contain_text("Haftalık plan hazır")
+
+
+def test_haftalik_planin_karnesi(sayfa):
+    """Geçmiş haftanın saklanan planı gerçek fiyatla karşılaştırılır; sayılar tablodaki fiyatlardan elle bulunur."""
+    bugun = datetime.now(epias.TR).date()
+    ilk = bugun - timedelta(days=9)
+    # Karnenin haftasında gece pahalı, öncesinde akşam pahalıdır: plan yanlış saatleri seçer
+    onceki = [[1000.0 + 50 * h for h in range(24)]] * 60
+    hafta = [[3000.0 - 50 * h for h in range(24)]] * 7
+    kur = """async ([ilk, bas, once, hepsi]) => {
+      const u = (await import("./uygulama.js")).ortak, o = await import("./optimizasyon.js"), k = await import("./haftakarne.js");
+      const yaz = (d) => u.degistir((p) => { p.santraller.length = 1; p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ilk_gun: bas + "T00:00+03:00", fiyat_tl_mwh: d.flat() }; });
+      yaz(once); await u.ciz();
+      const g = await o.haftaGirdisi(0, { zaman: ilk + "T00:00", adim_dk: 60, gun: 7 });
+      const r = await u.istek("optimizasyon", { ...g, optimizasyon: { ...g.optimizasyon, sakla: true } });
+      k.sakla(u.proje().santraller[0].ad, r.karne_kaydi); yaz(hepsi); return r.ozet.gelir_tl;
+    }"""
+    bas = (ilk - timedelta(days=60)).isoformat()
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    beklenen = sayfa.evaluate(kur, [ilk.isoformat(), bas, onceki, onceki + hafta])
+    ekrana_git(sayfa, "piyasa", "karne")
+    gelir = sayfa.locator("#hafta-karne-gelir")
+    expect(gelir).to_be_visible(timeout=90_000)
+    expect(gelir).to_contain_text(f"{beklenen:,.0f}".replace(",", "."))
+    satirlar = sayfa.locator("#hafta-karne-gun tbody tr")
+    expect(satirlar).to_have_count(7)
+    # Tahmin 1.000 + 50s, gerçek 3.000 - 50s: ortalamalar 1.575 ve 2.425
+    expect(satirlar.first).to_contain_text("2.425")
+    expect(satirlar.first).to_contain_text(f"{ilk:%d.%m}")
+
+    def sayi(ad):
+        kutu = gelir.locator("div", has_text=ad).last.locator("b").inner_text()
+        return int(kutu.replace(".", ""))
+
+    planin, en_iyi = sayi("gerçek fiyatla"), sayi("önceden bilinseydi")
+    assert en_iyi > planin
+    assert abs(sayi("Kaçan gelir") - (en_iyi - planin)) <= 1
+    # Son günün fiyatı ön fiyat olunca hafta bitmiş sayılmaz
+    sayfa.evaluate(
+        """async (g) => { const u = (await import("./uygulama.js")).ortak; u.degistir((p) => { p.ptf.on_gun = g; }); await u.ciz(); }""",
+        (ilk + timedelta(days=6)).isoformat(),
+    )
+    expect(sayfa.locator("main")).to_contain_text("7 günün 1 gününde kesin fiyat yok")
+    expect(gelir).to_have_count(0)
+
+
+def test_bugun_ekrani_plani_ve_eksikleri_gosterir(sayfa):
+    """Onaylanan günün üretimi ve satışı elle hesaplanır; planı olmayan gün ve eksik işler söylenir."""
+    ekrana_git(sayfa, "isletme", "bugun")
+    isler = sayfa.locator("#bugun-isler")
+    expect(isler).to_contain_text("Fiyatlar örnektir.")
+    expect(isler).to_contain_text("yarın için plan yok")
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = u.acilis().bugun;
+        (await import("./takvim.js")).varsayilan();
+        const dun = new Date(Date.parse(b + "T00:00Z") - 864e5).toISOString().slice(0, 10), plan = Array.from({ length: 24 }, (_, s) => s >= 18 && s < 22 || s === 8 ? 10 : 0);
+        u.degistir((p) => { p.santraller.length = 1; const g = { plan_mw: plan, plan_fiyat: plan.map(() => 2000), son_hacim_hm3: p.santraller[0].rezervuar.maks_hm3 };
+          p.tesisler[0].isletme.gunluk = [{ tarih: dun, ...g }, { tarih: b, ...g }]; }); await u.ciz(); }"""
+    )
+    satir = sayfa.locator("main table[data-gun] tbody tr").first
+    expect(satir).to_contain_text("08:00-09:00, 18:00-22:00")
+    # 5 saat x 10 MW = 50 MWh; 50 x 2.000 = 100.000 TL
+    expect(satir.locator("td").nth(2)).to_have_text("50,0")
+    expect(satir.locator("td").nth(3)).to_have_text("100.000")
+    expect(isler).to_contain_text("1 günün gerçekleşen üretimi yazılmadı")
+    isler.get_by_role("button", name="Üretimi yaz").click()
+    expect(sayfa.locator("h1")).to_have_text("Plan ve gerçek")
+
+
+def test_ornek_fiyatla_karlilik_acikca_soylenir(sayfa):
+    ekrana_git(sayfa, "ekonomi", "fizibilite")
+    uyari = sayfa.locator("#ornek-fiyat")
+    expect(uyari).to_contain_text("örnek fiyata dayanıyor")
+    kutu = uyari.locator("input")
+    kutu.fill("2500")
+    kutu.press("Tab")
+    expect(uyari).to_have_count(0)
+    expect(sayfa.locator("main").get_by_label("Ortalama satış fiyatı").first).to_have_value("2500")
