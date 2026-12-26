@@ -1,6 +1,6 @@
 # 0059: Genel denetim (26.12.2026)
 
-Kod değişmedi; bulgular ve önerilen sıra. Tartışma: issue #82.
+Kod değişmedi; bulgular ve ChatGPT ile uzlaşılan sıra. Tartışma: issue #82, PR #83.
 
 ## 1. Yeni proje neden mantıksız çıkıyor?
 
@@ -23,10 +23,12 @@ NPV milyon TL'dir. "En iyi debi", aynı projede "En kârlı boyut" taramasının
 Nedenler, önem sırasıyla:
 
 1. **Örnek fiyat düşük.** Fiyat girilmezse örnek 24 saatin ortalaması olan 1.833 TL/MWh kullanılır; EPİAŞ'ın bildirdiği ekim 2026
-   ortalaması 2.925 TL/MWh. On projenin onu da zararda görünür; doğru fiyatla üçü kâra geçer, yedisi yine zarardadır. Bunun örnek
+   ortalaması 2.925 TL/MWh. İkisi de 40 yıllık fiyat tahmini değildir, tarihli birer senaryodur. On projenin onu da zararda görünür; ekim fiyatıyla üçü kâra geçer, yedisi yine zarardadır. Bunun örnek
    fiyat olduğu sonuçta yalnız alttaki notta yazar.
 2. **Debi hep ortalama akışın iki katı.** Uygulamanın kendi taraması on projede de daha küçüğünü daha kârlı buluyor
-   (ortalamanın 0,9 - 1,5 katı). Öneri ile tarama birbirini tanımıyor.
+   (ortalamanın 0,9 - 1,5 katı). Öneri ile tarama birbirini tanımıyor. Güç yazılan dokuz projede ortalama akış da türbin debisinin
+   yarısı sayılarak uydurulur; akışı verilen tek projede (5 m³/s) sonuç aynı yöndedir. Doğal akış, türbin debisi değişince
+   değişmemeli; bütün seçenekler zarardaysa "en az zararlı" olan kârlı diye sunulmamalı.
 3. **Maliyet ölçeği yok.** Türbin 450, santral yapısı 250 USD/kW her büyüklükte ve düşüde aynı; hat 10 km, bent 20 m, sabit iş
    1 milyon USD. 0,5 MW'ta bu 11.050 USD/kW eder. Yayımlanmış bağıntılarda kW başına maliyet güç ve düşü arttıkça azalır (kaynakta 2 MW altı).
 4. **Eşikler ani.** 30 m düşüde göl 10 günlükten 1 günlüğe, gövde barajdan bende birden geçer.
@@ -38,7 +40,7 @@ Kural: hız en çok 4 m/s, sürtünme kaybı en çok %6; 0,1 m yukarı yuvarlan�
 
 | Durum | Öneri | Sorun |
 |---|---|---|
-| 55 m³/s, 8 m | 3,7 m | Yerel kayıp (ağız, dirsek, vana) sayılmıyor; düşünün %21'i gidiyor |
+| 55 m³/s, 8 m | 3,7 m, 5,1 m/s | Çap, güç tutturulmadan önceki küçük debiyle seçiliyor ve sonra yenilenmiyor; yerel kayıp (ağız, dirsek, vana) sayılmıyor; net düşünün en az %21'i gidiyor |
 | 2 m³/s, 5 km, 20 m | 1,9 m, 0,7 m/s | Ekran "yavaş, çapı öner" der; düğme aynı çapı verir, uyarı hiç gitmez |
 | 239 m³/s, 150 m | 8,5 m, tek boru | Boru sayısı seçilemiyor |
 | 6 m³/s, 400 m | 3,1 km cebri boru | Bütün su yolu basınçlı çelik sayılıyor; tünel, kanal ve yükleme havuzu yok |
@@ -46,6 +48,18 @@ Kural: hız en çok 4 m/s, sürtünme kaybı en çok %6; 0,1 m yukarı yuvarlan�
 Çap ekonomik değil, sabit kurala göre. Doğrusu: çelik maliyeti ile kayıp enerjinin değerinin toplamını en aza indiren çap; kısıtlar
 toplam kayıp, hız ve su darbesi. Boy veya debi değişince öneri yenilenmeli. Karşılaştırma için ESHA'nın %4 kayıp kuralı ve
 yayımlanmış ampirik bağıntılar yanında gösterilmeli.
+
+Ekonomik çap, ChatGPT ve Claude tarafından ayrı ayrı hesaplandı (4,5 USD/kg, %35 pay, 51,4 TL/USD, 40 yıl, %8, 1.833 TL/MWh, yılda
+3.700 saat tam debi, K = 1,3). Et kalınlığı kabulü sonucu değiştirir; ChatGPT'nin kabulü girilince Claude'un hesabı üç çapı da aynen verir.
+
+| Durum | ChatGPT: 100 MPa, tam düşü, en az 6 mm | Claude: 140 MPa, %30 darbe, ortalama basınç, en az (D + 0,5) / 400 |
+|---|---|---|
+| 5,98 m³/s, 400 m, 3.086 m | 1,15 m | 1,28 m |
+| 55,2 m³/s, 8 m, 30 m | 8,26 m | 5,96 m |
+| 238,6 m³/s, 150 m, 1.086 m | 6,59 m | 7,40 m |
+
+Uygulama tek sayı yerine aralık vermeli ve bunun ön tarama olduğunu yazmalı. İmalat, taşıma, dış basınç ve ankraj ayrıca denetlenir.
+Tek boru, ikiye bölmekten yalnız birkaç yüzde ucuzdur; büyük debide ünite başına boru seçilebilmeli.
 
 ## 3. PTF tahmini
 
@@ -58,25 +72,27 @@ Fransa ve Belçika fiyatları (epftoolbox, x50), 60 ayrı hafta. Ortalama mutlak
 | Belçika, bugünkü yöntem | 218 | 323 | 308 |
 | Belçika, yük ve üretim 7 gün biliniyor | 218 | 283 | 273 |
 
-İkinci satırlar **üst sınırdır**: her gün için bir gün önceki tahmin kullanıldı; 7 gün önceden yapılan tahmin daha kötüdür.
-Sonuç: 7 günlük yük ve üretim en çok %11 - 15 kazandırır. Türkiye'de ölçülmedi.
+İkinci satırlar iyimserdir: her gün için bir gün önceki tahmin kullanıldı; 7 gün önceden yapılan tahmin daha kötüdür.
+Bu denemede 7 günlük yük ve üretim %11 - 15 kazandırdı; gerçekte daha azı beklenir, kesin sınır değildir. Türkiye'de ölçülmedi.
 
-Aynı haftalarda en pahalı 56 saati tahminle seçen işletme, fiyatı bilenin gelirinin %97 / %96'sını alır; 7 günlük veri bunu en çok
-0,8 puan artırır, geçen haftayı kopyalamak %96 / %95 verir. Kötü haftada %88 - 91'e iner. Demek ki sıralama düzeydeki hatadan
-daha önemli; tahmin yalnız ortalama hatayla değil **kaçan TL** ile de seçilmeli. Bu ölçüde ünite ve göl kuralı yoktur.
+Aynı haftalarda en pahalı 56 saati tahminle seçen işletme, fiyatı bilenin gelirinin %97 / %96'sını alır; 7 günlük veri bunu
+0,8 puana kadar artırdı, geçen haftayı kopyalamak %96 / %95 verir. Kötü haftada %88 - 91'e iner. Demek ki sıralama düzeydeki hatadan
+daha önemli; tahmin yalnız ortalama hatayla değil **kaçan TL** ile de seçilmeli. Bu ölçüde ünite ve göl kuralı
+yoktur; Türkiye'deki HES gelirine genellenemez.
 
 ## 4. Akış
 
 - Yıllık ortalama ölçümle sınandı (0045: istasyonların %70'i 0,6 - 1,6 içinde). Günlük tahmin yalnız GloFAS'a karşı sınandı
   (0041); GloFAS da modeldir.
 - Kullanıcının günlük ölçümü var ve kullanılıyor (0035), ama tahminin hatası gün gün biriktirilip düzeltilmiyor.
-- Aralık günlerin %75'inde tuttu (hedef %80).
+- Aralık günlerin %75'inde tuttu (hedef %80); ufka ve kurak / sulu mevsime göre ayrı ölçülmedi.
 
 ## 5. Günlük ve haftalık optimizasyon
 
 - Aynı akarsudaki santraller haftalık planda yok; ortak planda (0020) da ünite kuralı yok.
 - Fiyat ve su tek değer; gelir için az / çok aralığı verilmiyor.
 - Gün gün yenileme yok: şirket haftayı her sabah yeniden çözer, uygulama bunu tek tuşla yapmıyor.
+- Yeniden çözümde ünitelerin önceki süresi ve dönem sonundaki suyun değeri korunmalı; yoksa sahte kazanç çıkar.
 - Geçen haftanın planı saklanıp gerçekle otomatik karşılaştırılmıyor.
 - Eş ünitede düşüyle değişen verim, Optimizasyon ekranında kullanılmıyor (0057).
 
@@ -103,15 +119,20 @@ tarama düğmelere basmaz. Kalan sorunlar akıştadır: öneri ile kârlılık t
 "-" sayfada görülmedi demektir, yok demek değildir. Artımız: kuruluştan günlük plana tek model, Türkiye kuralları, açık yöntem ve
 bilgisayarda kalan veri.
 
-## Önerilen sıra
+## Uzlaşılan sıra
 
-1. Proje kurma: güncel fiyat uyarısı, kâra göre debi, ölçekli maliyet, eşiksiz geçiş.
-2. Boru: ekonomik çap, toplam kayıp, boru sayısı, tünel / kanal.
-3. Karne: geçen haftanın tahmini ve planı gerçekle, kaçan TL.
-4. Aynı akarsuda ortak haftalık plan, ünite kurallarıyla.
-5. PTF'de 7 günlük yük, rüzgâr ve güneş; geçmişte o gün bilinen tahminle sınanarak.
-6. Haftalık plana az / çok gelir aralığı ve her sabah yenileme.
-7. "Bugün" işletme ekranı.
+1. **Karne:** tahmin ve plan yapıldığı anda saklanır; hafta bitince aynı su, aynı son hacim ve aynı kurallarla gerçek fiyatta yeniden
+   hesaplanır; kaçan TL, günlere göre hata ve kötü haftalar gösterilir. Örnek fiyat uyarısı da buradadır.
+2. **Proje kurma ve boru:** debi, ünite, çap, boru sayısı ve su yolu birlikte taranır; ölçekli maliyet; fiyatın kaynağı ve tarihi
+   üstte; "yapmamak" da seçenektir.
+3. **Aynı akarsuda ortak haftalık plan:** suyun yolda geçen süresi, ünite kuralları, her adımda su dengesi.
+4. **Her sabah yenileme ve gelir aralığı.**
+5. **PTF'de 7 günlük yük, rüzgâr ve güneş:** karne kazancı gösterirse açık kalır.
+6. **Ölçümle akış ayarı** (#43): istasyon verisi gerekir.
+7. Kullanıcı yetkisi ve değişiklik kaydı.
+
+"Bugün" ekranı karneyle küçük başlar: yalnız okur, planı ve uyarıları gösterir. ChatGPT akış ayarını proje kurmadan önce ister; Claude
+veri gerektiği için sonraya koydu.
 
 ## Kaynaklar
 
