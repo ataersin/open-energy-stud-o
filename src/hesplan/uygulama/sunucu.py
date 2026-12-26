@@ -3,6 +3,7 @@
 import base64
 import json
 import logging
+import os
 import re
 import secrets
 import sys
@@ -34,7 +35,9 @@ from hesplan import (
     masa,
     mevsim_tahmini,
     oneri,
+    optimizasyon,
     risk,
+    saatlik_akis,
     su_degeri,
     su_ozellikleri,
     tarama,
@@ -61,6 +64,7 @@ from hesplan.uygulama import (
     olcum,
     senaryolar,
     tercihler,
+    ulke_hava,
     veri_dosyasi,
 )
 
@@ -137,6 +141,8 @@ DOSYALAR = {
     "/ayarlar.js": "text/javascript",
     "/taskin.js": "text/javascript",
     "/piyasa.js": "text/javascript",
+    "/ptfgun.js": "text/javascript",
+    "/optimizasyon.js": "text/javascript",
     "/turkiye.json": "application/json",
     "/akarsular.json": "application/json",
 }
@@ -180,6 +186,14 @@ ALAN_ADLARI = {
     "dusu_maks_m": "En çok düşü",
     "jenerator_verimi": "Jeneratör verimi",
     "yasak_bolgeler": "Yasak bölgeler",
+    "isletme_maks_m3s": "İşletmede en çok debi",
+    "en_cok_calisma_saat": "Aralıksız en çok çalışma",
+    "en_cok_durus_saat": "Aralıksız en çok duruş",
+    "en_cok_baslatma": "Günde en çok başlatma",
+    "baslatma_su_m3": "Bir açılışta harcanan su",
+    "bastaki_sure_saat": "Şu anki durumun süresi",
+    "kapali_saatler": "Kapalı saatler",
+    "en_cok_unite": "Birlikte çalışacak ünite",
     "durdurma_gideri_tl": "Bir durdurmanın gideri",
     "yatirim_tl": "Yatırım",
     "omur_yil": "İşletme süresi",
@@ -367,6 +381,18 @@ def _yedekle(i: dict) -> dict:
     return r
 
 
+def _saatlik_akis(i: dict) -> dict:
+    """Üretim planının günlük su tahminini saatlik yağışla saatlere böler."""
+    gunler = sorted({date.fromisoformat(z[:10]) for z in i["hava"]["zaman"]})
+    su = isletme.su_tahmini(i["su"], gunler)
+    gunluk = {"tarih": [d.isoformat() for d in gunler]} | {k: su[k] for k in ("orta", "az", "cok")}
+    ek = {k: i.get(k) for k in ("toplanma_saat", "akis_payi")}
+    sonuc = saatlik_akis.saatlik(
+        {"hava": i["hava"], "gunluk": gunluk, "alan_km2": i["alan_km2"], **ek}
+    )
+    return sonuc | {"kaynak": su["kaynak"]}
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -374,6 +400,7 @@ ISLEMLER = {
         "klasor": str(depo.ana_klasor()),
         "son": depo.otomatik_ac(),
         "bugun": isletme.bugun(),
+        "otomatik_hava": not os.environ.get("HESPLAN_CEVRIMDISI"),
         "motor": senaryolar.MOTOR,
         "yapi": guncelleme.yapi(),
         "ozet_surumu": senaryolar.OZET_SURUMU,
@@ -431,6 +458,7 @@ ISLEMLER = {
     "epias_giris": lambda i: epias.giris(i["kullanici"], i["sifre"], i.get("hatirla") is True),
     "epias_cikis": lambda i: epias.cikis(),
     "epias_cek": lambda i: epias.cek(i["seri"], i["gun"]),
+    "ulke_hava": lambda i: ulke_hava.guncelle(),
     "epias_goster": lambda i: epias.goster(i["gun"]),
     "epias_ptf": lambda i: epias.ptf_gecmisi(),
     "kurulu_guc": lambda i: model.kurulu_guc(i["santral"]),
@@ -454,6 +482,8 @@ ISLEMLER = {
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
     "yagmur_kar": _yagmur_kar,
+    "hava_saatlik": lambda i: cevrim_ici.hava_saatlik(i["enlem"], i["boylam"]),
+    "saatlik_akis": lambda i: _saatlik_akis(i),
     "yagis_debisi": lambda i: isletme.su_tahmini(
         {"akis_m3s": i["akis_m3s"], "yagis_modeli": i["yagis_modeli"]},
         [date.fromisoformat(t) for t in i["yagis_modeli"]["tarih"]],
@@ -466,6 +496,10 @@ ISLEMLER = {
     "finansman": finansman.santral_finansmani,
     "boru_egrisi": fizibilite.boru_egrisi,
     "su_ozellikleri": su_ozellikleri.incele,
+    "optimizasyon": _durdurulabilir(optimizasyon.calistir),
+    "optimizasyon_kiyas": _durdurulabilir(optimizasyon.turleri_kiyasla),
+    "optimizasyon_kurallari": optimizasyon.kurallar,
+    "optimizasyon_uniteler": lambda i: optimizasyon.uniteler(i["santral"]),
     "gun_ici": gun_ici.simdiki_plan,
     "gun_ici_deneme": gun_ici.deneme,
     "su_yolu": fizibilite.su_yolu_incele,

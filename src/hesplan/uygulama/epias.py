@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 
 from hesplan.denetim import SenaryoHatasi
 from hesplan.fiyat import AZAMI_FIYAT_TL_MWH, TR
-from hesplan.uygulama import depo
+from hesplan.uygulama import depo, ulke_hava
 
 GIRIS = "https://giris.epias.com.tr/cas/v1/tickets"
 TABAN = "https://seffaflik.epias.com.tr/electricity-service/v1/"
@@ -31,6 +31,10 @@ SERILER = {
     "gop_mwh": ("markets/dam/data/clearing-quantity", ("matchedBids", "matchedOffers")),
     "gip_tl": ("markets/idm/data/trade-value", ("tradeValue", "volume")),
     "yuk": ("consumption/data/load-estimation-plan", ("lep", "loadEstimationPlan")),
+    "ruzgar": (
+        "renewables/data/res-generation-and-forecast",
+        ("forecast", "forecastValue", "expectedGeneration", "windForecast"),
+    ),
 }
 ON_PTF = ("markets/dam/data/interim-mcp", ("price", "interimMcp", "marketTradePrice", "mcp"))
 SAAT_ALANLARI = {"hour", "time", "period", "id"}
@@ -212,7 +216,7 @@ def cek(ad: str, gun: int, bugun: date | None = None) -> dict:
         govde = {"startDate": _zaman(ilk), "endDate": _zaman(son)}
         yeni |= gunlere_ayir(_veri_iste(yol, govde), adlar)
     on = {}
-    if ad in ("ptf", "yuk"):  # yarının verisi günün belli saatinden sonra açıklanır
+    if ad in ("ptf", "yuk", "ruzgar"):  # yarının verisi günün belli saatinden sonra açıklanır
         yarin = bugun + timedelta(days=1)
         govde = {"startDate": _zaman(yarin), "endDate": _zaman(yarin)}
         yeni |= _varsa(yol, govde, adlar, yarin)
@@ -283,11 +287,17 @@ def goster(gun: int, bugun: date | None = None) -> dict:
     yarin = (bugun + timedelta(days=1)).isoformat()
     ptf = veri.get("ptf", {})
     kesin, on = ptf.get(yarin), veri.get("on_ptf", {}).get(yarin)
+
+    def gun_verisi(g: date) -> dict:
+        ad = g.isoformat()
+        return {"gun": ad, "fiyat": ptf.get(ad), "gip": veri.get("gip", {}).get(ad)}
+
     return {
         "gunler": gunler,
         "seriler": seriler,
         "kalite": kalite,
-        "bugun": {"gun": bugun.isoformat(), "fiyat": ptf.get(bugun.isoformat())},
+        "dun": gun_verisi(bugun - timedelta(days=1)),
+        "bugun": gun_verisi(bugun),
         "yarin": {
             "gun": yarin,
             "fiyat": kesin or on,
@@ -310,15 +320,30 @@ def ptf_gecmisi(bugun: date | None = None) -> dict:
         "fiyat_tl_mwh": [x for g in sorted(dizi) for x in dizi[g]],
         "kaynak": "epias",
     }
-    yuk = _kesintisiz({g: v for g, v in veri.get("yuk", {}).items() if None not in v})
-    if yuk:
-        sonuc["saatlik"] = {
-            "yuk": {
-                "ilk_gun": f"{min(yuk)}T00:00+03:00",
-                "degerler": [x for g in sorted(yuk) for x in yuk[g]],
-            }
-        }
+    if saatlik := _ek_veriler(veri, max(dizi)):
+        sonuc["saatlik"] = saatlik
     return sonuc
+
+
+def _ek_veriler(veri: dict, son_fiyat: str) -> dict:
+    """Yük ve rüzgâr EPİAŞ'tan, güneş (ve EPİAŞ'ta yarını yoksa rüzgâr) hava tahmininden gelir."""
+    hava = ulke_hava.oku()
+    diziler = {ad: _kesintisiz(_dolu(veri.get(ad, {}))) for ad in ("yuk", "ruzgar")}
+    if not diziler["ruzgar"] or max(diziler["ruzgar"]) <= son_fiyat:
+        diziler["ruzgar"] = _kesintisiz(hava.get("ruzgar", {})) or diziler["ruzgar"]
+    diziler["gunes"] = _kesintisiz(hava.get("gunes", {}))
+    return {
+        ad: {
+            "ilk_gun": f"{min(d)}T00:00+03:00",
+            "degerler": [x for g in sorted(d) for x in d[g]],
+        }
+        for ad, d in diziler.items()
+        if d
+    }
+
+
+def _dolu(gunler: dict[str, list]) -> dict[str, list]:
+    return {g: v for g, v in gunler.items() if None not in v}
 
 
 def _kesintisiz(gunler: dict[str, list]) -> dict[str, list]:

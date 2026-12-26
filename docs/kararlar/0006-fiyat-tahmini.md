@@ -1,6 +1,6 @@
 # 6. Hesap kuralları: PTF tahmini
 
-Tarih: 2026-12-23. Durum: geçerli.
+Tarih: 2026-12-23. Durum: geçerli; bütün saatler ve birleşim yöntemleri [0055](0055-ptf-tahmini.md) ile yenilendi.
 
 ## Veri
 

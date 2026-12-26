@@ -79,7 +79,14 @@ def dereli(p):
 @pytest.fixture
 def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
     monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path / "p"))
+    monkeypatch.setenv("HESPLAN_CEVRIMDISI", "1")  # hava kendiliğinden istenmez
     monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: proje())
+
+    def baglanti_yok(*_, **__):
+        raise SenaryoHatasi("bağlantı yok")
+
+    # Sonuç, testin çalıştığı makinenin internetine ve o günün havasına bağlı olmamalı
+    monkeypatch.setattr(sunucu_modulu.cevrim_ici, "_getir", baglanti_yok)
     # Kapanış süren hesapları bekler; çözücü çalışırken Python kapanırsa süreç çöker
     monkeypatch.setattr(Sunucu, "daemon_threads", False)
     s = Sunucu()
@@ -1221,9 +1228,11 @@ def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
     ekrana_git(sayfa, "su", "yagmur")
     main.get_by_role("button", name="Tahmini al").click()
     expect(main).to_contain_text("Hava tahmini alınamadığı için")
-    expect(main.locator(".kpi")).to_contain_text("Olağanın %80 kadarı (100 mm)")
-    expect(main.locator(".kpi")).to_contain_text("21")  # 7 gün x 3 mm yağmur
-    expect(main.locator(".kpi")).to_contain_text("Mevsim normalinin %150 kadarı")
+    # Üstteki haftalık yağış kartının da göstergeleri var
+    kar = main.locator(".kpi", has_text="Dağda bekleyen kar")
+    expect(kar).to_contain_text("Olağanın %80 kadarı (100 mm)")
+    expect(kar).to_contain_text("21")  # 7 gün x 3 mm yağmur
+    expect(kar).to_contain_text("Mevsim normalinin %150 kadarı")
     assert istekler[0]["hava"] is None and istekler[0]["enlem"] == 38.5
     satirlar = main.locator("#yagmur-tablo tbody tr")
     expect(satirlar).to_have_count(istekler[0]["gun"])
@@ -3338,3 +3347,142 @@ def test_mevsim_tahmini_ekrani(sayfa):
         expect(ana.get_by_text("O dönemlerin tahmini hesaplanamadı")).to_have_count(int(akis > 0))
         for kotu in ("NaN", "Infinity", "∞", "undefined"):
             assert kotu not in ana.inner_html()
+
+
+def sahte_saatlik_hava(gun):
+    """`gun` gününün 06:00'sında 12 mm yağan 15 gün."""
+    saatler = [
+        datetime.fromisoformat(f"{gun}T00:00") + timedelta(hours=i - 168) for i in range(360)
+    ]
+    zaman = [z.isoformat(timespec="minutes") for z in saatler]
+    yagis = [12.0 if z == f"{gun}T06:00" else 0.0 for z in zaman]
+    return {"zaman": zaman, "yagis_mm": yagis, "sicaklik": [9.0] * 360}
+
+
+def test_yer_belliyse_haftalik_saatlik_yagis_kendiliginden_gelir(sayfa, monkeypatch):
+    def yok(i):
+        raise SenaryoHatasi("bağlantı yok")
+
+    bugun, istekler = isletme.bugun(), []
+
+    def saatlik(i):
+        istekler.append(i)
+        return sahte_saatlik_hava(bugun)
+
+    for ad, f in (("hava", yok), ("nehir", yok), ("yagmur_kar", yok), ("hava_saatlik", saatlik)):
+        monkeypatch.setitem(sunucu_modulu.ISLEMLER, ad, f)
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak;
+        u.acilis().otomatik_hava = true;
+        u.degistir((p) => { p.tesisler[0].konum = { enlem: 38.5, boylam: 35 }; }); await u.ciz(); }"""
+    )
+    ekrana_git(sayfa, "su", "yagmur")
+    main = sayfa.locator("main")
+    satir = main.locator("#yagis-gunler tr.secili")
+    expect(satir).to_contain_text("06:00 (12,0 mm)")
+    expect(main.locator("#yagis-gunler tbody tr")).to_have_count(
+        10
+    )  # iki eski gün, bugün, yedi gün
+    expect(main.locator("#gecikme-adim li")).to_have_count(4)
+    assert len(istekler) == 1  # günde bir kez istenir
+    main.locator("#yagis-hafta > summary").click()  # kart kapanır ve kapalı kalır
+    expect(main.locator("#yagis-gunler")).to_be_hidden()
+    ekrana_git(sayfa, "su", "hidroloji")
+    ekrana_git(sayfa, "su", "yagmur")
+    expect(main.locator("#yagis-gunler")).to_be_hidden()
+
+
+def test_savak_kapasitesi_anlatilir_ve_plana_yazilir(sayfa):
+    ekrana_git(sayfa, "model", "taskin")
+    kart = sayfa.locator("#savak-karti")
+    # C 2, genişlik 20 m, izin verilen 4 - 1 = 3 m: 2 x 20 x 3^1,5 = 207,8 m3/s
+    expect(kart.locator(".olculer")).to_contain_text("208")
+    expect(kart.locator("#savak-tablo tbody tr").first).to_contain_text("0")
+    kart.get_by_role("button", name="Bu kapasiteyi planda kullan").click()
+    expect(kart).to_contain_text("Üretim planında kullanılan sınır: 208")
+
+
+def test_piyasa_dun_bugun_yarin(sayfa):
+    bugun = datetime.now(epias.TR).date()
+    gun = {d: (bugun + timedelta(days=d)).isoformat() for d in (-1, 0, 1)}
+    epias._yaz(
+        {"ptf": {gun[-1]: [1000.0] * 24, gun[0]: [2000.0] * 24, gun[1]: [3000.0] * 23 + [3500.0]}}
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    kart = sayfa.locator("#ptf-gunler")
+    expect(kart).to_contain_text("Yarın açıklandı")
+    kart.locator("summary", has_text="Saat saat tablo").click()
+    son = kart.locator("#ptf-gun-tablo tbody tr").last
+    expect(son).to_have_text("23:001.0002.0003.500")
+    kart.get_by_role("button", name="Dün", exact=True).click()  # seri kapanır
+    sayfa.locator("#ptf-gunler summary", has_text="Saat saat tablo").click()
+    expect(sayfa.locator("#ptf-gun-tablo tbody tr").last).to_have_text("23:002.0003.500")
+    expect(sayfa.locator("#piyasa-saatleri li")).to_have_count(5)
+    expect(sayfa.locator("#piyasa-saatleri li.su-an")).to_have_count(1)
+
+
+def test_optimizasyon_ariza_ve_turle_calisir(sayfa):
+    ekrana_git(sayfa, "plan", "optimizasyon")
+    sayfa.evaluate(
+        """async () => {
+          const u = (await import("./uygulama.js")).ortak;
+          u.degistir((p) => { p.santraller[0].santral.makine = { turbin_tipi: "francis", unite_sayisi: 2 }; });
+          u.ciz();
+        }"""
+    )
+    expect(sayfa.locator(".opt-unite")).to_have_count(2)
+    sayfa.get_by_role("button", name="Yarın 00:00 (teklif için)").click()
+    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="30 dk").click()
+    sayfa.get_by_role("group", name="Kaç gün?").get_by_role("button", name="1", exact=True).click()
+    sayfa.locator("#opt-kullan-1").uncheck()  # U2 arızalı
+    expect(sayfa.locator("#opt-ozet")).to_contain_text("Bu planda çalışmaz.")
+    sayfa.locator("label.tur", has_text="Koruyucu").click()
+    expect(sayfa.locator("#opt-ozet")).to_contain_text("Günde en çok 1 kez açılır.")
+    expect(sayfa.locator("#opt-ozet")).to_contain_text("48 adım sürer")
+    sayfa.locator("#opt-calistir").click()
+    program = sayfa.locator("#opt-program li")
+    expect(program).to_have_count(2, timeout=60_000)
+    expect(program.nth(0)).to_contain_text("başla")
+    expect(program.nth(1)).to_contain_text("Bu planda hiç çalışmaz")
+    expect(sayfa.locator("#opt-saatler tbody tr")).to_have_count(24)
+    sayfa.locator("#opt-adim-ac summary").click()
+    expect(sayfa.locator("#opt-adimlar tbody tr")).to_have_count(48)
+    # Ünite kuralı kaydedilir ve öbür üniteye de uygulanır
+    sayfa.locator("#opt-kurallar > summary").click()
+    kutu = sayfa.locator("#ok0-Aralıksız-en-çok-çalışma")
+    kutu.fill("5")
+    kutu.press("Tab")
+    expect(sayfa.locator("#opt-ozet")).to_contain_text("Aralıksız en çok 5 saat çalışır.")
+    sayfa.get_by_role("button", name="U1 kurallarını bütün ünitelere uygula").click()
+    expect(sayfa.locator("#ok1-Aralıksız-en-çok-çalışma")).to_have_value("5")
+    # Çalıştır düğmesi bu ekranda optimizasyonu yeniden çözer
+    expect(sayfa.locator("#hesap-sec")).to_have_value("optimizasyon")
+
+
+def test_saatlik_yagis_degisince_eski_plan_gosterilmez(sayfa):
+    """Aynı günün saatlik yağışı veya toplanma süresi değişirse plan yeniden istenir."""
+    ekrana_git(sayfa, "plan", "optimizasyon")
+    kur = """async ([mm, tc]) => {
+      const u = (await import("./uygulama.js")).ortak, plan = await import("./takvim.js"), alan = await import("./taskin.js");
+      u.degistir(() => {
+        const a = plan.varsayilan(), gun = u.acilis().bugun, bas = Date.parse(gun + "T00:00Z") - 864e5;
+        const zaman = Array.from({ length: 96 }, (_, i) => new Date(bas + i * 36e5).toISOString().slice(0, 16));
+        a.bugunku_akis = 20;
+        a.hava_saatlik = { gun, zaman, yagis_mm: zaman.map((_, i) => i === 50 ? mm : 0), sicaklik: zaman.map(() => 12) };
+        alan.yagisAlani().toplanma_saat = tc;
+      });
+      u.ciz();
+    }"""
+    sayfa.evaluate(kur, [5, 2])
+    sayfa.get_by_role("button", name="Yarın 00:00 (teklif için)").click()
+    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
+    sayfa.get_by_role("group", name="Kaç gün?").get_by_role("button", name="1", exact=True).click()
+    eski = sayfa.get_by_text("Girdiler değişti. Planı yeniden bulun.")
+    program = sayfa.locator("#opt-program")
+    for yeni in ([20, 2], [20, 12]):  # önce yağış, sonra yalnız toplanma süresi değişir
+        sayfa.locator("#opt-calistir").click()
+        expect(program).to_be_visible(timeout=60_000)
+        expect(eski).to_have_count(0)
+        sayfa.evaluate(kur, yeni)
+        expect(eski).to_be_visible()
+        expect(program).to_have_count(0)
