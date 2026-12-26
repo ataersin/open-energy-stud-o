@@ -8,7 +8,7 @@ simülatörde aynı kurallarla denetlenir. Kurallar: docs/kararlar/0057-optimiza
 import itertools
 import math
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -494,6 +494,28 @@ def _topla(satirlar: list[dict], saat: float) -> dict:
     }
 
 
+def _karne_kaydi(i: _Is, r) -> dict:
+    """Planın hafta bitince aynen kurulmasına yeten hâli (hafta_karnesi.py)."""
+    s = i.senaryo
+    return {
+        "bas": i.bas.isoformat(timespec="minutes"),
+        "adim_dk": i.adim_dk,
+        "mod": next(k for k, m in MODLAR.items() if m == i.mod),
+        "ad": s.ad,
+        "santral": asdict(s.santral),
+        "rezervuar": asdict(replace(s.rezervuar, son_min_hm3=r.hacim_hm3[-1])),
+        "giris_m3s": list(s.giris_m3s),
+        "can_suyu_m3s": list(s.can_suyu_m3s),
+        "fiyat_tl_mwh": list(s.fiyat_tl_mwh),
+        "turbin_m3s": list(r.turbin_m3s),
+        "unite_debisi_m3s": [list(x) for x in r.unite_debisi_m3s],
+        "savak_m3s": list(r.savak_m3s),
+        "guc_mw": list(r.guc_mw),
+        "hacim_hm3": list(r.hacim_hm3),
+        "gelir_tl": r.gelir_tl,
+    }
+
+
 def calistir(g: dict) -> dict:
     """Planı bulur ve adım adım, saat saat, gün gün yazar."""
     i = _hazirla(g)
@@ -550,6 +572,7 @@ def calistir(g: dict) -> dict:
             else None,
             "cozum_farki": fark,
         },
+        **({"karne_kaydi": _karne_kaydi(i, r)} if g["optimizasyon"].get("sakla") else {}),
         **i.bilgi,
     }
 

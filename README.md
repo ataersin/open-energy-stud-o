@@ -57,6 +57,8 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
   "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md), [son sürüm](docs/kararlar/0055-ptf-tahmini.md)
 - **Haftalık piyasa planı:** gelecek 7 günün saatlik PTF tahmini, saat saat eminliği ve bu fiyatlarla haftalık üretim
   planı aynı ekranda. [Kurallar](docs/kararlar/0058-haftalik-piyasa.md)
+- **Haftalık karne:** yapılan plan saklanır, hafta bitince gerçek fiyatla karşılaştırılır; tahmin yüzünden kaçan gelir
+  yazılır. Bugün ekranı günün planını ve bekleyen işleri gösterir. [Kurallar](docs/kararlar/0060-haftalik-karne.md)
 - **Türbin ve üniteler:** tip, verim eğrisi, boru kaybı, en az çalışma ve duruş süresi. [Kurallar](docs/kararlar/0005-makine.md)
 
 Kaynak koddan açmak için, aşağıdaki kurulumdan sonra: `uv run hesplan ac`

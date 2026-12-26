@@ -1,6 +1,7 @@
 // Gelecek 7 günün PTF tahmini tablosu ve aynı fiyatlarla haftalık optimizasyon. Kurallar: docs/kararlar/0058-haftalik-piyasa.md
 import { acilir, bilgi, debiYaz, kart, not, ort, tesis } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
+import { sakla as karneyeSakla } from "./haftakarne.js";
 import { birimi, birimli, olcuDeger } from "./olcu.js";
 import { haftaGirdisi, MODLAR } from "./optimizasyon.js";
 import { dosyaDugmesi, gunEkle, tarihYaz } from "./ptf.js";
@@ -79,9 +80,10 @@ const calistir = (ilk) => u.dene(async () => {
   try {
     for (const [n, x] of l.entries()) {
       calisan = `${x.ad} için en kazançlı hafta aranıyor (${n + 1} / ${l.length})`; u.bildir(calisan); if (u.gorunum() === "piyasa") await bekle(u.ciz());
-      try { sonuc.push({ ...x, r: await bekle(u.istek("optimizasyon", x.g)) }); } catch (e) { if (e.gecis || e.durduruldu || l.length === 1) throw e; sonuc.push({ ...x, hata: e.message }); }
+      try { const { karne_kaydi, ...r } = await bekle(u.istek("optimizasyon", { ...x.g, optimizasyon: { ...x.g.optimizasyon, sakla: true } })); sonuc.push({ ...x, r, karne_kaydi }); } catch (e) { if (e.gecis || e.durduruldu || l.length === 1) throw e; sonuc.push({ ...x, hata: e.message }); }
     }
     sakla(planlar, k, sonuc.map(({ i, ad, r, hata }) => ({ i, ad, r, hata }))); bakilan = 0;
+    if (!u.proje().ptf.sentetik) for (const x of sonuc) if (x.karne_kaydi) karneyeSakla(x.i, x.karne_kaydi);
     u.bildir("Haftalık plan hazır.");
   } finally { calisan = null; if (u.gorunum() === "piyasa") await u.ciz(); }
 });
@@ -123,7 +125,7 @@ async function planKarti(ilk) {
     u.sayiAlani({ ad: tek ? "Plan başında göldeki su" : `${u.proje().santraller[u.secili()].ad}: plan başında göldeki su`, birim: "hm³", onEk: "hafta", alt: rez.min_hm3, ust: rez.maks_hm3, deger: Math.min(rez.maks_hm3, Math.max(rez.min_hm3, p.hacim_hm3)), yaz: (x) => { p.hacim_hm3 = x; setTimeout(u.ciz, 0); } }),
     h("div", { class: "ust", style: "margin:8px 0" }, h("button", { class: "ana", id: "hafta-calistir", disabled: !!calisan || !l.length, onclick: calistir(ilk) }, calisan ? "Aranıyor…" : "Haftayı optimize et"), h("button", { onclick: () => u.git("optimizasyon") }, "Ünite kuralları, arıza ve ayrıntı")),
     bagli.length > 0 && bilgi(`${bagli.join(", ")} aynı akarsuda birbirine bağlı: birinin bıraktığı su öbürüne gelir. Bunların ortak planı Satış teklifi ekranındadır. Ayrı akarsulardaysa bağlantıyı Santral ağı ekranında kaldırın.`),
-    calisan && h("p", { class: "bilgi suruyor" }, `${calisan}. Zor durumlarda santral başına bir dakikayı bulabilir.`), hata && h("p", { class: "bilgi hata" }, hata), !calisan && eski && bilgi("Girdiler değişti. Haftayı yeniden optimize edin."), sonuc && planSonucu(sonuc));
+    calisan && h("p", { class: "bilgi suruyor" }, `${calisan}. Zor durumlarda santral başına bir dakikayı bulabilir.`), hata && h("p", { class: "bilgi hata" }, hata), !calisan && eski && bilgi("Girdiler değişti. Haftayı yeniden optimize edin."), sonuc && planSonucu(sonuc), sonuc && !u.proje().ptf.sentetik && h("p", { class: "not" }, "Bu plan saklandı. Hafta bitince gerçek fiyatla karşılaştırılır: ", h("button", { class: "sade", onclick: () => u.git("karne") }, "Haftalık karne")));
 }
 
 // ilk: yarın
