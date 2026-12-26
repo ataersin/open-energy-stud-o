@@ -1177,6 +1177,7 @@ def test_yalniz_gip_verisi_varken_kalite_tablosu(sayfa):
         }
     )
     ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.locator("#piyasa-donem > summary").click()
     sayfa.get_by_role("button", name="3 gün").click()
     sayfa.locator("#piyasa-kalite summary").click()
     satir = sayfa.locator("#piyasa-kalite tr", has_text="GİP miktarı")
@@ -3410,6 +3411,7 @@ def test_piyasa_dun_bugun_yarin(sayfa):
     )
     ekrana_git(sayfa, "piyasa", "piyasa")
     kart = sayfa.locator("#ptf-gunler")
+    kart.locator("summary").first.click()
     expect(kart).to_contain_text("Yarın açıklandı")
     kart.locator("summary", has_text="Saat saat tablo").click()
     son = kart.locator("#ptf-gun-tablo tbody tr").last
@@ -3486,3 +3488,169 @@ def test_saatlik_yagis_degisince_eski_plan_gosterilmez(sayfa):
         sayfa.evaluate(kur, yeni)
         expect(eski).to_be_visible()
         expect(program).to_have_count(0)
+
+
+def test_piyasa_haftalik_tahmin_ve_plan(sayfa):
+    """Tablo yarından başlar; açıklanan yarın gerçek fiyattır; plan aynı düzende çıkar."""
+    bugun = datetime.now(epias.TR).date()
+    gunler = [bugun - timedelta(days=98 - i) for i in range(100)]  # son gün yarın
+    fiyat = {
+        d.isoformat(): [1500.0 + 50 * h + (13 * i) % 90 for h in range(24)]
+        for i, d in enumerate(gunler)
+    }
+    epias._yaz({"ptf": fiyat, "smf": {bugun.isoformat(): [2200.0] * 24}})
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("epias_ptf");
+        u.degistir((p) => { p.santraller.length = 1; p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ...v }; }); await u.ciz(); }"""
+    )
+    tablo = sayfa.locator("#ptf-hafta")
+    basliklar = tablo.locator("thead th")
+    expect(basliklar).to_have_count(8)
+    for i in (1, 7):
+        expect(basliklar.nth(i)).to_contain_text(f"{bugun + timedelta(days=i):%d.%m}")
+    expect(tablo.locator("tbody tr")).to_have_count(24)
+    # Yarın 23:00: 1500 + 1150 + (13 x 99) mod 90 = 2.677; açıklandığı için kesindir
+    son = tablo.locator("tbody tr").last.locator("td")
+    expect(son.first).to_have_text("2.677kesin")
+    expect(son.nth(1)).to_contain_text("%")
+    expect(sayfa.locator("main")).to_contain_text("Türkiye fiyatlarıyla sınanmadı")
+    expect(sayfa.locator("#gerceklesen tr", has_text="SMF")).to_contain_text("2.200")
+    sayfa.get_by_role("group", name="Tablonun rengi").get_by_role(
+        "button", name="Ucuz ve pahalı"
+    ).click()
+    expect(sayfa.locator("main")).to_contain_text("Mavi ucuz, turuncu pahalı saattir.")
+    expect(tablo).not_to_contain_text("%")  # yüzde, yalnız ne olduğu yazılıyken görünür
+    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
+    sayfa.locator("#hafta-calistir").click()
+    plan = sayfa.locator("#plan-hafta")
+    expect(plan.locator("thead th")).to_have_count(8, timeout=60_000)
+    expect(sayfa.locator("#plan-ozellik")).to_contain_text("60 dakika")
+
+    # Gün gelirlerinin toplamı, santral satırındaki gelirdir
+    def tam(metin):
+        return int(metin.replace(".", ""))
+
+    gelirler = plan.locator("tfoot tr", has_text="Gelir").locator("td").all_inner_texts()
+    toplam = sayfa.locator("#hafta-santral tbody td").nth(1).inner_text()
+    assert sum(map(tam, gelirler)) == pytest.approx(tam(toplam), abs=4) and tam(toplam) > 0
+    # Göldeki su değişince eski plan gösterilmez
+    kutu = sayfa.get_by_label("Plan başında göldeki su")
+    kutu.fill("4,5")
+    kutu.press("Tab")
+    expect(sayfa.get_by_text("Girdiler değişti. Haftayı yeniden optimize edin.")).to_be_visible()
+    expect(plan).to_have_count(0)
+
+
+def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("ptf_ornek");
+        u.degistir((p) => { p.ptf = { ilk_gun: v.ilk_gun, fiyat_tl_mwh: v.fiyat_tl_mwh, sentetik: true }; }); }"""
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    ekran = sayfa.locator("main")
+    expect(ekran).to_contain_text("uydurma geçmişten gelir")
+    # Fikstürün iki santrali aynı akarsudadır: tek tek planlanmaz, nedeni ve çıkış yolu yazar
+    expect(ekran).to_contain_text("aynı akarsuda birbirine bağlı")
+    expect(sayfa.locator("#hafta-calistir")).to_be_disabled()
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, t = await import("./topoloji.js");
+        u.degistir((p) => t.bagla(p, 0, null)); await u.ciz(); }"""
+    )
+    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
+    sayfa.locator("#hafta-calistir").click()
+    satirlar = sayfa.locator("#hafta-santral tbody tr")
+    expect(satirlar).to_have_count(3, timeout=60_000)  # iki santral ve toplam
+    gelir = [
+        int(satirlar.nth(i).locator("td").nth(1).inner_text().replace(".", "")) for i in range(3)
+    ]
+    assert gelir[2] == pytest.approx(gelir[0] + gelir[1], abs=1)
+    satirlar.nth(1).get_by_role("button", name="İkinci").click()
+    expect(sayfa.locator("#hafta-plan h3").first).to_have_text("İkinci")
+
+
+def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa, tmp_path):
+    bugun = datetime.now(epias.TR).date()
+    ptf = {(bugun - timedelta(days=i)).isoformat(): [2000.0 + 7 * i] * 24 for i in range(60)}
+    epias._yaz({"ptf": ptf, "on_ptf": {(bugun + timedelta(days=1)).isoformat(): [1000.0] * 24}})
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("epias_ptf");
+        u.degistir((p) => { p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ...v }; }); }"""
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    expect(sayfa.locator("#ptf-hafta tbody td").first).to_have_text("1.000ön fiyat")
+    expect(sayfa.locator("#ptf-hafta")).not_to_contain_text("kesin")
+    expect(sayfa.locator("main")).to_contain_text("itiraz süresi bitene kadar değişebilir")
+
+    def yukle(saat):
+        yarin = bugun + timedelta(days=1)
+        satir = [f"{yarin:%d.%m.%Y};{h:02d}:00;1300,00" for h in range(saat)]
+        dosya = tmp_path / f"ptf{saat}.csv"
+        dosya.write_text("\n".join(["Tarih;Saat;PTF (TL/MWh)", *satir]), encoding="utf-8")
+        sayfa.locator("input[type=file][accept*=csv]").first.set_input_files(dosya)
+
+    sayfa.locator("main summary", has_text="Verinin kaynağı").first.click()
+    yukle(1)
+    ilk = sayfa.locator("#ptf-hafta tbody tr")
+    expect(ilk.nth(0).locator("td").first).to_have_text("1.300ön fiyat")
+    expect(ilk.nth(1).locator("td").first).to_have_text("1.000ön fiyat")
+    yukle(24)
+    expect(ilk.nth(1).locator("td").first).to_have_text("1.300kesin")
+    expect(sayfa.locator("main")).not_to_contain_text("itiraz süresi bitene kadar değişebilir")
+    # Aynı sayfadaki gün kartı da ön fiyatı değil, projedeki kesin fiyatı gösterir
+    gunler = sayfa.locator("#ptf-gunler")
+    gunler.locator("summary").first.click()
+    expect(gunler).to_contain_text("Yarın açıklandı")
+    expect(gunler).not_to_contain_text("itiraz süresi bitmedi")
+    expect(gunler.locator(".gun-ozet", has_text="Yarın,")).to_contain_text("1.300")
+
+
+def test_piyasa_projedeki_eski_on_fiyat_bildirilir(sayfa):
+    """EPİAŞ kaydı kesinleşmiş, projede ön fiyat kalmış: fark yazılır, düğmeyle giderilir."""
+    bugun = datetime.now(epias.TR).date()
+    yarin = (bugun + timedelta(days=1)).isoformat()
+    ptf = {(bugun - timedelta(days=i)).isoformat(): [2000.0 + 7 * i] * 24 for i in range(60)}
+    epias._yaz({"ptf": ptf, "on_ptf": {yarin: [1000.0] * 24}})
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("epias_ptf");
+        u.degistir((p) => { p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ...v }; }); }"""
+    )
+    epias._yaz({"ptf": ptf | {yarin: [1300.0] * 24}})
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    ilk = sayfa.locator("#ptf-hafta tbody td").first
+    expect(ilk).to_have_text("1.000ön fiyat")
+    expect(sayfa.locator("#ptf-eski")).to_contain_text("yarının kesin fiyatı var")
+    sayfa.get_by_role("button", name="EPİAŞ fiyatını projeye al").click()
+    expect(ilk).to_have_text("1.300kesin")
+    expect(sayfa.locator("#ptf-eski")).to_have_count(0)
+
+
+@pytest.mark.parametrize("olay", ["durdur", "gecis"])
+def test_haftalik_hesap_birakilinca_oteki_santrale_gecmez(sayfa, monkeypatch, olay):
+    """İlk santral çözülürken durdurulan veya başka projeye geçilen hesap ikinciyi hiç istemez."""
+    gelen, birak = [], threading.Event()
+
+    def yavas(i):
+        gelen.append(i)
+        birak.wait(20)
+        raise SenaryoHatasi("bu cevap kullanılmamalı")
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "optimizasyon", yavas)
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "iptal", lambda i: birak.set())
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("ptf_ornek"), t = await import("./topoloji.js");
+        u.degistir((p) => { t.bagla(p, 0, null); p.ptf = { ilk_gun: v.ilk_gun, fiyat_tl_mwh: v.fiyat_tl_mwh, sentetik: true }; }); }"""
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.locator("#hafta-calistir").click()
+    expect(sayfa.locator("main")).to_contain_text("(1 / 2)")
+    if olay == "durdur":
+        sayfa.locator("#durdur").click()
+        expect(sayfa.locator("footer")).to_contain_text("Hesap durduruldu")
+    else:  # geri alma da senaryo değişimi gibi eski işi geçersiz kılar
+        sayfa.keyboard.press("Control+z")
+        birak.set()
+    expect(sayfa.locator("main")).not_to_contain_text("(1 / 2)")
+    sayfa.wait_for_timeout(500)
+    assert len(gelen) == 1
+    expect(sayfa.locator("#gunluk")).not_to_contain_text("Haftalık plan hazır")

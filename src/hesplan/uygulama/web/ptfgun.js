@@ -19,16 +19,19 @@ const GOP = [
   [1080, 1440, "Yarın için gün içi piyasası açık", "18:00'den sonra", "GİP'te fazla veya eksik üretim, teslim saatinden bir saat öncesine kadar alınıp satılır."],
 ];
 const trSaati = () => { const t = new Date(Date.now() + 3 * 36e5); return t.getUTCHours() * 60 + t.getUTCMinutes(); };
+export function gopDurumu(simdi = trSaati()) {
+  const kalan = (son) => { const d = son - simdi; return `${d >= 60 ? `${Math.floor(d / 60)} saat ` : ""}${d % 60} dakika`; };
+  return simdi < 750 ? `Yarının teklifi için ${kalan(750)} kaldı.` : simdi < 810 ? `İlk fiyatın yayımlanmasına ${kalan(810)} kaldı.` : simdi < 840 ? `Kesin fiyata ${kalan(840)} kaldı.` : "Yarının fiyatı açıklanmış olmalı.";
+}
 export function saatKarti(simdi = trSaati()) {
-  const i = GOP.findIndex(([a, b]) => simdi >= a && simdi < b), kalan = (son) => { const d = son - simdi; return `${d >= 60 ? `${Math.floor(d / 60)} saat ` : ""}${d % 60} dakika`; };
-  const durum = simdi < 750 ? `Yarının teklifi için ${kalan(750)} kaldı.` : simdi < 810 ? `İlk fiyatın yayımlanmasına ${kalan(810)} kaldı.` : simdi < 840 ? `Kesin fiyata ${kalan(840)} kaldı.` : "Yarının fiyatı açıklanmış olmalı.";
-  return acilir("piyasa-saatleri", "Yarının fiyatı ne zaman belli olur?", true, h("p", {}, h("b", {}, durum), ` Türkiye saatiyle ${String(Math.floor(simdi / 60)).padStart(2, "0")}:${String(simdi % 60).padStart(2, "0")}.`),
+  const i = GOP.findIndex(([a, b]) => simdi >= a && simdi < b);
+  return acilir("piyasa-saatleri", "Yarının fiyatı ne zaman belli olur?", false, h("p", {}, h("b", {}, gopDurumu(simdi)), ` Türkiye saatiyle ${String(Math.floor(simdi / 60)).padStart(2, "0")}:${String(simdi % 60).padStart(2, "0")}.`),
     h("ol", { class: "piyasa-saatleri" }, GOP.map(([, , ad, saat, is], k) => h("li", { class: k === i ? "su-an" : k < i ? "gecti" : null, "aria-current": k === i ? "step" : null }, h("b", {}, saat), h("div", {}, h("strong", {}, ad), h("p", { class: "not" }, is))))),
     not("Gerçek zamanda: santral planından sapınca fark dengesizlik olarak ödenir. TEİAŞ, dengeleme güç piyasasında (DGP) santrale üretimi artır veya azalt talimatı verebilir. Saatler EPİAŞ'ın gün öncesi piyasası duyurusundandır; EPİAŞ o gün gecikme bildirebilir."));
 }
 
 // ---- Dün, bugün, yarın ----
-const gunBul = (p, g) => { if (!p) return null; const i = Math.round((Date.parse(g) - Date.parse(p.ilk_gun.slice(0, 10))) / 864e5), d = p.fiyat_tl_mwh; return i >= 0 && 24 * i + 24 <= d.length ? d.slice(24 * i, 24 * i + 24) : null; };
+export const gunBul = (p, g) => { if (!p) return null; const i = Math.round((Date.parse(g) - Date.parse(p.ilk_gun.slice(0, 10))) / 864e5), d = p.fiyat_tl_mwh; return i >= 0 && 24 * i + 24 <= d.length ? d.slice(24 * i, 24 * i + 24) : null; };
 // v: epias_goster; p: uydurma olmayan geçmiş veya null; yarin: { veri, durum, bant }
 export function gunKarti(v, p, yarin, dugmeler) {
   const bak = (g) => { const i = v.gunler.indexOf(g), d = i < 0 ? null : v.seriler.ptf.slice(24 * i, 24 * i + 24); return tam(d) ? d : gunBul(p, g); };
@@ -42,7 +45,7 @@ export function gunKarti(v, p, yarin, dugmeler) {
   const sec = h("div", { class: "ust", role: "group", "aria-label": "Gösterilen günler" }, secenek.map(([k, ad, g, d, renk]) => h("button", { class: "seri-sec", disabled: !d, title: d ? tarihYaz(g) : "Fiyatı yok", "aria-pressed": String(!!d && acik.has(k)), onclick: () => { if (!acik.delete(k)) acik.add(k); u.ciz(); } }, h("i", { style: `background:${renk}` }), ad)), h("label", { class: "not", for: "ptf-baska-gun" }, "Başka gün"), tarih);
   const uc = (d) => { const s = d.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]); return [s[0], s[23]]; };
   const kutu = ([, ad, g, d]) => h("div", { class: "gun-ozet" }, h("b", {}, `${ad}, ${tarihYaz(g)}`), h("div", { class: "olculer" }, olcu("Ortalama", ...birimIkili(ort(d), "TL/MWh")), olcu("En pahalı saat", saatler[uc(d)[1][1]], birimli(uc(d)[1][0], "TL")), olcu("En ucuz saat", saatler[uc(d)[0][1]], birimli(uc(d)[0][0], "TL"))));
-  return acilir("ptf-gunler", "Dün, bugün ve yarın: saatlik PTF", true, h("p", {}, h("span", { class: `rozet ${etiket[0]}` }, etiket[1])), sec,
+  return acilir("ptf-gunler", "Dün, bugün ve yarın: saatlik PTF", false, h("p", {}, h("span", { class: `rozet ${etiket[0]}` }, etiket[1])), sec,
     secili.length ? [h("div", { class: "gun-ozetleri" }, secili.map(kutu)),
       zamanGrafikleri(saatler, [{ ad: "Saatlik fiyat", birim: "TL/MWh", basamak: 0, boy: 250, bant: acik.has("yarin") ? yarin.bant : null, seriler: secili.map(([, ad, , veri, renk]) => ({ ad, renk, veri })) }]).el,
       h("details", {}, h("summary", {}, "Saat saat tablo"), h("div", { class: "tablo", id: "ptf-gun-tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Saat", ...secili.map(([, ad, g]) => `${ad} ${g.slice(8)}.${g.slice(5, 7)}`)].map((x) => h("th", {}, x)))), h("tbody", {}, saatler.map((s, i) => h("tr", {}, h("td", {}, s), secili.map(([, , , d]) => h("td", {}, sayi(d[i]))))))))),

@@ -142,6 +142,7 @@ DOSYALAR = {
     "/taskin.js": "text/javascript",
     "/piyasa.js": "text/javascript",
     "/ptfgun.js": "text/javascript",
+    "/ptfhafta.js": "text/javascript",
     "/optimizasyon.js": "text/javascript",
     "/turkiye.json": "application/json",
     "/akarsular.json": "application/json",
@@ -451,6 +452,7 @@ ISLEMLER = {
     "ptf_analiz": lambda i: fiyat.cozumle(fiyat.gecmis_kur(i["ptf"])),
     "ptf_ornek": lambda i: fiyat.sentetik_gecmis(),
     "ptf_tahmin": lambda i: fiyat.tahmin_et(fiyat.gecmis_kur(i["ptf"]), i["gun"]),
+    "ptf_tablosu": isletme.ptf_tablosu,
     "ptf_oran": lambda i: fiyat.gerceklesme_orani(
         fiyat.gecmis_kur(i["ptf"]), model.kaskata_cevir(i["proje"])
     ),

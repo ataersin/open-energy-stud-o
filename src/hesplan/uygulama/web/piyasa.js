@@ -1,9 +1,10 @@
-// Piyasa ekranı: EPİAŞ'tan GÖP, GİP ve dengeleme fiyatları, dün, bugün ve yarın. Kurallar: docs/kararlar/0017-epias-ve-arayuz.md
+// Piyasa ekranı: gelecek 7 günün PTF'si ve planı; altında gerçekleşen GÖP, GİP ve dengeleme fiyatları. Kurallar: docs/kararlar/0017-epias-ve-arayuz.md, 0058-haftalik-piyasa.md
 import { cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { acilir, baslik, bilgi, kart, not, olcu, ort } from "./ekranlar.js";
 import { dosyaDugmesi, gunEkle, tarihYaz } from "./ptf.js";
 import { birimli } from "./olcu.js";
-import { gunKarti, saatKarti } from "./ptfgun.js";
+import { gopDurumu, gunBul, gunKarti, saatKarti } from "./ptfgun.js";
+import { gerceklesen, haftaKartlari } from "./ptfhafta.js";
 
 let u, gun = 7, calisan = null, oturum = null, sonAlma = 0, tahmin = null;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -31,7 +32,7 @@ async function guncelle() {
 }
 async function projeyeYaz() {
   const v = await u.istek("epias_ptf");
-  u.degistir((p) => { const { sentetik, ayar, etken, saatlik, ...kalan } = p.ptf ?? {}; p.ptf = { ayar: sentetik || !ayar ? { tavan_tl_mwh: u.acilis().ptf_tavan } : ayar, ...(etken && !sentetik ? { etken } : {}), ...v }; });
+  u.degistir((p) => { const { sentetik, ayar, etken } = p.ptf ?? {}; p.ptf = { ayar: sentetik || !ayar ? { tavan_tl_mwh: u.acilis().ptf_tavan } : ayar, ...(etken && !sentetik ? { etken } : {}), ...v }; });
 }
 
 // Açılış ekranındaki kart: bağlanınca veriler bilgisayara iner, açılan projeye kendiliğinden yazılır
@@ -58,13 +59,19 @@ function girisKarti() {
       not("Kayıt olmadan da devam edebilirsiniz: EPİAŞ sitesinden indirdiğiniz PTF dosyasını seçin."), h("div", { class: "ust" }, dosyaDugmesi("EPİAŞ dosyası seç"), h("button", { class: "sade", onclick: () => u.git("ptf") }, "Fiyatı yapıştır veya örnek kullan"))));
 }
 
+// Yarının fiyatı projede ve EPİAŞ kaydında ayrı ayrı durabilir. Kesin fiyat ön fiyata, o da tahmine üstündür;
+// eşitlikte tablo ve planların kullandığı proje fiyatı gösterilir. eski: projedeki fiyat EPİAŞ'takinden geride
+const SIRA = { kesin: 2, on: 1 };
+function yarinFiyati(v, p) {
+  const proje = p && !p.sentetik ? gunBul(p, v.yarin.gun) : null, durum = proje ? (p.on_gun === v.yarin.gun ? "on" : "kesin") : null, a = SIRA[durum] ?? 0, b = SIRA[v.yarin.durum] ?? 0;
+  return a > 0 && a >= b ? { veri: proje, durum, bant: null, eski: false } : { veri: v.yarin.fiyat, durum: v.yarin.durum, bant: null, eski: !!p && !p.sentetik && b > a };
+}
 // Dün, bugün ve yarın: açıklanan fiyat, yarın için yoksa tahmin
 async function gunler(v) {
-  const p = u.proje().ptf?.sentetik ? null : u.proje().ptf ?? null, yarin = { veri: v.yarin.fiyat, durum: v.yarin.durum, bant: null };
+  const p = u.proje().ptf?.sentetik ? null : u.proje().ptf ?? null, yarin = yarinFiyati(v, p);
   if (p && !yarin.veri) {
     const n = p.fiyat_tl_mwh.length;
-    if (gunEkle(p.ilk_gun, n / 24 - 1) === v.yarin.gun) Object.assign(yarin, { veri: p.fiyat_tl_mwh.slice(-24), durum: "kesin" });
-    else if (gunEkle(p.ilk_gun, n / 24) === v.yarin.gun) {
+    if (gunEkle(p.ilk_gun, n / 24) === v.yarin.gun) {
       const k = JSON.stringify([p.ayar, p.ilk_gun, n, p.fiyat_tl_mwh.at(-1), Object.entries(p.saatlik ?? {}).map(([a, d]) => [a, d.degerler.length, d.degerler.at(-1)])]);
       if (tahmin?.k !== k) tahmin = { k, r: await u.istek("ptf_tahmin", { ptf: p, gun: 1 }).catch((e) => ({ hata: e.message })) };
       const r = tahmin.r;
@@ -86,20 +93,25 @@ export async function piyasaEkrani() {
   oturum ??= await u.istek("epias_durum");
   const v = await u.istek("epias_goster", { gun }), p = u.proje().ptf, S = v.seriler, dolu = (k) => sayilar(S[k]).length > 0, gunler2 = gun > 7;
   if (oturum.giris && !calisan && Date.now() - sonAlma > 36e5) { sonAlma = Date.now(); setTimeout(u.dene(guncelle), 0); }  // ekran açılınca saatte bir kendiliğinden
-  if (!dolu("ptf") && p && !p.sentetik) {  // dosyadan alınan geçmiş de aynı grafikte görünür
-    const ilk = Date.parse(p.ilk_gun.slice(0, 10)); S.ptf = v.gunler.flatMap((g) => { const i = Math.round((Date.parse(g) - ilk) / 864e5); return Array.from({ length: 24 }, (_, k) => (i >= 0 ? p.fiyat_tl_mwh[24 * i + k] : null) ?? null); });
+  const ay = await u.istek("epias_goster", { gun: 31 });
+  for (const x of [v, ay]) if (!sayilar(x.seriler.ptf).length && p && !p.sentetik) {  // dosyadan alınan geçmiş de görünür
+    const ilk = Date.parse(p.ilk_gun.slice(0, 10)); x.seriler.ptf = x.gunler.flatMap((g) => { const i = Math.round((Date.parse(g) - ilk) / 864e5); return Array.from({ length: 24 }, (_, k) => (i >= 0 ? p.fiyat_tl_mwh[24 * i + k] : null) ?? null); });
   }
   const donem = h("div", { role: "group", "aria-label": "Dönem", class: "secmeli" }, DONEM.map(([g, ad]) => h("button", { "aria-pressed": String(g === gun), onclick: () => { gun = g; u.ciz(); } }, ad)));
-  const ust = baslik("piyasa", "Piyasa fiyatları", donem, oturum.giris && h("button", { class: "ana", disabled: !!calisan, onclick: u.dene(guncelle) }, calisan ? "Alınıyor…" : "EPİAŞ'tan güncelle"));
+  const ust = baslik("piyasa", "Piyasa fiyatları", oturum.giris && h("button", { class: "ana", disabled: !!calisan, onclick: u.dene(guncelle) }, calisan ? "Alınıyor…" : "EPİAŞ'tan güncelle"));
   const veri = (k) => { const d = S[k].map((x) => x ?? NaN); return gunler2 ? v.gunler.map((_, i) => ortalama(d.slice(24 * i, 24 * i + 24)) ?? NaN) : d; };
   const zaman = gunler2 ? v.gunler.map((g) => `${g.slice(8)}.${g.slice(5, 7)}`) : v.gunler.flatMap((g) => saatler.map((s) => `${g.slice(8)}.${g.slice(5, 7)} ${s}`));
   const fiyatlar = [["ptf", "PTF (GÖP)", RENK.koyu], ["gip", "GİP ortalaması", RENK.mavi], ["smf", "SMF", RENK.turuncu]].filter(([k]) => dolu(k)), miktar = [["gop_mwh", "GÖP"], ["gip_mwh", "GİP"]].filter(([k]) => dolu(k));
+  const donemVar = Object.values(ay.seriler).some((d) => sayilar(d).length > 0) || fiyatlar.length > 0;
   const fark = (() => { const d = S.gip.map((x, i) => x === null || S.ptf[i] == null ? null : x - S.ptf[i]); return ortalama(d); })();
-  return [ust, not("GÖP: gün öncesi piyasası, yarının satışı. GİP: gün içi piyasası, son saatlerdeki satış. SMF: dengeleme fiyatı."), calisan && h("p", { class: "bilgi" }, calisan), !oturum.giris && girisKarti(), await gunler(v), saatKarti(),
-    fiyatlar.length > 0 ? acilir("piyasa-donem", `${DONEM.find((d) => d[0] === gun)[1]}: PTF, GİP ve dengeleme fiyatı`, true, h("div", { class: "olculer", style: "margin-top:0" }, olcu("Ortalama PTF", yaz(ortalama(S.ptf)), "TL/MWh"), dolu("gip") && olcu("GİP ortalaması", yaz(ortalama(S.gip)), "TL/MWh"), fark !== null && olcu("GİP, PTF'den", `${fark < 0 ? "-" : "+"}${sayi(Math.abs(fark))}`, "TL/MWh"), dolu("smf") && olcu("SMF ortalaması", yaz(ortalama(S.smf)), "TL/MWh")),
-      zamanGrafikleri(zaman, [{ ad: gunler2 ? "Günlük ortalama fiyat" : "Saatlik fiyat", birim: "TL/MWh", basamak: 0, boy: 250, seriler: fiyatlar.map(([k, ad, renk]) => ({ ad, renk, veri: veri(k) })) }, ...miktar.map(([k, ad]) => ({ ad: `${ad} eşleşen miktar`, birim: gunler2 ? "MWh, saatlik ortalama" : "MWh", basamak: 0, boy: 120, seriler: [{ ad, renk: RENK.mavi, veri: veri(k) }] }))]).el)
+  const gercek = p && !p.sentetik;
+  return [ust, h("p", { id: "gop-durumu" }, h("b", {}, gopDurumu()), " Teklif 12:30'da kapanır."), calisan && h("p", { class: "bilgi" }, calisan), !oturum.giris && !gercek && girisKarti(),
+    yarinFiyati(v, p).eski && h("div", { class: "bilgi", id: "ptf-eski" }, `EPİAŞ kaydında yarının ${v.yarin.durum === "kesin" ? "kesin" : "ilk"} fiyatı var, projede yok. Aşağıdaki tablo ve planlar projedeki fiyatı kullanır. `, h("button", { onclick: u.dene(async () => { await projeyeYaz(); await u.ciz(); }) }, "EPİAŞ fiyatını projeye al")), ...await haftaKartlari(v.yarin.gun),
+    h("h2", { class: "bolum" }, "Geçmiş fiyatlar"), gerceklesen(ay), not("PTF: gün öncesi piyasasının (GÖP) fiyatı. GİP: gün içi piyasası, son saatlerdeki satış. SMF: dengeleme fiyatı."), await gunler(v), saatKarti(),
+    donemVar ? acilir("piyasa-donem", "PTF, GİP ve dengeleme fiyatı: grafik", false, donem, fiyatlar.length > 0 && h("div", { class: "olculer" }, olcu("Ortalama PTF", yaz(ortalama(S.ptf)), "TL/MWh"), dolu("gip") && olcu("GİP ortalaması", yaz(ortalama(S.gip)), "TL/MWh"), fark !== null && olcu("GİP, PTF'den", `${fark < 0 ? "-" : "+"}${sayi(Math.abs(fark))}`, "TL/MWh"), dolu("smf") && olcu("SMF ortalaması", yaz(ortalama(S.smf)), "TL/MWh")),
+      fiyatlar.length > 0 && zamanGrafikleri(zaman, [{ ad: gunler2 ? "Günlük ortalama fiyat" : "Saatlik fiyat", birim: "TL/MWh", basamak: 0, boy: 250, seriler: fiyatlar.map(([k, ad, renk]) => ({ ad, renk, veri: veri(k) })) }, ...miktar.map(([k, ad]) => ({ ad: `${ad} eşleşen miktar`, birim: gunler2 ? "MWh, saatlik ortalama" : "MWh", basamak: 0, boy: 120, seriler: [{ ad, renk: RENK.mavi, veri: veri(k) }] }))]).el)
       : (p?.sentetik || !p) && bilgi(p ? "Şu an uydurma fiyat geçmişi kullanılıyor. Gerçek fiyat için EPİAŞ'a bağlanın veya dosya seçin." : "Henüz gerçek fiyat yok. Simülasyon, örnek bir fiyat biçimiyle çalışır."),
-    dolu("ptf") && acilir("piyasa-saat-ort", "Günün hangi saati pahalı?", true, cubuk({ baslik: "Günün saatlerine göre ortalama", birim: "TL/MWh", etiketler: Array.from({ length: 24 }, (_, i) => String(i)), seriler: fiyatlar.map(([k, ad, renk]) => ({ ad, renk, veri: Array.from({ length: 24 }, (_, s) => ortalama(S[k].filter((_, i) => i % 24 === s)) ?? 0) })) })),
-    v.kalite && Object.keys(v.kalite).some(dolu) && kaliteKarti(v),
+    dolu("ptf") && acilir("piyasa-saat-ort", "Günün hangi saati pahalı?", false, cubuk({ baslik: "Günün saatlerine göre ortalama", birim: "TL/MWh", etiketler: Array.from({ length: 24 }, (_, i) => String(i)), seriler: fiyatlar.map(([k, ad, renk]) => ({ ad, renk, veri: Array.from({ length: 24 }, (_, s) => ortalama(S[k].filter((_, i) => i % 24 === s)) ?? 0) })) })),
+    v.kalite && Object.keys(v.kalite).some(dolu) && kaliteKarti(v), !oturum.giris && gercek && girisKarti(),
     oturum.giris && h("p", { class: "not" }, `EPİAŞ hesabı: ${oturum.kullanici}. `, h("button", { class: "sade", onclick: u.dene(async () => { oturum = await u.istek("epias_cikis"); u.ciz(); }) }, "Çıkış yap"))];
 }

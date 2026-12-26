@@ -10,23 +10,23 @@ const sonuclar = new Map(), kiyaslar = new Map(), uniteBilgisi = new Map();
 export const bagla = (uygulama) => { u = uygulama; };
 const iki = (x) => String(x).padStart(2, "0"), simdi = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 16), ekleGun = (iso, g) => new Date(Date.parse(iso.slice(0, 10) + "T00:00Z") + g * 864e5).toISOString().slice(0, 10);
 const gunAdi = (iso) => `${+iso.slice(8, 10)} ${aylar[+iso.slice(5, 7) - 1]}`, saatAdi = (iso) => iso.slice(11, 16), saatYaz = (x) => `${sayi(x, Number.isInteger(+x.toFixed(2)) ? 0 : 2)} saat`;
-const ADIMLAR = [15, 20, 30, 60], EN_COK_GUN = { 15: 2, 20: 3, 30: 5, 60: 7 };
-const MODLAR = {
+const ADIMLAR = [15, 20, 30, 60], EN_COK_GUN = { 15: 2, 20: 3, 30: 7, 60: 7 };
+export const MODLAR = {
   koruyucu: ["Koruyucu", "Makineyi yormaz.", ["Her ünite günde en çok 1 kez açılır", "Açılınca en az 4 saat çalışır, durunca en az 2 saat bekler", "Yalnız verimin iyi olduğu yüklerde çalışır (en iyisinin %95'i ve üstü)", "Açma kapama gideri kararda iki kat sayılır"]],
   dengeli: ["Dengeli", "Günlük işletme için.", ["Her ünite günde en çok 2 kez açılır", "Süreler, ünite kurallarında yazdığınız gibidir", "Ünitenin izin verdiğiniz bütün yüklerinde çalışabilir"]],
   agresif: ["Agresif", "Pahalı saatlerin peşinden gider.", ["Her ünite günde en çok 4 kez açılır", "Süreler, ünite kurallarında yazdığınız gibidir", "Ünitenin izin verdiğiniz bütün yüklerinde çalışabilir"]],
 };
 
-function ayar() {
-  const a = (tesis().optimizasyon ??= {});
+function ayar(i) {
+  const a = (tesis(i).optimizasyon ??= {});
   a.adim_dk ??= 15; a.gun ??= 2; a.mod ??= "dengeli"; a.kurallar ??= []; a.bugun ??= [];
   a.gun = Math.min(a.gun, EN_COK_GUN[a.adim_dk]);
   zaman ??= simdi();
   return a;
 }
-function girdi() {
-  const a = ayar(), dolu = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
-  return { ...planGirdisi(), optimizasyon: { zaman, adim_dk: a.adim_dk, gun: a.gun, mod: a.mod, baslatma: a.baslatma?.[a.mod] ?? null, en_cok_unite: a.en_cok_unite ?? null, kurallar: a.kurallar.map(dolu), bugun: a.bugun.map(dolu) } };
+function girdi(i = u.secili(), ek = {}) {
+  const a = ayar(i), dolu = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
+  return { ...planGirdisi(i), optimizasyon: { zaman, adim_dk: a.adim_dk, gun: a.gun, mod: a.mod, baslatma: a.baslatma?.[a.mod] ?? null, en_cok_unite: a.en_cok_unite ?? null, kurallar: a.kurallar.map(dolu), bugun: a.bugun.map(dolu), ...ek } };
 }
 // Saatlik gelen su da anahtardadır: yağış veya toplanma süresi değişince eski plan gösterilmez
 const anahtar = (g) => u.projeNo() + JSON.stringify(g);
@@ -36,17 +36,19 @@ async function uniteleriAl() {
   return uniteBilgisi.get(k);
 }
 // Saatlik yağış varsa gelen su da saatliktir; alınamazsa günlük tahmin kullanılır
-async function gonderilecek() {
-  const g = girdi();
-  try { const s = await saatlikAkis(); if (s) g.optimizasyon.saatlik = { zaman: s.zaman.map((z) => z.slice(0, 16)), gelen_m3s: s.gelen_m3s }; } catch { /* günlük su yeter */ }
+async function gonderilecek(i = u.secili(), ek = {}) {
+  const g = girdi(i, ek);
+  try { const s = await saatlikAkis(i); if (s) g.optimizasyon.saatlik = { zaman: s.zaman.map((z) => z.slice(0, 16)), gelen_m3s: s.gelen_m3s }; } catch { /* günlük su yeter */ }
   return g;
 }
+// Piyasa ekranı aynı kurallarla, kendi günü ve adımıyla çözer. Plan yarın başlar: "kaç saattir" bilgisi o ana taşınamaz
+export const haftaGirdisi = (i, ek) => gonderilecek(i, { ...ek, bugun: girdi(i).optimizasyon.bugun.map(({ sure_saat, ...x }) => x) });
 export const calistir = (tur) => u.dene(async () => {
   if (calisan) return;
   if (u.hataliMi()) throw new Error("Önce kırmızı kutuları düzeltin.");
-  const g = await gonderilecek(), k = anahtar(g), [islem, harita, metin] = tur === "plan" ? ["optimizasyon", sonuclar, "En kazançlı plan aranıyor"] : ["optimizasyon_kiyas", kiyaslar, "Üç işletme türü hesaplanıyor"];
+  const bekle = u.bekci(), g = await bekle(gonderilecek()), k = anahtar(g), [islem, harita, metin] = tur === "plan" ? ["optimizasyon", sonuclar, "En kazançlı plan aranıyor"] : ["optimizasyon_kiyas", kiyaslar, "Üç işletme türü hesaplanıyor"];
   calisan = tur; u.bildir(metin); u.ciz();
-  try { harita.set(k, await u.istek(islem, g)); if (tur === "plan") seciliGun = 0; u.bildir("Optimizasyon hazır."); }
+  try { harita.set(k, await bekle(u.istek(islem, g))); if (tur === "plan") seciliGun = 0; u.bildir("Optimizasyon hazır."); }
   finally { calisan = null; if (u.gorunum() === "optimizasyon") u.ciz(); }
 });
 

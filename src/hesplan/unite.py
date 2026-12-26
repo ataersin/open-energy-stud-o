@@ -34,6 +34,7 @@ from hesplan.uniteler import (
 )
 
 TEK_SEFERDE_ADIM = 240  # daha uzun dönem pencerelere bölünür
+KURALLI_EN_COK_ADIM = 336  # ünite kuralları pencereye bölünmeden çözülür: 30 dakikayla 7 gün
 PENCERE_ADIM, BINDIRME_ADIM = 120, 48
 KABA_NOKTA, SIK_NOKTA = 17, 65
 PARCA_PAYI = 1e-3  # bir parçada modelin gerçek gücü aşabileceği en büyük pay
@@ -66,13 +67,16 @@ def en_iyi_plan(
     `durum`: ünitelerin son saatleri; yoksa baştaki ünitelerin uzun süredir çalıştığı kabul edilir.
     `ayar`: çözücünün süre ve hassasiyet ayarı."""
     n = kaskat.santraller[0].adim_sayisi
-    if n > TEK_SEFERDE_ADIM and any(
+    kuralli = any(
         u.tek_izlenir
         for s in kaskat.santraller
         for u in (s.santral.makine and s.santral.makine.uniteler) or ()
-    ):
-        raise SenaryoHatasi(f"Ünite işletme kuralları en çok {TEK_SEFERDE_ADIM} adımda uygulanır")
-    if n <= TEK_SEFERDE_ADIM:
+    )
+    if kuralli and n > KURALLI_EN_COK_ADIM:
+        raise SenaryoHatasi(
+            f"Ünite işletme kuralları en çok {KURALLI_EN_COK_ADIM} adımda uygulanır"
+        )
+    if n <= TEK_SEFERDE_ADIM or kuralli:
         durum = durum or [_ilk_durum(s.santral) for s in kaskat.santraller]
         cozum = _unite_sec(kaskat, durum, None, ayar)
         if cozum is None:

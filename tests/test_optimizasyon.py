@@ -1,7 +1,7 @@
 """İşletme optimizasyonu (docs/kararlar/0057). Beklenen değerler elle veya buradaki bağımsız sayımla bulunur."""
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise, product
 
 import numpy as np
@@ -491,3 +491,58 @@ def test_saatlik_ve_gunluk_su_ayni_olcume_baglanir():
     # Çok eski ölçüm kullanılmaz
     eski = su | {"olcum_tarihi": "2026-06-01"}
     assert optimizasyon.isletme.su_tahmini(eski, gunler)["orta"] == pytest.approx([10.0])
+
+
+def _gecmis(son_gun):
+    """100 günlük geçmiş; fiyat hafta günü ve saatle değişir, küçük bir oynama da vardır."""
+    r, ilk = np.random.default_rng(3), son_gun - timedelta(days=99)
+    f = [
+        2000 + 100 * ((ilk.weekday() + g) % 7) + 40 * abs(12 - s) + r.normal(0, 60)
+        for g in range(100)
+        for s in range(24)
+    ]
+    return {"ilk_gun": f"{ilk:%Y-%m-%d}T00:00+03:00", "fiyat_tl_mwh": f}
+
+
+@pytest.mark.parametrize("fark", [-3, -1, 0])
+def test_haftalik_tablo_ile_plan_ayni_fiyati_kullanir(fark):
+    """Tablo 27 Aralık'ta başlar; geçmiş 3 gün eski, dünkü veya ilk günü de içeriyor olabilir."""
+    ilk = datetime(2026, 12, 27)
+    ptf = _gecmis(ilk + timedelta(days=fark))
+    t = optimizasyon.isletme.ptf_tablosu({"ptf": ptf, "ilk": "2026-12-27", "gun": 7})
+    assert [g["tarih"] for g in t["gunler"]] == [
+        f"{ilk + timedelta(days=i):%Y-%m-%d}" for i in range(7)
+    ]
+    assert [g["durum"] for g in t["gunler"]] == ["kesin" if fark == 0 else "tahmin"] + [
+        "tahmin"
+    ] * 6
+    assert t["eski_gun"] == max(0, -fark - 1)
+    assert t["gunler"][5]["tur"] != "Normal gün"  # 1 Ocak
+    if fark == 0:
+        assert t["gunler"][0]["fiyat"] == ptf["fiyat_tl_mwh"][-24:]
+        assert t["gunler"][0]["eminlik"] is None
+    g = girdi(zaman="2026-12-27T00:00", adim_dk=30, gun=7) | {"ptf": ptf}
+    r = optimizasyon.calistir(g)
+    assert len(r["adimlar"]) == 336
+    assert [x["ptf"] for x in r["saatler"]] == pytest.approx(
+        [x for d in t["gunler"] for x in d["fiyat"]]
+    )
+    # Kurallar gün sınırlarında da tutar: her gün en çok iki açılış
+    acilis = [x["zaman"][:10] for x in r["olaylar"] if x["tur"] == "basla" and x["unite"] == "U1"]
+    assert max(acilis.count(d) for d in acilis) <= 2
+
+
+def test_on_fiyat_kesin_sayilmaz():
+    ptf = _gecmis(datetime(2026, 12, 27)) | {"on_gun": "2026-12-27"}
+    g = optimizasyon.isletme.ptf_tablosu({"ptf": ptf, "ilk": "2026-12-27", "gun": 2})["gunler"]
+    assert (g[0]["durum"], g[0]["eminlik"], g[0]["fiyat"]) == (
+        "on",
+        None,
+        ptf["fiyat_tl_mwh"][-24:],
+    )
+
+    def kaynak(ilk):
+        return optimizasyon.isletme.fiyat_tahmini(ptf, None, ilk, 1)["kaynak"]
+
+    assert "27.12 fiyatı kesinleşmedi" in kaynak(date(2026, 12, 27))
+    assert "kesinleşmedi" not in kaynak(date(2026, 12, 26))

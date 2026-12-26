@@ -171,3 +171,14 @@ def test_olculer_elle():
     assert o["mae"] == 10 and o["rmse"] == 10 and o["sapma"] == -10 and o["goreli"] == 0.5
     assert o["mape"] == pytest.approx((8 * 0.05 + 16 * 0.1) / 24)
     assert o["pahali_saat"] == 1
+
+
+def test_dosya_ilk_fiyatin_isaretini_yalniz_o_gunun_tamamiyla_kaldirir():
+    eski = dosyalardan([("a.csv", csv_yap("2026-12-01", [100] * 48))]) | {"on_gun": "2026-12-02"}
+    for ilk, saat, isaret in (
+        ("2026-12-01", 24, "2026-12-02"),
+        ("2026-12-02", 23, "2026-12-02"),
+        ("2026-12-02", 24, None),
+    ):
+        r = dosyalardan([("b.csv", csv_yap(ilk, [90] * saat))], eski)
+        assert r["on_gun"] == isaret, (ilk, saat)
