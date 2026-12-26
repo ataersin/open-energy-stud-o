@@ -81,6 +81,12 @@ def sayfa(tarayici, tmp_path, monkeypatch, olcumler):
     monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path / "p"))
     monkeypatch.setenv("HESPLAN_CEVRIMDISI", "1")  # hava kendiliğinden istenmez
     monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ornek", lambda i: proje())
+
+    def baglanti_yok(*_, **__):
+        raise SenaryoHatasi("bağlantı yok")
+
+    # Sonuç, testin çalıştığı makinenin internetine ve o günün havasına bağlı olmamalı
+    monkeypatch.setattr(sunucu_modulu.cevrim_ici, "_getir", baglanti_yok)
     # Kapanış süren hesapları bekler; çözücü çalışırken Python kapanırsa süreç çöker
     monkeypatch.setattr(Sunucu, "daemon_threads", False)
     s = Sunucu()
@@ -1225,8 +1231,8 @@ def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
     # Üstteki haftalık yağış kartının da göstergeleri var
     kar = main.locator(".kpi", has_text="Dağda bekleyen kar")
     expect(kar).to_contain_text("Olağanın %80 kadarı (100 mm)")
-    expect(main.locator(".kpi")).to_contain_text("21")  # 7 gün x 3 mm yağmur
-    expect(main.locator(".kpi")).to_contain_text("Mevsim normalinin %150 kadarı")
+    expect(kar).to_contain_text("21")  # 7 gün x 3 mm yağmur
+    expect(kar).to_contain_text("Mevsim normalinin %150 kadarı")
     assert istekler[0]["hava"] is None and istekler[0]["enlem"] == 38.5
     satirlar = main.locator("#yagmur-tablo tbody tr")
     expect(satirlar).to_have_count(istekler[0]["gun"])
