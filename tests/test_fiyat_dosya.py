@@ -234,8 +234,32 @@ def test_denemede_o_gun_bilinmeyen_ileri_veri_gorulmez():
     for d in g.saatlik.values():
         d[151:] = 1e6
     for k, x in enumerate(g.erken["ruzgar"]):
-        x[:150] = x[151 + k :] = -1e6
+        x[151 + k :] = 1e6
     np.testing.assert_allclose(fiyat.ileri_birlesim(fiyat._kes(g, 150), 7), once)
+
+
+def test_uzak_gun_ayari_kesitten_sonrasini_gormez():
+    """100 gün, uzak tahmin 0, 2, 0, 2...: hedef ilk 51 gün hep 100, sonra tahminle aynı yönde 0, 200, 0, 200...
+    50. günde (yarın dahil 51 gün bilinir) eğim 0'dır, 2 tahmini 100 eder. Bütün günlerle eğim yaklaşık
+    100 x 50/100 = 50 olur, aynı tahmin 150 eder."""
+    x = np.tile([0.0, 2.0], 54)[:, None] + np.zeros(24)
+    y = np.r_[np.full(51, 100.0), np.tile([200.0, 0.0], 25)][:, None] + np.zeros(24)
+    g = fiyat.Gecmis(
+        datetime(2025, 1, 1, tzinfo=TR),
+        np.full((100, 24), 50.0),
+        saatlik={"ruzgar": y},
+        erken={"ruzgar": np.array([x] * 7)},
+    )
+    u = fiyat._ileri_veri(fiyat._kes(g, 50), 7)["ruzgar"]
+    np.testing.assert_allclose(u[51:57], 100)
+    np.testing.assert_allclose(fiyat._ileri_veri(g, 7)["ruzgar"][101], 150, atol=2)
+    y[51:] = 9999  # sonradan öğrenilenler değişse de o günün verisi değişmez
+    np.testing.assert_array_equal(fiyat._ileri_veri(fiyat._kes(g, 50), 7)["ruzgar"], u)
+    # 41 ortak günle ayar yapılamaz: uzak günler bilinmiyor sayılır ve eksik diye bildirilir
+    kisa = fiyat._kes(g, 40)
+    assert np.isnan(fiyat._ileri_veri(kisa, 7)["ruzgar"][41:]).all()
+    assert fiyat._arsiv_eksik(kisa, 7) == ["ruzgar"] and fiyat._arsiv_eksik(kisa, 1) == []
+    assert fiyat._arsiv_eksik(fiyat._kes(g, 41), 7) == []
 
 
 def test_ileri_yuk_gecen_haftadan_uzatilir():
@@ -257,3 +281,25 @@ def test_pahali_saat_geliri():
     tahmin = gercek.copy()
     tahmin[0, 0, :4], tahmin[0, 0, 20:] = 0, 200
     assert fiyat._pahali_gelir(gercek, gercek - tahmin) == pytest.approx((12 * 100 + 4 * 50) / 1600)
+
+
+def test_pahali_saat_geliri_gun_gun_olculur(monkeypatch):
+    """Gerçek: 1. gün hep 100; 2. gün 8 saat 90, kalanı 10. En iyi günde 8 saatle 800 + 720 = 1520.
+    Kötü tahmin 2. günün son 8 saatini seçer: 800 + 80 = 880. İki günün en pahalı 16 saati seçilseydi fark
+    görünmezdi."""
+    gercek = np.array([[100.0] * 24, [90.0] * 8 + [10.0] * 16])
+    kotu = np.array([[100.0] * 24, [0.0] * 8 + [10.0] * 8 + [95.0] * 8])
+    assert fiyat._pahali_gelir(gercek[None], (gercek - kotu)[None]) == pytest.approx(880 / 1520)
+    assert fiyat._pahali_gelir(gercek[None], 0 * gercek[None]) == 1
+
+    # Ortalamada daha az yanılan ama pahalı saatleri kaçıran ileri yöntem elenir
+    g = gecmis_kur(ileri_piyasa())
+    g.fiyat[:] = [90.0] * 8 + [10.0] * 16
+    kaydirilmis = np.tile([70.0] * 8 + [10.0] * 8 + [75.0] * 8, (7, 1))  # ortalama sapma 28,3
+    dogru_sira = np.tile([190.0] * 8 + [110.0] * 16, (7, 1))  # ortalama sapma 100, sıra doğru
+    for ad in fiyat.YONTEMLER:
+        t = kaydirilmis if ad == "ileri" else dogru_sira
+        monkeypatch.setitem(fiyat.YONTEMLER, ad, (ad, lambda g, gun, t=t: t[:gun]))
+    r = tahmin_et(g, 7)
+    assert r["ileri"]["mae"] < r["ileri"]["onsuz"] and not r["ileri"]["secildi"]
+    assert r["ileri"]["gelir"] == pytest.approx(80 / 720) and r["ileri"]["gelir_onsuz"] == 1

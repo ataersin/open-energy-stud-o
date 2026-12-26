@@ -336,14 +336,10 @@ def _ek_veriler(veri: dict, son_fiyat: str, bugun: date) -> dict:
     diziler["gunes"] = _kesintisiz(hava.get("gunes", {}))
     sonuc, ilk_tahmin = {}, date.fromisoformat(son_fiyat) + timedelta(days=1)
     yarin = (bugun + timedelta(days=1)).isoformat()
-    for ad, d in diziler.items():
-        erken = None
-        if ad != "yuk" and d:
-            # Yarından sonrası daha uzak tahmindir: ayrı tutulur ki denemede yarınki kadar iyi sanılmasın
-            yakin = {g: v for g, v in d.items() if g <= yarin}
-            if yakin and (erken := ulke_hava.ileri_gunler(yakin, ad, hava, ilk_tahmin, bugun)):
-                d = yakin
-        if d:
+    for ad, hepsi in diziler.items():
+        # Yarından sonrası daha uzak tahmindir: ayrı tutulur ki denemede yarınki kadar iyi sanılmasın
+        if d := {g: v for g, v in hepsi.items() if g <= yarin}:
+            erken = ad != "yuk" and ulke_hava.ileri_gunler(d, ad, hava, ilk_tahmin, bugun)
             sonuc[ad] = {
                 "ilk_gun": f"{min(d)}T00:00+03:00",
                 "degerler": [x for g in sorted(d) for x in d[g]],

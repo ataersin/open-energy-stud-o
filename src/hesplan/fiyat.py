@@ -26,6 +26,7 @@ AZAMI_FIYAT_TL_MWH = 4500  # EPDK kararı 14459, 4 Nisan 2026'dan beri; kullanı
 # Bütün saatler modelinin (gün, ceza) çiftleri; seçimi docs/kararlar/0055'te
 GENIS_PENCERELER = ((56, 0.3), (84, 0.3), (180, 0.1), (364, 0.05), (500, 0.03))
 ILERI_GUN = 7  # rüzgâr ve güneş en çok bu kadar gün ilerisi için alınır
+UZAK_AYAR_GUN = (42, 140)  # uzak günün tahminini ayarlamak için en az ve en çok ortak gün
 ILERI_GELIR_PAYI = 0.005  # ileri veri, pahalı saatlerin gelirini bundan çok düşürüyorsa kullanılmaz
 EK_GECIKME = (0, 1, 7)  # yük, rüzgâr ve güneş tahmininin o günkü, dünkü ve geçen haftaki değeri
 SAATLIK_ADI = {"yuk": "Yük tahmini", "ruzgar": "Rüzgâr tahmini", "gunes": "Güneş tahmini"}
@@ -55,7 +56,7 @@ class Gecmis:
     # Bilinmeyen gün nan'dır.
     saatlik: dict[str, np.ndarray] = field(default_factory=dict)
     # Aynı verilerin daha erken yapılmış tahminleri: k x gün x 24. k. sıra, tahminin k. gününü (sıfırdan)
-    # tahminin yapıldığı gün bilinen hâliyle verir. Geçmişteki deneme de ileri günleri buradan okur.
+    # tahminin yapıldığı gün bilinen hâliyle, ham olarak verir. Geçmişteki deneme de ileri günleri buradan okur.
     erken: dict[str, np.ndarray] = field(default_factory=dict)
 
     @property
@@ -873,6 +874,33 @@ def _yuk_uzat(x: np.ndarray, ilk: datetime, son: int) -> np.ndarray:
     return sonuc
 
 
+def _uzak_ayar(hedef: np.ndarray, erken: np.ndarray):
+    """Uzak günün ham tahminini modelin öğrendiği seriye çeviren doğru: (tahmin ort., hedef ort., eğim).
+
+    Uzak günün tahmini daha az tutar; olduğu gibi kullanılsa model ona yarınınki kadar güvenir. Eğim, saat
+    ortalamasından sapmanın geçmişte ne kadar tuttuğudur (en küçük kareler). `hedef` tahminin yapıldığı gün
+    bilinen günlerde biter; sonraki günlere bakılmaz. Ortak gün yetmiyorsa None."""
+    m = min(len(hedef), len(erken))
+    ortak = np.flatnonzero(np.isfinite(hedef[:m] + erken[:m]).all(axis=1))[-UZAK_AYAR_GUN[1] :]
+    if len(ortak) < UZAK_AYAR_GUN[0]:
+        return None
+    a, y = erken[ortak], hedef[ortak]
+    a_ort, y_ort = a.mean(axis=0), y.mean(axis=0)
+    egim = ((a - a_ort) * (y - y_ort)).sum() / max(((a - a_ort) ** 2).sum(), 1e-12)
+    return a_ort, y_ort, max(0.0, float(egim))
+
+
+def _arsiv_eksik(g: Gecmis, gun: int) -> list[str]:
+    """Uzak günlerin tahmini, geçmişte ne kadar tuttuğu ölçülemediği için kullanılamayan veriler."""
+    n = len(g.fiyat)
+    return [
+        ad
+        for ad, e in g.erken.items()
+        if (x := g.saatlik.get(ad)) is not None
+        and any(_uzak_ayar(x, e[k]) is None for k in range(max(0, len(x) - n), min(gun, len(e))))
+    ]
+
+
 def _ileri_veri(g: Gecmis, gun: int) -> dict[str, np.ndarray]:
     """Saatlik verilerin tahmin günlerine uzatılmış hâli. Yalnız o gün bilinenler kullanılır."""
     n, sonuc = len(g.fiyat), {}
@@ -884,8 +912,10 @@ def _ileri_veri(g: Gecmis, gun: int) -> dict[str, np.ndarray]:
         uzun[: len(x)] = x[: n + gun]
         if ad in g.erken:
             for i in range(max(n, len(x)), n + min(gun, len(g.erken[ad]))):
-                if i < g.erken[ad].shape[1]:
-                    uzun[i] = g.erken[ad][i - n, i]
+                e = g.erken[ad][i - n]
+                if i < len(e) and (ayar := _uzak_ayar(x, e)):
+                    a_ort, y_ort, egim = ayar
+                    uzun[i] = np.maximum(0, y_ort + egim * (e[i] - a_ort))
         sonuc[ad] = uzun
     return sonuc
 
@@ -935,11 +965,12 @@ def _kes(g: Gecmis, n: int) -> Gecmis:
 
 
 def _pahali_gelir(gercek: np.ndarray, hata: np.ndarray) -> float | None:
-    """Günde 8 saatlik suyu tahminin en pahalı bulduğu saatlerde satanın geliri / fiyatı bilenin geliri."""
-    adet, n = KARNE_SAAT * gercek.shape[1], len(gercek)
-    y, t = gercek.reshape(n, -1), (gercek - hata).reshape(n, -1)
-    en_iyi = float(np.sort(y, axis=1)[:, -adet:].sum())
-    alinan = float(np.take_along_axis(y, np.argsort(t, axis=1)[:, -adet:], axis=1).sum())
+    """Her gün 8 saatlik suyu, o günün tahminde en pahalı saatlerinde satanın geliri / fiyatı bilenin geliri.
+
+    Su günden güne aktarılmaz: karnedeki ölçüyle aynıdır."""
+    y, t = gercek.reshape(-1, 24), (gercek - hata).reshape(-1, 24)
+    en_iyi = float(np.sort(y, axis=1)[:, -KARNE_SAAT:].sum())
+    alinan = float(np.take_along_axis(y, np.argsort(t, axis=1)[:, -KARNE_SAAT:], axis=1).sum())
     return alinan / en_iyi if en_iyi > 0 else None
 
 
@@ -1013,6 +1044,8 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
             "onsuz": mae["birlesim"],
             "gelir": gelir["ileri"],
             "gelir_onsuz": gelir["birlesim"],
+            # Rüzgâr veya güneşin uzak günleri, o tarihte ölçülemediği için kullanılmadan yapılan denemeler
+            "eksik_deneme": sum(bool(_arsiv_eksik(_kes(g, k), ufuk_gun)) for k in kesimler),
         }
         if not secilebilir:  # ortalamada yakın ama pahalı saatleri kaçırıyor: planı kötüleştirir
             del mae["ileri"], hatalar["ileri"]
@@ -1053,6 +1086,7 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
         "basit_mae": mae.get("benzer_gun"),
         # 7 günlük yük, rüzgâr ve güneş aynı yönteme ne kazandırdı? Kazandırmıyorsa seçilmez
         "ileri": ileri and ileri | {"secildi": secilen == "ileri"},
+        "ileri_eksik": _arsiv_eksik(g, ufuk_gun),
         "p10": None,
         "p90": None,
         "kapsama": None,

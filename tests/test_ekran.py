@@ -3618,6 +3618,7 @@ def test_piyasa_ileri_veri_ise_yaradiysa_soylenir(sayfa):
                 "degerler": functools.reduce(operator.iadd, saatlik[: gun + 1], []),
                 "erken": {
                     "ilk_gun": ilk,
+                    "arsiv_gun": gun + 1,
                     "degerler": [functools.reduce(operator.iadd, saatlik, [])] * 7,
                 },
             }
@@ -3635,6 +3636,15 @@ def test_piyasa_ileri_veri_ise_yaradiysa_soylenir(sayfa):
         r"hatayı ([\d.]+) TL/MWh yerine ([\d.]+) TL/MWh yaptı", nasil.inner_text()
     ).groups()
     assert int(sonra.replace(".", "")) < int(once.replace(".", "")) / 2
+    expect(nasil).not_to_contain_text("en az 42 gün gerekli")
+    # Eski tahminlerin arşivi yoksa uzak günler kullanılmaz ve bu söylenir
+    ptf["saatlik"]["ruzgar"]["erken"]["degerler"] = [[None] * (24 * len(saatlik))] * 7
+    ptf["saatlik"]["ruzgar"]["erken"]["arsiv_gun"] = 0
+    sayfa.evaluate(
+        """async (v) => { const u = (await import("./uygulama.js")).ortak; u.degistir((p) => { p.ptf = v; }); await u.ciz(); }""",
+        ptf,
+    )
+    expect(nasil).to_contain_text("eski tahminlerden en az 42 gün gerekli")
 
 
 def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa, tmp_path):

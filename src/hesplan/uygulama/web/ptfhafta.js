@@ -35,9 +35,10 @@ const fiyatRengi = (x, a, b) => { const o = b > a ? 2 * (x - a) / (b - a) - 1 : 
 // Yük, rüzgâr ve güneş tahmininin tabloda nasıl kullanıldığı
 function ekVeri(t) {
   const x = t.ileri, fark = x && ` Geçmiş denemelerde bu, hatayı ${birimli(x.onsuz, "TL/MWh")} yerine ${birimli(x.mae, "TL/MWh")} yaptı.`;
-  if (x?.secildi) return `Tüketim, rüzgâr ve güneş tahmini yalnız yarın için değil, bilindiği kadar sonraki günler için de kullanıldı. Yarından sonraki tüketim, geçen haftanın aynı gününden bulunur; uzak günün rüzgârı ve güneşi, geçmişte tuttuğu kadar hesaba katılır.${fark}`;
+  const eksik = t.ileri_eksik?.length ? " Rüzgâr ve güneşin sonraki günleri henüz kullanılamıyor: ne kadar tuttuklarını ölçmek için eski tahminlerden en az 42 gün gerekli." : x?.eksik_deneme ? ` ${sayi(x.eksik_deneme)} denemede eski tahminler yetmediği için sonraki günlerin rüzgârı ve güneşi kullanılamadı.` : "";
+  if (x?.secildi) return `Tüketim, rüzgâr ve güneş tahmini yalnız yarın için değil, bilindiği kadar sonraki günler için de kullanıldı. Yarından sonraki tüketim, geçen haftanın aynı gününden bulunur; uzak günün rüzgârı ve güneşi, geçmişte tuttuğu kadar hesaba katılır.${fark}${eksik}`;
   if (!t.kullanilan_ek.some((k) => ["yuk", "ruzgar", "gunes"].includes(k))) return "Tüketim, rüzgâr ve güneş tahmini yok; yalnız fiyat geçmişine bakıldı. EPİAŞ hesabı bağlanınca bunlar da gelir.";
-  return `Yarın için tüketim, rüzgâr ve güneş tahmini de kullanıldı. ${x ? "Bunların 7 günlük hâli de denendi ama sizin fiyat geçmişinizde işe yaramadı; bu yüzden sonraki günlerde yalnız fiyat geçmişine bakılır." : "Sonraki günlerde bunlar bilinmediği için yalnız fiyat geçmişine bakılır; bu yüzden eminlik azalır."}`;
+  return `Yarın için tüketim, rüzgâr ve güneş tahmini de kullanıldı. ${x ? "Bunların 7 günlük hâli de denendi ama sizin fiyat geçmişinizde işe yaramadı; bu yüzden sonraki günlerde yalnız fiyat geçmişine bakılır." : "Sonraki günlerde bunlar bilinmediği için yalnız fiyat geçmişine bakılır; bu yüzden eminlik azalır."}${eksik}`;
 }
 async function tabloAl(p, ilk) {
   const k = JSON.stringify([p, ilk]);

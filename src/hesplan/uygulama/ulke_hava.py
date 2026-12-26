@@ -22,10 +22,9 @@ ILK_GUN = date(2024, 1, 15)  # önceki tahminlerin arşivi Ocak 2024'te başlar
 GUN = 520  # fiyat modelinin en uzun penceresine yeter
 YENILE_GUN = 3
 ILERI_GUN = 7
-ERKEN_GUN = (
-    140  # kaç günün 2-7 gün önceden yapılmış tahmini saklanır; fiyat denemesi son 127 güne bakar
-)
-AYAR_EN_AZ_GUN = 42
+# Kaç günün 2-7 gün önceden yapılmış tahmini saklanır: fiyat denemesi son 127 güne bakar; en eski denemenin de
+# öncesinde, uzak tahminin ne kadar tuttuğunu ölçecek 42 gün bulunmalı
+ERKEN_GUN = 180
 # (enlem, boylam, kurulu güçteki yaklaşık pay); paylar varsayımdır, modeli kabaca yönlendirir
 GUNES = (
     (37.8, 32.6, 0.25),  # Konya ovası
@@ -118,43 +117,27 @@ def _erken_guncelle(veri: dict, tur: str, sorgu: dict, bugun: date) -> None:
         kayit[str(n)] = {g: v for g, v in sorted(hepsi.items()) if g >= en_eski}
 
 
-def ileri_gunler(hedef: dict, tur: str, hava: dict, ilk_tahmin: date, bugun: date) -> dict | None:
-    """Fiyat tahmininin 1-7. günleri için rüzgâr veya güneş, tahminin yapıldığı gün bilinen hâliyle.
+def ileri_gunler(hedef: dict, tur: str, hava: dict, ilk_tahmin: date, bugun: date) -> dict:
+    """Fiyat tahmininin 1-7. günleri için rüzgâr veya güneş, tahminin yapıldığı gün bilinen ham hâliyle.
 
-    `hedef`, modelin öğrendiği seridir (EPİAŞ rüzgârı veya bir gün önceki hava tahmini). Uzak günün hava
-    tahmini daha az tutar; olduğu gibi kullanılsa model ona yarınınki kadar güvenir. Bu yüzden her uzaklık
-    için, saat ortalamasından sapma son günlerde hedefe uyan oranla küçültülür (en küçük kareler)."""
+    `hedef`, modelin öğrendiği seridir (EPİAŞ rüzgârı veya bir gün önceki hava tahmini); yarının tahmini odur.
+    Ham tahmin, her denemede yalnız o güne kadarki günlerle ayarlanır (`fiyat._uzak_ayar`). `arsiv_gun`,
+    bugün bunun için elde olan ortak gün sayısıdır."""
     erken, fark = hava.get("erken", {}).get(tur, {}), max(1, (ilk_tahmin - bugun).days)
-    ilk = min((min(g) for g in erken.values() if g), default=None)
-    if ilk is None:
-        return None
+    ilk = min((min(g) for g in erken.values() if g), default=ilk_tahmin.isoformat())
     gunler = [
         (date.fromisoformat(ilk) + timedelta(days=i)).isoformat()
         for i in range((ilk_tahmin - date.fromisoformat(ilk)).days + ILERI_GUN)
     ]
-    sonuc = []
-    for uzak in range(fark, ILERI_GUN + 1):
-        if uzak == 1:
-            sonuc.append([v for g in gunler for v in hedef.get(g) or [None] * 24])
-            continue
-        x = erken.get(str(uzak), {})
-        ortak = [g for g in x if g in hedef and g <= bugun.isoformat()]
-        if len(ortak) < AYAR_EN_AZ_GUN:
-            return None
-        a, y = np.array([x[g] for g in ortak]), np.array([hedef[g] for g in ortak], float)
-        a_ort, y_ort = a.mean(axis=0), y.mean(axis=0)
-        egim = max(
-            0.0, float(((a - a_ort) * (y - y_ort)).sum() / max(((a - a_ort) ** 2).sum(), 1e-12))
-        )
-        hane = 0 if y.max() > 100 else 3
-        satir = []
-        for g in gunler:
-            v = [None] * 24
-            if g in x:
-                v = np.round(np.maximum(0, y_ort + egim * (np.array(x[g]) - a_ort)), hane).tolist()
-            satir += v
-        sonuc.append(satir)
-    return {"ilk_gun": f"{gunler[0]}T00:00+03:00", "degerler": sonuc}
+    uzaklar = range(fark, ILERI_GUN + 1)
+    seriler = [hedef if u == 1 else erken.get(str(u), {}) for u in uzaklar]
+    return {
+        "ilk_gun": f"{gunler[0]}T00:00+03:00",
+        "degerler": [[v for g in gunler for v in x.get(g) or [None] * 24] for x in seriler],
+        "arsiv_gun": min(
+            len(erken.get(str(u), {}).keys() & hedef.keys()) for u in uzaklar if u > 1
+        ),
+    }
 
 
 def coz(yanit, tur: str, bugun: date) -> dict[str, list[float]]:

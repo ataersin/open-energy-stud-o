@@ -271,6 +271,7 @@ def ptf_tablosu(g: dict) -> dict:
         "deneme_sayisi",
         "kullanilan_ek",
         "ileri",
+        "ileri_eksik",
     )
     return {
         "gunler": gunler,
