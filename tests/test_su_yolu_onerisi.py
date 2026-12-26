@@ -262,3 +262,17 @@ def test_dar_tunel_hicbir_adayda_uygun_sayilmaz():
     g["santral"]["makine"]["isale_capi_m"] = 2.0  # denenen en küçük debi 20 m3/s: 6,4 m/s
     with pytest.raises(f.YolSigmaz, match="tünel dar"):
         f.tasarim(g)
+
+
+def test_borusu_yazilmamis_projede_tunelin_kaybi_sayilir():
+    # 4 m tünel, 5 km, 60 m3/s: hız 4,77 m/s uygun, kayıp 21 m; sınır 100 m düşünün %10'u
+    g = girdi(60, 100, None, 40, boru_capi_m=None, isale_capi_m=4.0, isale_boyu_m=5000.0)
+    assert boru_kaybi_m(60, 4, 5000, 1.0, 0.0) == pytest.approx(20.96, rel=0.01)
+    r = f.tasarim(g)
+    assert not r["simdiki_uyar"] and r["simdiki"]
+    debiler = {n["debi_m3s"] for n in [*r["noktalar"], r["en_iyi"]]}
+    assert debiler  # kayıp debinin karesiyle: 60 x (10 / 20,96)^0,5 = 41,4 m3/s'ye kadar uygun
+    assert max(debiler) <= 41.5 and 40 in debiler
+    # Baraj alçalınca sınır da küçülür: 40 m3/s'de kayıp 9,3 m, 50 m düşüde olmaz
+    o = f._oku(g)
+    assert f.sinira_uyar(o, 40, None) and not f.sinira_uyar(o | {"brut": 50}, 40, None)

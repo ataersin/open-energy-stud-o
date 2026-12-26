@@ -237,15 +237,20 @@ def en_dar(sart, alt: float, ust: float) -> float | None:
 
 
 def tunel_uyar(o: dict, debi: float) -> bool:
+    """Tünel tek başına hız ve toplam kayıp sınırını aşmıyor; tünel yoksa hep doğru."""
     cap = o["isale"][0]
-    return not cap or 4 * debi / math.pi / cap**2 <= EN_COK_TUNEL_HIZI_M_S + 1e-9
+    return not cap or (
+        4 * debi / math.pi / cap**2 <= EN_COK_TUNEL_HIZI_M_S + 1e-9
+        and _isale_kaybi(o, debi) <= EN_COK_KAYIP * o["brut"] + 1e-9
+    )
 
 
 def sinira_uyar(o: dict, debi: float, cap: float | None) -> bool:
     """Önerilebilen su yolu: boruda hız en çok 7 m/s, tünelde 5 m/s, toplam kayıp düşünün en çok %10'u (0061).
-    Borunun çapı veya boyu yazılmadıysa yalnız tünelin hızına bakılır."""
+    Borunun çapı veya boyu yazılmadıysa tünelin hızına, tünel ile elle yazılan boru kaybının toplamına bakılır."""
     if not cap or not o["boy"]:
-        return tunel_uyar(o, debi)
+        kayip = _boru_kaybi(o, debi, None) if o["isale"][0] else 0.0
+        return tunel_uyar(o, debi) and kayip <= EN_COK_KAYIP * o["brut"] + 1e-9
     hiz = 4 * debi / o["adet"] / math.pi / cap**2
     return (
         tunel_uyar(o, debi)
@@ -1044,14 +1049,15 @@ def tasarim(g: dict) -> dict:
                 }
             caplar = {c for c in caplar | {sinir_capi(o, d)} if c and sinira_uyar(o, d, c)}
         else:
-            caplar = {None} if tunel_uyar(o, d) else set()
+            caplar = {None} if sinira_uyar(o, d, None) else set()
         noktalar += [
             n for c in sorted(caplar, key=lambda x: x or 0) if (n := npv(d, c, tarama, o, g))
         ]
     if not noktalar:
         if planlar and not any(tunel_uyar(o, d) for d in planlar):
             raise YolSigmaz(
-                f"Yazılan tünel dar: denenen her debide su {EN_COK_TUNEL_HIZI_M_S:g} m/s'den hızlı akıyor. "
+                f"Yazılan tünel dar: denenen her debide hız {EN_COK_TUNEL_HIZI_M_S:g} m/s'yi veya "
+                f"kayıp düşünün %{100 * EN_COK_KAYIP:g} sınırını aşıyor. "
                 "Tünel çapını büyütün veya boru önerisini yeniden çalıştırın"
             )
         raise SenaryoHatasi(

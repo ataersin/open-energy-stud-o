@@ -65,6 +65,6 @@ karekök kuralı kabuldür, kaynağı yoktur. Bunlar ön inceleme içindir, tekl
   değiştirmez, yarım MW'lık santrale yüksek baraj önerilmez. Bu sınırlar kabuldür.
 - Türbin tipi düşüye göre seçilir; ünite debisi o tipe uymuyorsa uyanların en verimlisi alınır.
 - Tasarım taraması bulunan boyutta 1-4 üniteyi de dener. Hızı 7 m/s'yi (tünelde 5 m/s'yi) veya kaybı %10'u geçen su yolu aday olmaz;
-  kullanıcının şimdiki borusu sınırı aşıyorsa yalnız kıyas içindir ve ekran bunu yazar.
+  borusu yazılmamış projede tünelin kaybı yine sayılır. Kullanıcının şimdiki borusu sınırı aşıyorsa yalnız kıyas içindir ve ekran bunu yazar.
 - Baraj yüksekliği taramasında sınır her yüksekliğin kendi düşüsüyle yeniden denetlenir: düşü azalınca boru gerekiyorsa genişler,
   sınıra uyan çap yoksa o yükseklik atlanır.

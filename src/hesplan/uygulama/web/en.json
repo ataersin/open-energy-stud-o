@@ -1274,7 +1274,7 @@
 "Yatırımın krediyle ödenen kısmı": "Share of investment financed by loan",
 "Yavaş": "Slow",
 "Yazdığınız aylık ortalamalar, mevsim normali sayıldı": "Your monthly means, taken as the seasonal normal",
-"Yazılan tünel dar: denenen her debide su # m/s'den hızlı akıyor. Tünel çapını büyütün veya boru önerisini yeniden çalıştırın": "The tunnel is too narrow: water runs faster than # m/s at every flow tried. Widen the tunnel or run the pipe recommendation again",
+"Yazılan tünel dar: denenen her debide hız # m/s'yi veya kayıp düşünün %# sınırını aşıyor. Tünel çapını büyütün veya boru önerisini yeniden çalıştırın": "The tunnel is too narrow: at every flow tried the speed exceeds # m/s or the loss exceeds #% of the head. Widen the tunnel or run the pipe recommendation again",
 "Yazıldı": "Written",
 "Yağmur": "Rain",
 "Yağmur ne kadar sonra gelir?": "How late does the rain arrive?",
