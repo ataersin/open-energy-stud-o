@@ -425,6 +425,52 @@ def hava_coz(veri: dict) -> dict:
         raise SenaryoHatasi("Hava tahmini beklenen biçimde gelmedi") from None
 
 
+SAATLIK_GECMIS_GUN, SAATLIK_ILERI_GUN = 7, 8  # bugün ileriye sayılır
+
+
+def hava_saatlik(enlem: float, boylam: float) -> dict:
+    """Son 7 gün, bugün ve gelecek 7 gün: saatlik yağış (mm) ve sıcaklık, üç modelin ortalaması."""
+    sorgu = {
+        "latitude": round(enlem, 3),
+        "longitude": round(boylam, 3),
+        "hourly": "precipitation,temperature_2m",
+        "past_days": SAATLIK_GECMIS_GUN,
+        "forecast_days": SAATLIK_ILERI_GUN,
+        "timezone": "Europe/Istanbul",
+        "models": ",".join(MODELLER),
+    }
+    adres = f"{HAVA}?{urllib.parse.urlencode(sorgu)}"
+    return saatlik_coz(json.loads(_getir(adres, "Saatlik hava tahmini")))
+
+
+def saatlik_coz(veri: dict) -> dict:
+    try:
+        g = veri["hourly"]
+        n = len(g["time"])
+
+        def ortalama(ad):
+            d = [v for a, v in g.items() if a.startswith(ad)]
+            if not d or any(len(v) != n for v in d):
+                raise ValueError
+            saatler = [[v[i] for v in d if v[i] is not None] for i in range(n)]
+            return [round(sum(x) / len(x), 2) if x else None for x in saatler]
+
+        yagis, sicaklik = ortalama("precipitation"), ortalama("temperature_2m")
+        # Uzak günlerde modeller biter; son bilinen saatten sonrası atılır
+        while n and yagis[n - 1] is None:
+            n -= 1
+        n -= n % 24
+        if not n:
+            raise ValueError
+        return {
+            "zaman": [z[:16] for z in g["time"][:n]],
+            "yagis_mm": yagis[:n],
+            "sicaklik": sicaklik[:n],
+        }
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise SenaryoHatasi("Saatlik hava tahmini beklenen biçimde gelmedi") from None
+
+
 def nehir_tahmini(
     enlem: float, boylam: float, beklenen_m3s: float | None = None, hucre: dict | None = None
 ) -> dict:

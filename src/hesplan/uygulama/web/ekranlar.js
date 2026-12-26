@@ -34,6 +34,12 @@ export function konular(kimlik, liste) {
 export const olcu = (ad, deger, birim = "") => h("div", {}, h("span", {}, ad), h("b", {}, deger), " " + birim);
 export const debiYaz = (q) => q === 0 ? "0" : olcuDeger(q, "m³/s", q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
 export const kart = (baslik, ...ic) => h("section", { class: "kart" }, baslik && h("h2", {}, baslik), ...ic);
+// Başlığına tıklanınca açılıp kapanan kart; durumu program açık kaldıkça hatırlanır
+const kartHali = new Map();
+export const acilir = (id, baslik, acik, ...ic) => {
+  const d = h("details", { class: "kart acilir", id, open: kartHali.get(id) ?? acik, ontoggle: () => kartHali.set(id, d.open) }, h("summary", {}, h("h2", {}, baslik)), ...ic);
+  return d;
+};
 export const not = (metin) => h("p", { class: "not" }, metin);
 export const bilgi = (metin) => h("p", { class: "bilgi" }, metin);
 export function baslik(simge, ad, ...sag) { return h("div", { class: "ust" }, h("h1", {}, ad), p().santraller.length > 1 && h("span", { class: "not" }, santral().ad), h("div", { class: "sag ust" }, ...sag)); }
@@ -290,10 +296,12 @@ function akisKaynagi(t) {
 }
 function akisNasil(d, t) {
   const a = d?.akis, tur = akisKaynagi(t), adim = (b, m) => h("li", {}, h("b", {}, b + " "), m), kat = t.akis_izi?.katsayi, kayip = tur !== "elle" && t.gol_kaybi_m3s;
-  const ad = { dsi: "Haritadaki yerden, DSİ'nin havza ortalamasıyla tahmin edildi", turc: "Haritadaki yerden, yalnız yağış ve sıcaklıkla (Turc) tahmin edildi", glofas: "GloFAS modelinin son 10 yıl ortalaması kullanılıyor", elle: "Elle yazıldı veya sonradan değiştirildi. Aşağıdaki tahmin adımları bu sayılara uygulanmadı" }[tur];
+  const ad = { dsi: "Haritadaki yerden, DSİ'nin havza ortalamasıyla tahmin edildi", turc: "Haritadaki yerden, yalnız yağış ve sıcaklıkla (Turc) tahmin edildi", glofas: "GloFAS modelinin son 10 yıl ortalaması kullanılıyor", elle: "Elle yazıldı. Yani yukarıdaki 12 aylık sayıyı uygulama bulmadı: siz yazdınız, örnek projeden geldi veya haritadan geldikten sonra değiştirildi. Uygulama bu sayıları olduğu gibi kullanır" }[tur];
   const say = tur === "dsi" && a;  // sayılar yalnız kullanılan hesap buysa gösterilir
   return kart("Gelen su nasıl bulunuyor?", h("p", { id: "akis-kaynak" }, h("b", {}, "Bu santralde: "), `${ad}${["dsi", "turc"].includes(tur) && t.akis_izi.yagis === "elle" ? "; yağış ve sıcaklık elle yazıldı" : ""}${tur !== "elle" && kat !== 1 ? `, %${sayi(100 * kat)} düzeltmeyle` : ""}.`),
-    not("Haritadan yer seçince uygulama şöyle tahmin eder:"), h("ol", { id: "akis-nasil" },
+    tur === "elle" && not("Uygulamanın kendi bulmasını istiyorsanız Harita ekranında santralin yerini seçip Modele aktar düğmesine basın. O zaman aşağıdaki adımlar çalışır ve 12 ay kendiliğinden dolar."),
+    h("p", {}, h("b", {}, "İki ayrı bilgi vardır. "), "Haritada yer seçtiğiniz anda uzun yılların ortalaması, ay ay bulunur: o dereden olağan bir ocakta, olağan bir nisanda ne kadar su geçtiği. Bu haftanın gerçek yağışı ayrıdır: yer belli olunca bugünden 7 gün sonrasına kadar saat saat alınır ve gelen su ona göre düzeltilir. ", h("button", { class: "sade", onclick: () => u.git("yagmur") }, "Bu haftanın yağışı ve gelen suyu")),
+    not("Haritadan yer seçince uygulama aylık ortalamayı şöyle bulur:"), h("ol", { id: "akis-nasil" },
       adim("Yağış alanını ölçer.", `Seçtiğiniz noktaya suyu akan bütün arazi, uydu yükseklik verisinden bulunur.${say ? ` Burada ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km².` : ""}`),
       adim("Yılda kaç mm su aktığını bulur.", `DSİ'nin 25 havza için yayımladığı ortalama akış temel alınır. Yağış alanı çevresinden yağışlı veya yüksekse artırılır, kurak veya alçaksa azaltılır.${say && a.havza ? ` Burada yılda ${sayi(a.akis_mm)} mm (en yakın havza ${a.havza.havza}).` : ""}`),
       adim("Aylara dağıtır.", "Aylık yağış ve sıcaklıkla kışın kar biriktirilir, ilkbaharda eritilir; toprağın tuttuğu ve buharlaşan su düşülür. Yağış ve sıcaklık NASA POWER'ın uzun yıllar ortalamasıdır."),
@@ -337,7 +345,7 @@ export function barajEkrani() {
   return [baslik("baraj", "Baraj ve göl", h("button", { onclick: () => u.git("govde") }, "Gövde sağlam mı?"), h("button", { onclick: () => u.git("harita") }, "Haritada göster")), h("div", { style: "margin-top:12px" }, kesit(kesitVerisi()).el),
     h("div", { class: "izgara" }, kart("Gövde", ...barajAlanlari(i), not(`Gövde hacmi yaklaşık ${sayi(govdeHacmi(b) / 1000)} bin m³. ${depoYorumu(r, t)}`)),
       kart("Rezervuar", alan(r, "min_hm3", { ad: "En az hacim", birim: "hm³", alt: 0 }), alan(r, "maks_hm3", { ad: "En çok hacim", birim: "hm³", alt: 0 }), alan(r, "baslangic_hm3", { ad: "Başlangıç hacmi", birim: "hm³", alt: 0 }), alan(r, "son_min_hm3", { ad: "Plan bitince gölde kalacak en az su", birim: "hm³", alt: 0, bos: true, ipucu: "Dönem, planın kapsadığı süredir: 24 saat, hafta veya ay." }), not("Bu değer olmazsa plan, sonrasını düşünmeden bütün suyu harcar. Boş bırakılırsa plan, gölü başladığı kadar dolu bırakır.")),
-      kart("Savak ve can suyu", alan(st, "savak_maks_m3s", { ad: "Savak kapasitesi", birim: "m³/s", alt: 0, bos: true }), not("Boş bırakılırsa savak sınırsız sayılır. Gerçek projede savak, en büyük taşkına göre boyutlanır."), h("button", { onclick: () => u.git("taskin") }, "Taşkınla dene"),
+      kart("Savak ve can suyu", alan(st, "savak_maks_m3s", { ad: "Savak kapasitesi", birim: "m³/s", alt: 0, bos: true }), not("Savaktan bir saniyede en çok kaç metreküp su atılabileceğidir. Su, göl dolu seviyeyi geçince savağa çıkar; ne kadar yükselirse o kadar çok akar. Kapasite, izin verilen en yüksek seviyedeki akıştır. Boş bırakılırsa sınırsız sayılır."), h("button", { onclick: () => u.git("taskin") }, "Savak hesabı ve taşkın"),
         secim("Can suyu", st.can_suyu_yolu ?? "baypas", [["baypas", "Türbinden geçmez"], ["turbin", "Türbinden geçebilir"]], (v) => { st.can_suyu_yolu = v; })), u.ustSantral?.()),
     h("div", { class: "ikili" }, kart(null, kotHacim(i), egriKarti(i)), kart(null, egri({ baslik: "Yüksekliğe göre gövde maliyeti", birim: "milyon USD", xBirim: "m", seriler: [{ ad: "Beton ağırlık", renk: RENK.mavi, noktalar: para("beton") }, { ad: "Dolgu", renk: RENK.turuncu, noktalar: para("dolgu") }], dikey: [["şimdiki yükseklik", b.yukseklik_m]], not: "Yalnız gövde; dolusavak, batardo ve temel iyileştirme ayrıdır. Dolguda dolusavak ayrı bir yapı olduğu için fark göründüğünden azdır." })))];
 }

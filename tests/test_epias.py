@@ -4,7 +4,7 @@ import io
 import json
 import sys
 import urllib.error
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -177,3 +177,14 @@ def test_bos_cevap_veriyi_ve_zamanini_degistirmez(kur, monkeypatch):
     assert r["kalite"]["ptf"]["alindi"] == "2026-01-01T10:00+03:00"
     assert r["kalite"]["ptf"]["denendi"] > r["kalite"]["ptf"]["alindi"]
     assert r["kalite"]["gip_mwh"]["alindi"] == "2026-01-02T10:00+03:00"
+
+
+def test_ilk_fiyat_kesinlesene_kadar_isaretli_kalir(kur):
+    kur()
+    yarin = (BUGUN + timedelta(days=1)).isoformat()
+    epias._yaz({"ptf": {BUGUN.isoformat(): [1200.0] * 24}, "on_ptf": {yarin: [1000.0] * 24}})
+    v = epias.ptf_gecmisi(BUGUN)
+    assert v["fiyat_tl_mwh"][-24:] == [1000.0] * 24 and v["on_gun"] == yarin
+    epias._yaz(epias._oku() | {"ptf": {BUGUN.isoformat(): [1200.0] * 24, yarin: [1300.0] * 24}})
+    v = epias.ptf_gecmisi(BUGUN)
+    assert v["fiyat_tl_mwh"][-24:] == [1300.0] * 24 and "on_gun" not in v

@@ -8,6 +8,7 @@ bulunur, sonra bu karar sabitken debiler daha sık noktalarla yeniden hesaplanı
 """
 
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from functools import lru_cache
 
 import numpy as np
@@ -16,6 +17,7 @@ from scipy.optimize import Bounds, LinearConstraint
 
 from hesplan import iptal
 from hesplan.cozucu import milp
+from hesplan.denetim import SenaryoHatasi
 from hesplan.dogrusal_model import _KaskatModeli, _kaydir
 from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat
@@ -23,6 +25,7 @@ from hesplan.makine import santral_gucu_mw
 from hesplan.senaryo import Santral
 from hesplan.uniteler import (
     DUSU_TOLERANSI_M,
+    Unite,
     debileri_dagit,
     durum_uniteleri,
     dusu_penceresi,
@@ -31,6 +34,7 @@ from hesplan.uniteler import (
 )
 
 TEK_SEFERDE_ADIM = 240  # daha uzun dönem pencerelere bölünür
+KURALLI_EN_COK_ADIM = 336  # ünite kuralları pencereye bölünmeden çözülür: 30 dakikayla 7 gün
 PENCERE_ADIM, BINDIRME_ADIM = 120, 48
 KABA_NOKTA, SIK_NOKTA = 17, 65
 PARCA_PAYI = 1e-3  # bir parçada modelin gerçek gücü aşabileceği en büyük pay
@@ -63,7 +67,16 @@ def en_iyi_plan(
     `durum`: ünitelerin son saatleri; yoksa baştaki ünitelerin uzun süredir çalıştığı kabul edilir.
     `ayar`: çözücünün süre ve hassasiyet ayarı."""
     n = kaskat.santraller[0].adim_sayisi
-    if n <= TEK_SEFERDE_ADIM:
+    kuralli = any(
+        u.tek_izlenir
+        for s in kaskat.santraller
+        for u in (s.santral.makine and s.santral.makine.uniteler) or ()
+    )
+    if kuralli and n > KURALLI_EN_COK_ADIM:
+        raise SenaryoHatasi(
+            f"Ünite işletme kuralları en çok {KURALLI_EN_COK_ADIM} adımda uygulanır"
+        )
+    if n <= TEK_SEFERDE_ADIM or kuralli:
         durum = durum or [_ilk_durum(s.santral) for s in kaskat.santraller]
         cozum = _unite_sec(kaskat, durum, None, ayar)
         if cozum is None:
@@ -143,6 +156,7 @@ def _bastaki_sayilar(santral: Santral) -> list[int]:
 
 
 def _ilk_durum(santral: Santral) -> list[_Durum]:
+    """Dönem başı. Durumun ne zamandır sürdüğü yazılmışsa (`bastaki_sure_saat`) onu `_ac_kapa` sayar."""
     return [_Durum(k, (), ()) for k in _bastaki_sayilar(santral)]
 
 
@@ -155,6 +169,7 @@ class _Grup:
     en_az_durus_saat: float
     start_gideri_tl: float
     durdurma_gideri_tl: float
+    kural: Unite | None = None  # tek izlenen ünitenin kendisi
 
 
 def _grup_en_az(santral: Santral) -> np.ndarray:
@@ -186,6 +201,7 @@ def _unite_gruplari(makine) -> list[_Grup]:
                 u.en_az_durus_saat,
                 u.start_gideri_tl,
                 u.durdurma_gideri_tl,
+                u if u.tek_izlenir else None,
             )
         )
     return sonuc
@@ -411,6 +427,9 @@ class _Model(_KaskatModeli):
                 else:
                     ustu = q - en_az[tablo_no][grup]
                 self._rampa_ekle(kaskat, i, adim[grup], agirlik, ustu, kucuk, kucuk_sag, n)
+            self._baslatma_suyu = []  # (adım, sütun, m3/s): açılışta savaktan geçecek su
+            if kip not in ("secim", "zarf"):
+                self._sabit_baslatma_suyu(kaskat, i, kip[i], bas + blok.savak.start)
             if kip != "secim":
                 esit.append((grup, agirlik, np.ones(len(grup)), len(adim)))
                 esit_sag.append(np.ones(len(adim)))
@@ -427,7 +446,20 @@ class _Model(_KaskatModeli):
                 kucuk,
                 kucuk_sag,
                 n,
+                s.baslangic,
             )
+            if self._baslatma_suyu:
+                satir, sutun, deger = map(np.concatenate, zip(*self._baslatma_suyu, strict=True))
+                t = np.arange(n)
+                kucuk.append(
+                    (
+                        np.r_[satir, t],
+                        np.r_[sutun, bas + blok.savak.start + t],
+                        np.r_[deger, -np.ones(n)],
+                        n,
+                    )
+                )
+                kucuk_sag.append(np.zeros(n))
         if hedef is not None:
             self._hedef_ekle(hedef, kucuk, kucuk_sag)
 
@@ -438,6 +470,20 @@ class _Model(_KaskatModeli):
         self.b_ub = np.concatenate([self.b_ub, *kucuk_sag])
         self.tam_sayi = np.concatenate(self._tam_sayi)
         self._gelir = np.concatenate(self._maliyet)
+
+    def _sabit_baslatma_suyu(self, kaskat, i, secim, savak_bas) -> None:
+        """Ünite kararı belliyken açılış suyu, savağın alt sınırıdır."""
+        s = kaskat.santraller[i]
+        sayilar = _sayilar(s.santral, *_egri_ayari(kaskat, i))[secim]
+        basta = _bastaki_sayilar(s.santral)
+        for k, g in enumerate(_unite_gruplari(s.santral.makine)):
+            if g.kural is None or not g.kural.baslatma_su_m3:
+                continue
+            acilan = np.maximum(0, np.diff(np.r_[basta[k], sayilar[:, k]]))
+            su = g.kural.baslatma_su_m3 / (3600 * self.adim_saat)
+            for t in np.flatnonzero(acilan):
+                alt, ust = self.sinirlar[savak_bas + t]
+                self.sinirlar[savak_bas + t] = (alt + su, ust)
 
     def _rampa_ekle(self, kaskat, i, adim, agirlik, ustu, kucuk, kucuk_sag, n) -> None:
         """En az debilerin üstündeki su, bir adımda en çok rampa kadar artar veya azalır. Böylece açılan
@@ -516,7 +562,18 @@ class _Model(_KaskatModeli):
         return sp.vstack(parcalar, format="csr")
 
     def _unite_kararlari(
-        self, makine, parca_sayilari, durum, grup, agirlik, esit, esit_sag, kucuk, kucuk_sag, n
+        self,
+        makine,
+        parca_sayilari,
+        durum,
+        grup,
+        agirlik,
+        esit,
+        esit_sag,
+        kucuk,
+        kucuk_sag,
+        n,
+        baslangic,
     ) -> None:
         K = len(parca_sayilari)  # bütün çalışma durumlarındaki eğri parçaları
         z = self._ekle(n * K, 0, (0, 1), tam_sayi=1).reshape(n, K)
@@ -548,10 +605,23 @@ class _Model(_KaskatModeli):
                 kucuk,
                 kucuk_sag,
                 n,
+                baslangic,
             )
 
     def _ac_kapa(
-        self, g, makine, sayilar, durum, z_duz, satir_z, esit, esit_sag, kucuk, kucuk_sag, n
+        self,
+        g,
+        makine,
+        sayilar,
+        durum,
+        z_duz,
+        satir_z,
+        esit,
+        esit_sag,
+        kucuk,
+        kucuk_sag,
+        n,
+        baslangic,
     ) -> None:
         """Bir grup eş ünitenin açılıp durması ve en az süreleri."""
         N, t, bir = g.adet, np.arange(n), np.ones(n)
@@ -578,10 +648,26 @@ class _Model(_KaskatModeli):
             r = np.repeat(t, pencere)
             c = r - np.tile(kaydirma, n)
             icerde = c >= 0
+            u = g.kural
+            if u is not None and isaret < 0 and u.kapali_saatler:
+                # Arıza en az çalışma süresini bitirir: öncesindeki açılış sonrasını bağlamaz
+                kapali = np.array([u.kapali_mi(k, self.adim_saat) for k in range(n)])
+                son_kapali = np.maximum.accumulate(np.where(kapali, t, -1))
+                icerde &= c > son_kapali[r]
             onceki = np.array([*([0] * pencere), *gecmis], float)[-pencere:]
             kalan = np.array([onceki[k:].sum() for k in range(1, pencere)])[:n]
             sag = np.full(n, float(taban))
             sag[: len(kalan)] -= kalan
+            if (
+                u is not None
+                and u.bastaki_sure_saat is not None
+                and bool(durum.unite) == (isaret < 0)
+            ):
+                eksik = (saat - u.bastaki_sure_saat) / self.adim_saat
+                bagli = t < int(np.ceil(eksik - 1e-9))
+                if isaret < 0 and u.kapali_saatler:
+                    bagli &= son_kapali < 0
+                sag[bagli] -= 1
             kucuk.append(
                 (
                     np.concatenate([r[icerde], satir_z]),
@@ -591,6 +677,64 @@ class _Model(_KaskatModeli):
                 )
             )
             kucuk_sag.append(sag)
+
+        if g.kural is not None:
+            self._kural_ekle(
+                g.kural, sayilar, durum, ac, dur, z_duz, satir_z, kucuk, kucuk_sag, baslangic
+            )
+
+    def _kural_ekle(
+        self, u, sayilar, durum, ac, dur, z_duz, satir_z, kucuk, kucuk_sag, baslangic
+    ) -> None:
+        """Tek ünitenin en çok süreleri, günlük açılış sınırı, açılış suyu ve kapalı saatleri."""
+        n, dt = len(ac), self.adim_saat
+        kapali = np.array([u.kapali_mi(t, dt) for t in range(n)])
+        for sutun in z_duz[(sayilar > 0) & kapali[satir_z]]:
+            self.sinirlar[sutun] = (0, 0)
+        gecen = u.bastaki_sure_saat or 0
+        # Çalışıyorsa son R adımda açılmış, duruyorsa son D adımda durmuş olmalı
+        for saat, degisim, basta, isaret, sabit in (
+            (u.en_cok_calisma_saat, ac, bool(durum.unite), 1, 0),
+            (u.en_cok_durus_saat, dur, not durum.unite, -1, -1),
+        ):
+            if saat is None:
+                continue
+            # Adımdan kısa süre 0 adımdır: ünite hiç çalışamaz (veya hiç duramaz)
+            pencere = int(saat / dt + 1e-9)
+            t = np.arange(n)
+            if basta:
+                t = t[t >= int(np.floor((saat - gecen) / dt + 1e-9))]
+            if isaret < 0 and kapali.any():  # kapalı ünite açılamaz; süre kapanma bitince başlar
+                uzak = [not kapali[max(0, k - pencere) : k + 1].any() for k in t]
+                t = t[np.array(uzak, bool)]
+            else:
+                t = t[t >= pencere] if not basta else t
+            if not len(t):
+                continue
+            yer = np.full(n, -1)
+            yer[t] = np.arange(len(t))
+            r = np.repeat(np.arange(len(t)), pencere)
+            c = np.repeat(t, pencere) - np.tile(np.arange(pencere), len(t))
+            r, c = r[c >= 0], c[c >= 0]
+            sec = yer[satir_z] >= 0
+            kucuk.append(
+                (
+                    np.r_[r, yer[satir_z][sec]],
+                    np.r_[degisim[c], z_duz[sec]],
+                    np.r_[-np.ones(len(r)), isaret * sayilar[sec]],
+                    len(t),
+                )
+            )
+            kucuk_sag.append(np.full(len(t), float(sabit)))
+        if u.en_cok_baslatma is not None:
+            gunler = [(baslangic + timedelta(hours=k * dt)).date() for k in range(n)]
+            no = np.unique(np.array([g.toordinal() for g in gunler]), return_inverse=True)[1]
+            kucuk.append((no, ac, np.ones(n), int(no.max()) + 1))
+            kucuk_sag.append(np.full(int(no.max()) + 1, float(u.en_cok_baslatma)))
+        if u.baslatma_su_m3:
+            self._baslatma_suyu.append(
+                (np.arange(n), ac, np.full(n, u.baslatma_su_m3 / (3600 * dt)))
+            )
 
     def _yol_mw(self, i: int) -> float:
         """i. santralin gölündeki suyun, altındakilerle birlikte vereceği güç (m3/s başına MW)."""
@@ -638,6 +782,8 @@ def _parcalar(
         egriler = guc_egrileri(santral, brut)
         if eksi_fiyat:
             egriler += guc_egrileri(santral, brut, en_az_guc=True)
+        if makine.en_cok_unite:
+            egriler = [e for e in egriler if sum(e[0]) <= makine.en_cok_unite]
         if not egriler:  # bakım, arıza veya düşü yüzünden hiçbiri çalışamaz: su yalnız savaklanır
             return [((0,) * len(gruplar(makine.uniteler)), np.zeros(1), np.zeros(1))]
     else:

@@ -1,5 +1,5 @@
 // Taşkın denemesi ekranı, kurak yıl riski kartı ve gölün çamurla dolması. Kurallar: docs/kararlar/0011-piyasa-fikirleri.md, 0052-taskin-gecisi.md
-import { baslik, bilgi, debiYaz, golEgrisi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
+import { acilir, baslik, bilgi, debiYaz, golEgrisi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
 import { cubuk, egri, h, RENK, sayi } from "./grafik.js";
 import { birimIkili, birimi, birimli, basligi } from "./olcu.js";
 
@@ -8,13 +8,13 @@ const ORTU = [[60, "Orman"], [70, "Çayır ve mera"], [78, "Tarla"], [86, "Kayal
 const TEKERRUR = [[100, "100 yıllık"], [500, "500 yıllık"], [1000, "1.000 yıllık"], [10000, "10.000 yıllık"]];
 let u, calisiyor = false;
 export const bagla = (uygulama) => { u = uygulama; };
-const santral = () => u.proje().santraller[u.secili()];
-const haritaBaraji = () => u.proje().harita?.barajlar.find((x) => x.ad === santral().ad);
+const santral = (i = u.secili()) => u.proje().santraller[i];
+const haritaBaraji = (i) => u.proje().harita?.barajlar.find((x) => x.ad === santral(i).ad);
 const konum = () => { const t = tesis(), d = haritaBaraji(); return t.konum ?? (d ? { enlem: d.enlem, boylam: d.boylam } : null); };
 const alan = (o, k, ek) => u.sayiAlani({ yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; setTimeout(u.ciz, 0); }, ...ek, deger: o[k] });
 
-export function yagisAlani() {
-  const t = tesis(), d = haritaBaraji();
+export function yagisAlani(i) {
+  const t = tesis(i), d = haritaBaraji(i);
   // Harita yoksa yılda 300 mm akış kabulüyle kaba alan
   return (t.havza ??= { alan_km2: r3(d?.alan_km2 ?? Math.max(0.1, ort(t.akis_m3s) * 31.536 / 0.3)), varsayim: !d, sediment_t_km2_yil: 170 });
 }
@@ -75,7 +75,7 @@ export function taskinEkrani() {
   const t = tesis(), hv = yagisAlani(), a = ayar(), yer = h("div", {}), yillar = t.gecmis?.yillar, kapakli = (a.kapak_m ?? 0) > 0, girdi = taskinGirdisi();
   u.istek("taskin", girdi).then((r) => yer.replaceChildren(...sonuc(r, a).filter(Boolean)), (e) => yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message)));
   return [baslik("taskin", "Taşkın ve savak", h("button", { onclick: u.dene(async () => { await gecmisAl(); await u.ciz(); u.bildir("Geçmiş yağış alındı."); }) }, yillar ? "Yağışı yenile" : "Geçmiş yağışı getir")),
-    h("p", {}, "Çok büyük bir taşkında göl ne kadar yükselir, su barajın üstünden aşar mı? Türbinler durmuş sayılır; su yalnız savaktan ve varsa dipsavaktan çıkar."), yer,
+    h("p", {}, "Çok büyük bir taşkında göl ne kadar yükselir, su barajın üstünden aşar mı? Türbinler durmuş sayılır; su yalnız savaktan ve varsa dipsavaktan çıkar."), yer, savakKarti(a),
     h("div", { class: "izgara" },
       kart("Tasarım taşkını", secim("Hangi taşkın?", a.tekerrur, TEKERRUR, (v) => { a.tekerrur = v; }), yillar ? not(`Yağış: NASA POWER günlük kayıtları, ${yillar[0]}-${yillar.at(-1)}. En yağışlı gün ${sayi(Math.max(...t.gecmis.en_yagisli_gun_mm))} mm.`) : alan(a, "yagis_100_mm", { ad: "100 yıllık 24 saatlik yağış", birim: "mm", alt: 1, ust: 1000 }), !yillar && not("Başlangıç değeri varsayımdır. Yer seçiliyse yukarıdaki düğme gerçek kayıtları getirir."),
         yillar && alan(a, "yagis_carpani", { ad: "Yağış çarpanı", birim: "kat", alt: 0.5, ust: 5, ipucu: "NASA hücresi yaklaşık 50 km'dir ve şiddetli yağmuru olduğundan az gösterir. 1,5 varsayımdır; yağış istasyonu varsa ona göre değiştirin." })),
@@ -90,6 +90,22 @@ export function taskinEkrani() {
         secim("Arazi örtüsü", ORTU.some(([c]) => c === a.cn) ? a.cn : null, [...(ORTU.some(([c]) => c === a.cn) ? [] : [[null, "Elle yazıldı"]]), ...ORTU], (v) => { if (v) a.cn = v; }), alan(a, "cn", { ad: "Eğri numarası (CN)", birim: "", alt: 30, ust: 100, ipucu: "Yağmurun ne kadarının akışa geçtiğini belirler. 100: hiç emilmez." }))),
     dolmaKarti(),
     not("Bu bir ön hesaptır. Projede hangi taşkının esas alınacağını DSİ belirler; taşkın debisi istasyon kayıtlarıyla hesaplanır. Yağış alanı 1.000 km²'yi geçince yağış yöntemi taşkını olduğundan büyük gösterebilir.")];
+}
+// Seviye savak eşiğini geçince su akar; ne kadar geçtiği yüksekliğin 1,5 kuvvetiyle artar
+export function savakDebisi(a, h) {
+  const kapali = a.kapali_kapak ? a.kapali_kapak / a.kapak_sayisi : 0, derinlik = Math.max(0, h + (a.kapak_m ?? 0));
+  return (a.savak_katsayisi ?? 2) * a.savak_genisligi_m * (1 - kapali) * derinlik ** 1.5 + (a.dipsavak_m3s ?? 0);
+}
+function savakKarti(a) {
+  const izin = Math.max(0, a.tepe_payi_m - a.hava_payi_m), enCok = savakDebisi(a, izin), kapakli = (a.kapak_m ?? 0) > 0, st = santral().santral, seviye = [...new Set([0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 6].filter((h) => h < izin).concat(izin).map((h) => +h.toFixed(2)))], turbin = st.turbin_maks_m3s;
+  const nokta = Array.from({ length: 41 }, (_, i) => [a.tepe_payi_m * i / 40, savakDebisi(a, a.tepe_payi_m * i / 40)]);
+  return acilir("savak-karti", "Savak ne zaman çalışır, neden m³/s?", true,
+    h("p", {}, h("b", {}, "Evet, savağı çalıştıran su seviyesidir. "), kapakli ? "Göl dolunca kapaklar açılır; kapaklar tam açıkken seviye yükseldikçe daha çok su geçer." : "Göl, savak eşiğine kadar dolunca fazlası kendiliğinden akar; seviye eşiğin altındayken savaktan su geçmez.", " Yükseklik metreyle, geçen su ise her saniye kaç metreküp olduğuyla (m³/s) söylenir. Kapasite bu yüzden m³/s'dir: göl en yüksek izinli seviyedeyken bir saniyede atılabilen su."),
+    h("div", { class: "olculer" }, olcu("Savak kapasitesi", debiYaz(enCok), birimi("m³/s")), olcu("Bu, göl dolu seviyenin", sayi(izin, 1), "m üstündeyken"), olcu("Türbinlerin en çok debisi", debiYaz(turbin), birimi("m³/s")), olcu("Bir saatte atılan su", ...birimIkili(enCok * 0.0036, "hm³", enCok < 300 ? 2 : 1))),
+    h("div", { class: "ikili" }, egri({ baslik: "Su yükseldikçe savaktan geçen", birim: "m³/s", xBirim: "m, dolu seviyenin üstü", xBasamak: 1, basamak: 0, seriler: [{ ad: "Savaktan geçen", renk: RENK.mavi, alan: true, noktalar: nokta }], dikey: [["izin verilen", izin]] }),
+      h("div", { class: "tablo", id: "savak-tablo" }, h("table", {}, h("thead", {}, h("tr", {}, ["Dolu seviyenin üstü, m", "Savaktan geçen m³/s"].map((x) => h("th", {}, basligi(x))))), h("tbody", {}, seviye.map((x) => h("tr", {}, h("td", {}, sayi(x, 2)), h("td", {}, debiYaz(savakDebisi(a, x))))))))),
+    not(`Hesap: Q = C x genişlik x yükseklik^1,5 = ${sayi(a.savak_katsayisi ?? 2, 1)} x ${sayi(a.savak_genisligi_m, 1)} x yükseklik^1,5${kapakli ? "; yükseklik kapağın altındaki eşikten ölçülür" : ""}${a.dipsavak_m3s ? `, artı dipsavaktan ${debiYaz(a.dipsavak_m3s)} m³/s` : ""}.`),
+    h("p", {}, `Üretim planında kullanılan sınır: ${st.savak_maks_m3s == null ? "yazılmadı, sınırsız sayılıyor" : `${debiYaz(st.savak_maks_m3s)} ${birimi("m³/s")}`}. `, (st.savak_maks_m3s == null || Math.abs(st.savak_maks_m3s - enCok) > 0.01 * enCok) && h("button", { onclick: () => { u.degistir(() => { st.savak_maks_m3s = r3(enCok); }); u.ciz(); u.bildir("Savak kapasitesi üretim planına yazıldı."); } }, "Bu kapasiteyi planda kullan")));
 }
 function sonuc(r, a) {
   const s = r.secili, asti = s.kalan_m <= 0, az = !asti && s.kalan_m < a.hava_payi_m, d = asti ? "kotu" : az ? "orta" : "iyi", ad = `${sayi(s.tekerrur)} yıllık`, f = r.frekans, kayitla = f && tesis().taskin_kaydi?.kullan !== false;

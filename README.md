@@ -47,11 +47,16 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **Bakım zamanı:** üniteyi durdurmanın en az kaybettirdiği hafta. [Kurallar](docs/kararlar/0019-isletme-masasi.md)
 - **Fizibilite raporu:** "Yeni santral" yolunda Rapor düğmesi, yazdırılabilir tek dosya yazar.
 - **Üretim planı:** üç hava modeli, 30 günlük akarsu tahmini ve PTF tahminiyle günlük, haftalık, aylık plan. Her saat için "Neden bu karar?" yazar. [Kurallar](docs/kararlar/0009-isletme-takvimi.md), [değişken düşü](docs/kararlar/0010-degisken-dusu.md)
+- **Optimizasyon:** 15, 20, 30 veya 60 dakikalık adımlarla, istenen saatten başlayan ünite planı; kaydedilen ünite kuralları, arıza
+  saatleri, koruyucu, dengeli ve agresif türler; gün gün ve saat saat PTF, debi, üretim, gelir. [Kurallar](docs/kararlar/0057-optimizasyon.md)
+- **Saatlik yağış:** bir haftanın saat saat yağışı ve gelen suyu, yağmurun gecikmesi. [Kurallar](docs/kararlar/0056-saatlik-yagis-ve-akis.md)
 - **Taşkın denemesi:** büyük yağmurda gölün ne kadar yükseldiğini ve yeterli savak genişliğini bulur. Gölün
   kaç yılda çamurla dolacağını gösterir. [Kurallar](docs/kararlar/0011-piyasa-fikirleri.md)
 - **Kurak yıl riski:** 1991'den bu yana yağışla her yılın üretimi, P90 ve 5.000 denemede zarar olasılığı.
 - **PTF tahmini:** geçmiş fiyat, tatiller, mevsim, gaz, talep, su ve kurdan saatlik tahmin; olasılık aralığı,
-  "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md)
+  "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md), [son sürüm](docs/kararlar/0055-ptf-tahmini.md)
+- **Haftalık piyasa planı:** gelecek 7 günün saatlik PTF tahmini, saat saat eminliği ve bu fiyatlarla haftalık üretim
+  planı aynı ekranda. [Kurallar](docs/kararlar/0058-haftalik-piyasa.md)
 - **Türbin ve üniteler:** tip, verim eğrisi, boru kaybı, en az çalışma ve duruş süresi. [Kurallar](docs/kararlar/0005-makine.md)
 
 Kaynak koddan açmak için, aşağıdaki kurulumdan sonra: `uv run hesplan ac`

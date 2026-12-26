@@ -5,7 +5,9 @@ Kurallar: docs/kararlar/0001-hesap-kurallari.md
 """
 
 import math
+from collections import Counter
 from dataclasses import dataclass
+from datetime import timedelta
 from itertools import pairwise
 
 import numpy as np
@@ -100,7 +102,7 @@ def simule_et(senaryo: Senaryo, turbin_m3s, savak_m3s, unite=None) -> Sonuc:
     giderler = [0.0] * senaryo.adim_sayisi
     if debiler:
         startlar, giderler, sure_ihlalleri = _farkli_unite_sureleri(
-            makine, debiler, senaryo.adim_saat
+            makine, debiler, senaryo.adim_saat, senaryo.baslangic
         )
         ihlaller += sure_ihlalleri
     elif makine:
@@ -149,6 +151,17 @@ def simule_et(senaryo: Senaryo, turbin_m3s, savak_m3s, unite=None) -> Sonuc:
                 asim = abs(ustu - onceki_ustu) - makine.rampa_m3s_saat * senaryo.adim_saat
                 denetle("debi izin verilenden hızlı değişti", t, asim, *m3s)
             onceki_ustu = ustu
+        if debiler:
+            acilan = [
+                u.baslatma_su_m3
+                for i, u in enumerate(makine.uniteler)
+                if debiler[t][i] > 0
+                and not (debiler[t - 1][i] > 0 if t else u.baslangicta_calisiyor)
+            ]
+            su = math.fsum(acilan) / (3600 * senaryo.adim_saat)
+            denetle("açılış suyu geçmedi", t, su - savak[t], *m3s)
+        if makine and makine.en_cok_unite:
+            denetle("çok ünite birlikte çalışıyor", t, unite[t] - makine.en_cok_unite, 0, "ünite")
         if santral.savak_maks_m3s is not None:
             denetle("savak kapasitesi aşıldı", t, savak[t] - santral.savak_maks_m3s, *m3s)
         if not baypas:
@@ -204,7 +217,7 @@ def _unite_asimlari(u, debi: float, net: float) -> list[tuple[str, float, float,
     m3s, m = (DEBI_TOLERANSI_M3S, "m3/s"), (DUSU_TOLERANSI_M, "m")
     sonuc = [
         ("ünite en az debinin altında", u.debi_min_m3s - debi, *m3s),
-        ("ünite kapasitesi aşıldı", debi - u.debi_maks_m3s, *m3s),
+        ("ünite kapasitesi aşıldı", debi - (u.isletme_maks_m3s or u.debi_maks_m3s), *m3s),
         ("ünite en az düşünün altında", (u.dusu_min_m or 0.0) - net, *m),
         ("ünite en çok düşünün üstünde", net - (u.dusu_maks_m or math.inf), *m),
     ]
@@ -218,7 +231,7 @@ def _unite_asimlari(u, debi: float, net: float) -> list[tuple[str, float, float,
     return sonuc
 
 
-def _farkli_unite_sureleri(makine: Makine, debiler, adim_saat: float):
+def _farkli_unite_sureleri(makine: Makine, debiler, adim_saat: float, baslangic):
     """Her ünitenin açılış sayısı, açma kapama gideri (TL) ve süre ihlalleri."""
     n = len(debiler)
     startlar, giderler, ihlaller = [0] * n, [0.0] * n, []
@@ -229,13 +242,43 @@ def _farkli_unite_sureleri(makine: Makine, debiler, adim_saat: float):
                 continue
             en_az = u.en_az_calisma_saat if calisiyor else u.en_az_durus_saat
             eksik = makine.adim_sayisi(en_az, adim_saat) - (t - basi)
-            if eksik > 0:
+            if basi == -math.inf and u.bastaki_sure_saat is not None:  # adıma yuvarlanmaz
+                eksik = (en_az - u.bastaki_sure_saat) / adim_saat - t
+            zorunlu = calisiyor and u.kapali_mi(t, adim_saat)  # arıza en az süreyi beklemez
+            if eksik > 1e-9 and not zorunlu:
                 tur = "ünite erken durdu" if calisiyor else "ünite erken açıldı"
                 ihlaller.append(Ihlal(f"{tur} ({u.kimlik})", t, eksik * adim_saat, "saat"))
             giderler[t] += u.durdurma_gideri_tl if calisiyor else u.start_gideri_tl
             startlar[t] += not calisiyor
             calisiyor, basi = not calisiyor, t
+        if u.tek_izlenir and u.durum == "hazir":
+            ihlaller += _kural_ihlalleri(u, [d[i] > 0 for d in debiler], baslangic, adim_saat)
     return startlar, giderler, ihlaller
+
+
+def _kural_ihlalleri(u, acik: list[bool], baslangic, adim_saat: float) -> list[Ihlal]:
+    """Tek ünitenin en çok süreleri, günlük açılış sayısı ve kapalı saatleri; plandan bağımsız sayılır."""
+    ihlaller, onceki = [], u.baslangicta_calisiyor
+    sure = u.bastaki_sure_saat or 0.0
+    acilis: Counter = Counter()
+    for t, simdi in enumerate(acik):
+        kapali = u.kapali_mi(t, adim_saat)
+        if simdi and kapali:
+            ihlaller.append(Ihlal(f"kapalı saatte çalışıyor ({u.kimlik})", t, adim_saat, "saat"))
+        if simdi and not onceki:
+            gun = (baslangic + timedelta(hours=t * adim_saat)).date()
+            acilis[gun] += 1
+            if u.en_cok_baslatma is not None and acilis[gun] == u.en_cok_baslatma + 1:
+                ihlaller.append(Ihlal(f"günlük açılış sınırı aşıldı ({u.kimlik})", t, 1, "açılış"))
+        sure = adim_saat if simdi != onceki else sure + adim_saat
+        if not simdi and kapali:
+            sure = 0.0
+        sinir = u.en_cok_calisma_saat if simdi else u.en_cok_durus_saat
+        if sinir is not None and sure > sinir + 1e-9:
+            ne = "çalıştı" if simdi else "durdu"
+            ihlaller.append(Ihlal(f"ünite çok uzun {ne} ({u.kimlik})", t, sure - sinir, "saat"))
+        onceki = simdi
+    return ihlaller
 
 
 def paylasimi_duzelt(senaryo: Senaryo, sonuc: Sonuc) -> Sonuc:

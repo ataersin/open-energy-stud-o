@@ -23,7 +23,9 @@ EN_AZ_GUN = 14
 RIDGE_EN_AZ_GUN = 42
 RIDGE_UFUK_GUN = 31
 AZAMI_FIYAT_TL_MWH = 4500  # EPDK kararı 14459, 4 Nisan 2026'dan beri; kullanıcı değiştirir
-GENIS_PENCERELER = ((84, 0.3), (364, 0.05))  # bütün saatler modelinin (gün, ceza) çiftleri
+# Bütün saatler modelinin (gün, ceza) çiftleri; seçimi docs/kararlar/0055'te
+GENIS_PENCERELER = ((56, 0.3), (84, 0.3), (180, 0.1), (364, 0.05), (500, 0.03))
+EK_GECIKME = (0, 1, 7)  # yük, rüzgâr ve güneş tahmininin o günkü, dünkü ve geçen haftaki değeri
 SAATLIK_ADI = {"yuk": "Yük tahmini", "ruzgar": "Rüzgâr tahmini", "gunes": "Güneş tahmini"}
 PENCERELER = (56, 119, 371)  # kapsamlı modelin öğrendiği son gün sayıları; tahminleri ortalanır
 # Etken %1 artınca fiyatın yüzde kaç değiştiği. Varsayım; veri yapıştırılırsa ondan ölçülür
@@ -364,6 +366,11 @@ def dosyalardan(dosyalar: list[tuple[str, bytes]], eski: dict | None = None) -> 
         if eski:
             notlar.insert(0, f"Eldeki geçmişe {max(0, yeni) // 24} gün eklendi.")
         sonuc |= {k: fiyat[k] for k in ("ilk_gun", "fiyat_tl_mwh")}
+        if on_gun := eski.get("on_gun"):  # ilk fiyat, dosyada o günün 24 saati de varsa kesinleşir
+            saat = sum(
+                t.date().isoformat() == on_gun and x is not None for t, x in gelen["ptf"].items()
+            )
+            sonuc["on_gun"] = on_gun if saat < 24 else None
     elif not eski:
         raise SenaryoHatasi("Önce PTF dosyasını alın; yük, rüzgâr ve güneş onun üstüne eklenir")
     saatlik = dict(eski.get("saatlik") or {})
@@ -458,6 +465,9 @@ def _saatlik_hizala(veri: dict, ilk: datetime, gun: int) -> dict[str, np.ndarray
         if bit > bas:
             tum[bas:bit] = x[bas - kayma : bit - kayma]
         diziler[ad] = tum
+    # Yarını bilinen veri varken yarını gelmemiş olan modeli susturmasın
+    yarini = {ad: x for ad, x in diziler.items() if np.isfinite(x[gun]).all()}
+    diziler = yarini or diziler
     tam = np.all([np.isfinite(x).all(axis=1) for x in diziler.values()], axis=0)
     bilinen = 0
     while bilinen < RIDGE_UFUK_GUN and tam[gun + bilinen]:
@@ -741,11 +751,16 @@ def kapsamli(g: Gecmis, gun: int, aciklama: list | None = None) -> np.ndarray:
 def butun_saatler(g: Gecmis, gun: int) -> np.ndarray:
     """Her saat, son 1, 2, 3 ve 7 günün bütün saatlerinden birlikte öğrenilir (LEAR'a benzer ridge).
 
-    Fiyat, ortancası ve yayılımıyla ölçeklenip arcsinh'ten geçirilir: tavandaki ve sıfıra yakın
-    saatler öğrenmeyi bozmaz. İki ayrı geçmiş uzunluğunun ortalamasıdır."""
+    Yük, rüzgâr ve güneş tahmini varsa o günün, dünün ve geçen haftanın bütün saatleri de katılır:
+    fiyatı değiştiren, tahminin düne göre ne kadar farklı olduğudur. Fiyat, ortancası ve yayılımıyla
+    ölçeklenip arcsinh'ten geçirilir: tavandaki ve sıfıra yakın saatler öğrenmeyi bozmaz. Beş ayrı
+    geçmiş uzunluğunun ortalamasıdır; kısa geçmişte uzun pencereler atlanır."""
     sinir = (g.fiyat.min(), g.fiyat.max())
-    sonuclar = []
+    sonuclar, onceki = [], 0
     for pencere, ceza in GENIS_PENCERELER:
+        if sonuclar and len(g.fiyat) <= onceki:
+            break  # daha uzun geçmiş yok
+        onceki = pencere + 7
         fiyat = g.fiyat[-(pencere + 7) :]
         n, ilk = len(fiyat), g.son - timedelta(days=len(fiyat))
         orta = np.median(fiyat)
@@ -756,10 +771,18 @@ def butun_saatler(g: Gecmis, gun: int) -> np.ndarray:
         gun_no = _etkin_gunler(ilk, n + gun)
         takvim = (gun_no[:, None] == np.arange(7)).astype(float)
         saatlik, bilinen = _saatlik_dizi(g, n, gun)
+        if saatlik is not None:  # gecikmeli değerleri de bilinen günler
+            bilinen = bilinen & np.all(
+                [np.r_[np.zeros(k, bool), bilinen[: len(bilinen) - k]] for k in EK_GECIKME], axis=0
+            )
+            if bilinen[7:n].sum() < RIDGE_EN_AZ_GUN - 7:
+                bilinen = np.zeros(n + gun, bool)
 
         def ozellik(gunler, ek, z=z, takvim=takvim, saatlik=saatlik):
             parcalar = [*(z[gunler - k] for k in (1, 2, 3, 7)), takvim[gunler]]
-            return np.hstack(parcalar + ([*saatlik[:, gunler]] if ek else []))
+            if ek:
+                parcalar += [x[gunler - k] for x in saatlik for k in EK_GECIKME]
+            return np.hstack(parcalar)
 
         def ogren(ek, ozellik=ozellik, z=z, n=n, bilinen=bilinen, ceza=ceza):
             gunler = np.arange(7, n)
@@ -768,10 +791,13 @@ def butun_saatler(g: Gecmis, gun: int) -> np.ndarray:
             x, y = ozellik(gunler, ek), z[gunler]
             ort, sapma, y_ort = x.mean(axis=0), x.std(axis=0), y.mean(axis=0)
             sapma[sapma < 1e-9] = np.inf
-            a = (x - ort) / sapma
-            katsayi = np.linalg.solve(
-                a.T @ a + ceza * len(a) * np.eye(a.shape[1]), a.T @ (y - y_ort)
-            )
+            a, m = (x - ort) / sapma, len(gunler)
+            if m < a.shape[1]:  # aynı çözüm; gün sayısı kadar denklemle daha hızlı
+                katsayi = a.T @ np.linalg.solve(a @ a.T + ceza * m * np.eye(m), y - y_ort)
+            else:
+                katsayi = np.linalg.solve(
+                    a.T @ a + ceza * m * np.eye(a.shape[1]), a.T @ (y - y_ort)
+                )
             return ort, sapma, katsayi, y_ort
 
         modeller, tahmin = {}, np.empty((gun, 24))
@@ -799,9 +825,9 @@ def birlesim(g: Gecmis, gun: int) -> np.ndarray:
     """Birbirine az benzeyen modellerin ortalaması; tek yöntemin hatasını yumuşatır.
 
     Ağırlıklar: bütün saatler 1/2, kapsamlı ve regresyon 1/4. Regresyon saatlik yük, rüzgâr ve güneşi
-    göremez; bunların bilindiği günlerde yerini kapsamlı alır."""
+    göremez; bunların bilindiği günlerde onun payı bütün saatlere geçer."""
     genis, kapsam = butun_saatler(g, gun), kapsamli(g, gun)
-    ucuncu = kapsam.copy()
+    ucuncu = genis.copy()
     bilinen = min(gun, g.bilinen_gun) if g.saatlik else 0
     if bilinen < gun:
         ucuncu[bilinen:] = regresyon(g, gun)[bilinen:]
@@ -928,6 +954,7 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
         "p10": None,
         "p90": None,
         "kapsama": None,
+        "eminlik": None,
         "deneme": None,
         "neden": [["Ortalama gün", katki[0]], *zip(OZELLIK_GRUBU, katki[1:], strict=True)]
         if katki
@@ -952,6 +979,9 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
         sonuc["p90"] = (
             np.maximum(tahmin, np.clip(tahmin + ust * carpan, taban, tavan)).ravel().tolist()
         )
+        yas = kesimler[-1] - np.array(kesimler)
+        # Tahminin gerçeğe şu kadar TL'den yakın çıkma oranı: gün x saat, sıfır ile bir arası
+        sonuc["eminlik"] = {str(tl): _yakinlik(h * carpan, yas, tl).tolist() for tl in YAKINLIK_TL}
         if len(h) >= 10:  # bandın gerçek başarısı: yarısından kurulur, öbür yarısında sayılır
             icinde = []
             for bir, iki in ((h[::2], h[1::2]), (h[1::2], h[::2])):
@@ -971,6 +1001,10 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
     return sonuc
 
 
+YAKINLIK_TL = (100, 200, 300, 500)  # eminlik için seçilebilen yanılma payları, TL/MWh
+# Seçimi ve ölçümü docs/kararlar/0058'de
+EMINLIK_YARI_OMRU_GUN = 20
+YENI_HAFTA_PAYI = 1.25
 KARNE_SAAT = 8  # günde bu kadar saatlik suyu olan santral: planı pahalı saatlerin sırası belirler
 
 
@@ -1057,6 +1091,20 @@ def _hata_bandi(hata: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     saatlik = hata.reshape(-1, 24)
     komsu = np.concatenate([np.roll(saatlik, k, axis=1) for k in (-1, 0, 1)])
     return tuple(gun * x for x in np.percentile(komsu, [10, 90], axis=0))
+
+
+def _yakinlik(hata: np.ndarray, yas_gun: np.ndarray, tl: float) -> np.ndarray:
+    """Gerçek fiyatın tahmine `tl`den yakın çıkma olasılığı, gün x saat.
+
+    Denemelerde hatanın `tl`yi aşmadığı paydır. Yeni denemeler daha çok sayılır ve hatalar YENI_HAFTA_PAYI
+    kadar büyütülür: yöntem aynı denemelerde seçildiği için yeni haftada biraz daha çok yanılır."""
+    agirlik = 0.5 ** (yas_gun / EMINLIK_YARI_OMRU_GUN)
+    agirlik = agirlik / agirlik.sum()
+    mutlak = np.abs(hata)
+    gun = np.maximum(np.tensordot(agirlik, mutlak.mean(axis=2), 1), 1e-9)
+    komsu = np.stack([np.roll(mutlak, k, axis=2) for k in (-1, 0, 1)]) / gun[:, None]
+    sinir = (tl / (YENI_HAFTA_PAYI * gun))[:, None, None, None, None]
+    return np.einsum("k,gjkds->gs", agirlik, komsu <= sinir) / (3 * len(gun))
 
 
 def _senaryo(g: Gecmis) -> tuple[float, list, list[str]]:

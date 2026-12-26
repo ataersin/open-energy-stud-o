@@ -188,8 +188,16 @@ table.unite td { text-align: center; height: 26px; } table.unite .ptf-satiri td,
 .tablo.uzun { max-height: 340px; overflow-y: auto; } .tablo.uzun thead th { position: sticky; top: 0; background: var(--kart); }
 .alan input, .alan select, .alan textarea, #govde > nav select { border-radius: 6px; }
 #govde > nav { width: 262px; padding: 14px 12px; display: flex; flex-direction: column; gap: 14px; }
+.turler { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 8px 0 12px; }
+.tur { border: 1px solid var(--kenar); border-radius: 4px; padding: 10px 14px; cursor: pointer; } .tur.secili { border-color: var(--vurgu); box-shadow: inset 0 0 0 1px var(--vurgu); background: var(--secili); }
+.tur span { display: flex; gap: 8px; align-items: center; } .tur em { font-style: normal; color: var(--soluk); font-size: 14px; } .tur ul, .opt-kural { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
+.opt-unite { border-top: 1px solid var(--cizgi); padding: 8px 0; } .opt-unite .kutu { padding: 0; } .opt-unite .ust { gap: 6px 16px; flex-wrap: wrap; justify-content: flex-start; }
+.ariza { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; } .ariza input { border: 1px solid var(--kenar); border-radius: 4px; padding: 4px 6px; background: var(--kart); }
+.opt-kurallar { border-top: 1px solid var(--cizgi); margin-top: 12px; padding-top: 6px; } .opt-kurallar h4 { margin: 12px 0 4px; font-size: 14px; }
+.alan .secmeli { flex-wrap: wrap; } .alan .secmeli button { padding: 6px 9px; }
+.opt-program { list-style: none; margin: 6px 0; padding: 0; } .opt-program li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--cizgi); } .opt-program span { background: var(--secili); border-radius: 3px; padding: 2px 8px; font-variant-numeric: tabular-nums; }
 .secmeli { display: inline-flex; border: 1px solid var(--kenar); border-radius: 8px; overflow: hidden; background: var(--kart); }
-.secmeli button { border: 0; border-radius: 0; background: none; padding: 7px 14px; }
+.secmeli button { white-space: nowrap; border: 0; border-radius: 0; background: none; padding: 7px 14px; }
 .secmeli button + button { border-left: 1px solid var(--cizgi); }
 .secmeli button[aria-pressed=true] { background: var(--vurgu); color: #fff; font-weight: 600; }
 h1 { font-size: 23px; } .olculer b { font-size: 25px; }
@@ -229,6 +237,18 @@ table.saatlik { font-size: 12.5px; } table.saatlik th, table.saatlik td { paddin
 .oynatici { width: 100%; height: auto; display: block; border-radius: 6px; background: var(--yuzey); margin-bottom: 8px; }
 .oynatici + .ust input[type="range"] { width: 100%; }
 #farkli-uniteler { grid-column: 1 / -1; } .unite { border: 1px solid var(--cizgi, var(--cizgi)); border-radius: 6px; padding: 8px 12px; margin: 8px 0; } .unite > summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; } .unite .izgara { margin-top: 6px; }
+.hafta-tablo { max-height: none; } .hafta-tablo table { font-variant-numeric: tabular-nums; } .hafta-tablo th, .hafta-tablo td { border: 1px solid var(--cizgi); padding: 3px 8px; text-align: right; white-space: nowrap; }
+.hafta-tablo thead th { text-align: center; } .hafta-tablo tbody th, .hafta-tablo tfoot th { text-align: left; font-weight: 500; position: sticky; left: 0; background: var(--kart); } .hafta-tablo tfoot td, .hafta-tablo tfoot th { font-weight: 600; }
+.hafta-tablo td small { display: inline-block; min-width: 3.4em; margin-left: 6px; opacity: .75; font-size: .78em; } .hafta-ayar { gap: 12px; margin: 8px 0; flex-wrap: wrap; }
 .tablo.metin th, .tablo.metin td { white-space: normal; text-align: left; vertical-align: top; }
 #k-islemler { margin-bottom: 10px; }
 #k-islemler textarea { height: 38px; }
+.acilir > summary { cursor: pointer; } .acilir > summary h2 { display: inline; }
+.acilir[open] > summary { margin-bottom: 10px; }
+.seri-sec i { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; }
+.seri-sec[aria-pressed="false"] { opacity: 0.6; } .seri-sec[aria-pressed="true"] { border-color: var(--mavi-y); background: var(--secili); }
+.piyasa-saatleri { list-style: none; padding: 0; margin: 10px 0; }
+.piyasa-saatleri li { display: grid; grid-template-columns: 120px 1fr; gap: 4px 14px; padding: 7px 10px; border-left: 3px solid var(--cizgi); }
+.piyasa-saatleri li .not { margin: 2px 0 0; } .piyasa-saatleri li.su-an { border-left-color: var(--mavi-y); background: var(--secili); } .piyasa-saatleri li.gecti { opacity: 0.7; }
+@media (max-width: 640px) { .piyasa-saatleri li { grid-template-columns: 1fr; } }
+.gun-ozetleri { display: flex; flex-wrap: wrap; gap: 6px 34px; margin: 10px 0; }

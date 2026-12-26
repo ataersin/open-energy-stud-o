@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -274,3 +275,26 @@ def test_senaryoda_esnekligi_olculen_etken_yazilir(ayar, veriden, carpan):
     assert s["kullanilan_ek"] == []
     assert s["senaryo"]["veriden"] == veriden
     assert s["senaryo"]["carpan"] == pytest.approx(carpan, rel=1e-3)
+
+
+def test_eminlik_elle_sayilanla_ayni():
+    """Üç denemenin iki günü: hatalar tek tek sayılır. Yaşlar 0, 20, 40 gün: ağırlıklar 4/7, 2/7, 1/7."""
+    r = np.random.default_rng(5)
+    hata = r.normal(0, 200, (3, 2, 24))
+    yas, agirlik = np.array([40, 20, 0]), [1 / 7, 2 / 7, 4 / 7]
+    e = fiyat._yakinlik(hata, yas, 150)
+    gun = [sum(a * np.abs(hata[k, d]).mean() for k, a in enumerate(agirlik)) for d in range(2)]
+    for d, s in ((0, 0), (1, 13)):
+        beklenen = 0.0
+        for k, a in enumerate(agirlik):
+            for d2 in range(2):
+                for s2 in (s - 1, s, (s + 1) % 24):
+                    beklenen += a / 6 * (1.25 * abs(hata[k, d2, s2]) / gun[d2] * gun[d] <= 150)
+        assert e[d, s] == pytest.approx(beklenen)
+
+
+def test_eminlik_yanilma_payiyla_artar():
+    r = tahmin_et(gecmis_kur(fiyat.sentetik_gecmis()), 7)
+    dizi = [np.array(r["eminlik"][str(tl)]) for tl in (100, 200, 300, 500)]
+    assert all(x.shape == (7, 24) and (x >= 0).all() and (x <= 1 + 1e-9).all() for x in dizi)
+    assert all((b >= a).all() for a, b in pairwise(dizi))
