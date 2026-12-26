@@ -56,7 +56,8 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
 - **PTF tahmini:** geçmiş fiyat, tatiller, mevsim, gaz, talep, su ve kurdan saatlik tahmin; olasılık aralığı,
   "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md), [son sürüm](docs/kararlar/0055-ptf-tahmini.md)
 - **Haftalık piyasa planı:** gelecek 7 günün saatlik PTF tahmini, saat saat eminliği ve bu fiyatlarla haftalık üretim
-  planı aynı ekranda. [Kurallar](docs/kararlar/0058-haftalik-piyasa.md)
+  planı aynı ekranda; aynı akarsudaki santraller birlikte planlanır. [Kurallar](docs/kararlar/0058-haftalik-piyasa.md),
+  [ortak plan](docs/kararlar/0062-ortak-haftalik-plan.md)
 - **Haftalık karne:** yapılan plan saklanır, hafta bitince gerçek fiyatla karşılaştırılır; tahmin yüzünden kaçan gelir
   yazılır. Bugün ekranı günün planını ve bekleyen işleri gösterir. [Kurallar](docs/kararlar/0060-haftalik-karne.md)
 - **Boru ve tünel önerisi:** borunun gideri ile kaybolan elektriğin değerini dengeleyen çap; yan yana boru ve tünel

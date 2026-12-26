@@ -14,8 +14,8 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from hesplan import iptal, isletme
-from hesplan.denetim import SenaryoHatasi, _sayi
-from hesplan.kaskat import Kaskat
+from hesplan.denetim import SenaryoHatasi, SureBitti, _sayi
+from hesplan.kaskat import Baglanti, Kaskat, yurut
 from hesplan.makine import Makine
 from hesplan.planlayici import CozumYok, PlanBulunamadi, planla_kaskat
 from hesplan.senaryo import HM3_CARPANI, Rezervuar, Santral, Senaryo
@@ -234,9 +234,12 @@ class _Is:
     adim_dk: int
     bas: datetime
     bilgi: dict
+    can_hedefi_m3s: float | None = None  # az suda azaltılmamış can suyu
 
 
-def _hazirla(g: dict) -> _Is:
+def _hazirla(g: dict, ustten: bool = False) -> _Is:
+    """`ustten`: ortak planda üstteki santralden su alır. Dönem sonu hedefine ulaşılıp ulaşılamayacağı kendi
+    akışından bilinemez; ortak çözüme bırakılır."""
     o = g["optimizasyon"]
     dk = o.get("adim_dk", 60)
     if dk not in EN_COK_GUN:
@@ -294,6 +297,8 @@ def _hazirla(g: dict) -> _Is:
     for q, c in zip(giris, can, strict=True):  # gün ortasından başlayınca gelen su da azdır
         v = min(rez["maks_hm3"], v + (q - c) * HM3_CARPANI * saat)
     elle = g.get("son_hacim_hm3")
+    if ustten and elle is not None:
+        v = rez["maks_hm3"]
     if elle is not None and elle > v + 1e-6:  # kullanıcının şartı sessizce gevşetilmez
         raise SenaryoHatasi(
             f"Plan bitince gölde {_sayi_tr(elle, 4)} hm³ kalamaz: hiç üretim yapılmasa da en çok "
@@ -329,6 +334,7 @@ def _hazirla(g: dict) -> _Is:
             "birlikte": birlikte,
             "son_uyari": son_uyari,
         },
+        can_m3s,
     )
 
 
@@ -408,42 +414,55 @@ def _unitelerle(s: Senaryo, uniteleri) -> Senaryo:
     return replace(s, santral=replace(s.santral, makine=m))
 
 
-def _neden(s: Senaryo) -> str:
+def _neden(k: Kaskat) -> str:
     """Hangi kural kaldırılınca plan çıktığını arar."""
     for ad, degisen in _GEVSETME:
-        yeni = [replace(u, **degisen) for u in s.santral.makine.uniteler]
-        if all(getattr(u, k) == v for u in s.santral.makine.uniteler for k, v in degisen.items()):
+        uniteleri = [u for s in k.santraller for u in s.santral.makine.uniteler]
+        if all(getattr(u, a) == v for u in uniteleri for a, v in degisen.items()):
             continue
+        yeni = tuple(
+            _unitelerle(s, [replace(u, **degisen) for u in s.santral.makine.uniteler])
+            for s in k.santraller
+        )
         try:
-            planla_kaskat(Kaskat(s.ad, (_unitelerle(s, yeni),)))
+            planla_kaskat(replace(k, santraller=yeni))
         except PlanBulunamadi:
             continue
         return f"Bu kurallarla plan çıkmıyor. Engel olan kural: {ad}. Bu kuralı gevşetince plan bulunuyor."
     return ""
 
 
+def _karar(i: _Is) -> Senaryo:
+    """Kararın verildiği senaryo: koruyucu tür açılış giderini büyük sayar."""
+    s, kat = i.senaryo, i.mod.gider_kati
+    if kat == 1:
+        return s
+    return _unitelerle(
+        s,
+        [
+            replace(
+                u,
+                start_gideri_tl=kat * u.start_gideri_tl,
+                durdurma_gideri_tl=kat * u.durdurma_gideri_tl,
+            )
+            for u in s.santral.makine.uniteler
+        ],
+    )
+
+
+def _planla(k: Kaskat):
+    try:
+        return planla_kaskat(k)
+    except CozumYok:
+        if neden := _neden(k):
+            raise SenaryoHatasi(neden) from None
+        raise
+
+
 def _coz(i: _Is):
     """Kararı veren plan ve gerçek giderlerle geliri."""
     s = i.senaryo
-    karar = s
-    if i.mod.gider_kati != 1:
-        karar = _unitelerle(
-            s,
-            [
-                replace(
-                    u,
-                    start_gideri_tl=i.mod.gider_kati * u.start_gideri_tl,
-                    durdurma_gideri_tl=i.mod.gider_kati * u.durdurma_gideri_tl,
-                )
-                for u in s.santral.makine.uniteler
-            ],
-        )
-    try:
-        plan = planla_kaskat(Kaskat(s.ad, (karar,)))
-    except CozumYok:
-        if neden := _neden(karar):
-            raise SenaryoHatasi(neden) from None
-        raise
+    plan = _planla(Kaskat(s.ad, (_karar(i),)))
     r = simule_et(s, *plan.santraller[0].plan)
     if r.ihlaller:
         raise RuntimeError(f"Plan işletme kuralını bozuyor: {r.ihlaller[0]}")
@@ -513,14 +532,18 @@ def _karne_kaydi(i: _Is, r) -> dict:
         "guc_mw": list(r.guc_mw),
         "hacim_hm3": list(r.hacim_hm3),
         "gelir_tl": r.gelir_tl,
+        "ustten": i.bilgi.get("ustten"),  # giriş, bu santrallerin planladığı suyu da içerir
     }
 
 
 def calistir(g: dict) -> dict:
     """Planı bulur ve adım adım, saat saat, gün gün yazar."""
     i = _hazirla(g)
+    return _sonuc(i, *_coz(i), g["optimizasyon"].get("sakla"))
+
+
+def _sonuc(i: _Is, r, fark: float | None, sakla) -> dict:
     s = i.senaryo
-    r, fark = _coz(i)
     debiler = r.unite_debisi_m3s
     saat = i.adim_dk / 60
     satirlar = [
@@ -572,8 +595,139 @@ def calistir(g: dict) -> dict:
             else None,
             "cozum_farki": fark,
         },
-        **({"karne_kaydi": _karne_kaydi(i, r)} if g["optimizasyon"].get("sakla") else {}),
+        **({"karne_kaydi": _karne_kaydi(i, r)} if sakla else {}),
         **i.bilgi,
+    }
+
+
+def _ortak_hazirla(g: dict) -> tuple[list[_Is], Kaskat]:
+    """Her santralin kendi kuralları ve aralarındaki su yolu. Alttaki santralin yazılan akışı üsttekini de
+    içerir; modele yalnız aradaki fark girer, üstten bırakılan su yolculuk süresi sonunda eklenir."""
+    girdiler, baglar = g["santraller"], g["baglantilar"]
+    if len(girdiler) < 2:
+        raise SenaryoHatasi("Ortak plan için en az iki santral gerekir")
+    altlar = {b["alt"] for b in baglar}
+    isler = [_hazirla(x, i in altlar) for i, x in enumerate(girdiler)]
+    ilk = isler[0]
+    if any((x.bas, x.adim_dk) != (ilk.bas, ilk.adim_dk) for x in isler):
+        raise SenaryoHatasi("Ortak planda bütün santraller aynı saatten aynı adımla başlamalı")
+    dogal = [np.array(x.senaryo.giris_m3s) for x in isler]
+    yollar = []
+    for b in baglar:
+        gecikme = round(b["ulasim_saat"] * 60 / ilk.adim_dk)  # en yakın adıma yuvarlanır
+        # Yolda, plandan önce bırakılmış su vardır: üstteki santralin doğal akışı kadar sayılır
+        yolda = (float(dogal[b["ust"]][0]),) * gecikme
+        yollar.append(Baglanti(gecikme * ilk.adim_dk / 60, yolda, b["ust"], b["alt"]))
+    kaskat = Kaskat("Ortak plan", tuple(x.senaryo for x in isler), tuple(yollar), kollu=True)
+    for i in kaskat.sira:
+        ustler = [b.ust for b in yollar if b.alt == i]
+        if not ustler:
+            continue
+        s, rez = isler[i].senaryo, isler[i].senaryo.rezervuar
+        ara = np.maximum(0.0, dogal[i] - sum(dogal[k] for k in ustler))
+        can = s.can_suyu_m3s
+        if (can_hedefi := isler[i].can_hedefi_m3s) is not None:
+            # Santral olmasaydı buraya varacak su: ara havza ve üstten yol süresi kadar önce geçen doğal akış
+            varan = ara
+            for b in (b for b in yollar if b.alt == i):
+                varan = varan + np.r_[b.gecmis_birakilan_m3s, dogal[b.ust]][: len(varan)]
+            can = tuple(np.minimum(can_hedefi, varan).tolist())
+        bilgi = isler[i].bilgi
+        if (
+            girdiler[i].get("son_hacim_hm3") is None
+        ):  # üstteki göl dolarken alttaki de dolamayabilir
+            hedef = min(rez.son_min_hm3, rez.baslangic_hm3)
+            rez, bilgi = replace(rez, son_min_hm3=hedef), bilgi | {"son_uyari": None}
+        isler[i] = replace(
+            isler[i],
+            senaryo=replace(
+                s,
+                giris_m3s=tuple(ara.tolist()),
+                can_suyu_m3s=can,
+                rezervuar=rez,
+            ),
+            bilgi=bilgi
+            | {"ustten": [girdiler[k].get("ad") or f"{k + 1}. santral" for k in ustler]},
+        )
+    return isler, replace(kaskat, santraller=tuple(x.senaryo for x in isler))
+
+
+def _tek_tek_coz(isler: list[_Is], kaskat: Kaskat):
+    """Karşılaştırma: her santral, altındakini düşünmeden yalnız kendi gelirini yükseltir. Üstten gelen suya
+    göre plan çıkmazsa None; süre yetmediyse `SureBitti`."""
+
+    def sec(k, senaryo):
+        iptal.denetle()
+        karar = _karar(replace(isler[k], senaryo=senaryo))
+        return planla_kaskat(Kaskat(senaryo.ad, (karar,))).santraller[0].plan
+
+    try:
+        r = yurut(kaskat, sec)
+    except SureBitti:
+        raise
+    except PlanBulunamadi:
+        return None
+    return None if any(s.ihlaller for s in r.santraller) else r
+
+
+def _karar_puani(isler: list[_Is], r) -> float:
+    """Planların karşılaştırıldığı gelir: her santralin açma kapama gideri kendi işletme türünün katıyla."""
+    return math.fsum(
+        s.gelir_tl - (x.mod.gider_kati - 1) * s.start_gideri_tl
+        for x, s in zip(isler, r.santraller, strict=True)
+    )
+
+
+def ortak(g: dict) -> dict:
+    """Aynı akarsudaki santrallerin birlikte planı. `santraller`: her biri `calistir`in girdisi;
+    `baglantilar`: ust, alt (sıraları) ve ulasim_saat. Kurallar: docs/kararlar/0062-ortak-haftalik-plan.md"""
+    isler, kaskat = _ortak_hazirla(g)
+    plan = r = ayri = sure = None
+    try:
+        plan = _planla(replace(kaskat, santraller=tuple(_karar(x) for x in isler)))
+        r = yurut(kaskat, lambda k, _: plan.santraller[k].plan)  # gerçek giderlerle
+    except SureBitti as e:  # olanaksız olduğu kanıtlanmadı: tek tek plan varsa kullanılabilir
+        sure = e
+    ayri_sure = False
+    try:
+        ayri = _tek_tek_coz(isler, kaskat)
+    except SureBitti:
+        ayri_sure = True
+    if r is None and ayri is None:
+        raise sure
+    ayri_tl = None if ayri is None else ayri.gelir_tl
+    # Çözücü süre sınırında durabilir: tek tek planlama, işletme türlerinin ölçüsüyle daha iyiyse o kullanılır
+    ayri_secildi = r is None or (
+        ayri is not None and _karar_puani(isler, ayri) > _karar_puani(isler, r)
+    )
+    if ayri_secildi:
+        r = ayri
+    if ihlal := next((s.ihlaller[0] for s in r.santraller if s.ihlaller), None):
+        raise RuntimeError(f"Plan işletme kuralını bozuyor: {ihlal}")
+    kanitli = all(
+        x.senaryo.rezervuar.dusu_egrisi is None and len(x.senaryo.santral.makine.uniteler) <= 2
+        for x in isler
+    ) and all(x.mod.gider_kati == 1 for x in isler)
+    fark = None
+    if kanitli and plan and plan.ust_sinir_tl is not None and r.gelir_tl > 0:
+        fark = max(0.0, plan.ust_sinir_tl - r.gelir_tl) / r.gelir_tl
+    santraller = []
+    for x, s, gelen, girdi in zip(
+        isler, r.santraller, r.ustten_gelen_m3s, g["santraller"], strict=True
+    ):
+        toplam = tuple(a + b for a, b in zip(x.senaryo.giris_m3s, gelen, strict=True))
+        tam = replace(x, senaryo=replace(x.senaryo, giris_m3s=toplam))
+        y = _sonuc(tam, s, None, girdi["optimizasyon"].get("sakla"))
+        santraller.append(y | {"ustten_m3s": list(gelen)})
+    return {
+        "santraller": santraller,
+        "gelir_tl": r.gelir_tl,
+        "ayri_tl": ayri_tl,
+        "ayri_secildi": ayri_secildi,
+        "ayri_sure_bitti": ayri_sure,
+        "cozum_farki": fark,
+        "yolda_ilk_hm3": list(r.yolda_ilk_hm3),
+        "yolda_son_hm3": list(r.yolda_son_hm3),
     }
 
 

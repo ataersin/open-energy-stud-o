@@ -507,6 +507,7 @@ ISLEMLER = {
     "boru_egrisi": fizibilite.boru_egrisi,
     "su_ozellikleri": su_ozellikleri.incele,
     "optimizasyon": _durdurulabilir(optimizasyon.calistir),
+    "optimizasyon_ortak": _durdurulabilir(optimizasyon.ortak),
     "optimizasyon_kiyas": _durdurulabilir(optimizasyon.turleri_kiyasla),
     "optimizasyon_kurallari": optimizasyon.kurallar,
     "optimizasyon_uniteler": lambda i: optimizasyon.uniteler(i["santral"]),

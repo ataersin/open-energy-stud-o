@@ -6,6 +6,7 @@
       "Yeni projede türbin debisi kâra göre seçilir; hiçbir boyut kâr etmiyorsa uygulama bunu açıkça söyler",
       "Türbin ve santral maliyeti gücün, düşünün ve ünite sayısının büyüklüğüne göre değişir; küçük santral artık olduğundan ucuz görünmez",
       "Haftalık planın karnesi: plan saklanır, hafta bitince gerçek fiyatla karşılaştırılır, kaçan gelir TL olarak yazılır",
+      "Aynı akarsudaki santraller haftalık planda birlikte planlanır: üsttekinin bıraktığı su yol süresinden sonra alttakine gelir; tek tek planlamaya göre kazanç yazılır",
       "Bugün ekranı: günün ve yarının planı ile bekleyen işler tek sayfada",
       "Gerçek fiyat yoksa Kârlılık ekranı sonucun örnek fiyata dayandığını baştan söyler ve beklenen fiyatı sorar"
     ]
