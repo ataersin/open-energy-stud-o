@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
-from hesplan import fiyat, kot, masa
+from hesplan import fiyat, kot, masa, tatil
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import AY, ay_serisi, yil_fiyati
 from hesplan.havza import AY_GUN, YERALTI_PAYI
@@ -185,11 +185,7 @@ def fiyat_tahmini(
             "kaynak": kaynak,
             "uyari": "Gerçek PTF geçmişi yok; saatlik fiyatlar örnek biçimdir.",
         }
-    if ptf.get("sentetik"):  # uydurma geçmişin tarihi yoktur; başlangıçtan bir gün önce bitirilir
-        once = timedelta(days=len(ptf["fiyat_tl_mwh"]) // 24)
-        yeni = {"ilk_gun": f"{ilk - once}T00:00+03:00"}
-        ptf = ptf | yeni | ({"etken": ptf["etken"] | yeni} if ptf.get("etken") else {})
-    g = fiyat.gecmis_kur(ptf)
+    g = _fiyat_gecmisi(ptf, ilk)
     bosluk = (ilk - g.son.date()).days
     if bosluk < 0:  # geçmiş bu günleri içeriyor
         bas = len(g.fiyat) + bosluk
@@ -211,6 +207,60 @@ def fiyat_tahmini(
     seri = np.reshape(t["tahmin"], (-1, 24))[bosluk:].tolist()
     uyari = f"PTF geçmişi {bosluk} gün önce bitiyor; tahmin zayıflar." if bosluk > 7 else None
     return {"fiyat": seri, "kaynak": t["yontem"], "uyari": uyari}
+
+
+def _fiyat_gecmisi(ptf: dict, ilk: date) -> fiyat.Gecmis:
+    if ptf.get("sentetik"):  # uydurma geçmişin tarihi yoktur; başlangıçtan bir gün önce bitirilir
+        once = timedelta(days=len(ptf["fiyat_tl_mwh"]) // 24)
+        yeni = {"ilk_gun": f"{ilk - once}T00:00+03:00"}
+        ptf = ptf | yeni | ({"etken": ptf["etken"] | yeni} if ptf.get("etken") else {})
+    return fiyat.gecmis_kur(ptf)
+
+
+def ptf_tablosu(g: dict) -> dict:
+    """Piyasa ekranının tablosu: `ilk` günden başlayan `gun` günün saatlik PTF'si ve eminliği.
+
+    Açıklanmış günlerde gerçek fiyat, öbürlerinde `fiyat_tahmini` ile aynı tahmin vardır: tablodaki
+    fiyat, o günlerin planında kullanılan fiyattır."""
+    ilk, gun = date.fromisoformat(g["ilk"]), g["gun"]
+    if gun not in range(1, 15):
+        raise SenaryoHatasi("Fiyat tablosu 1 ile 14 gün arasında olabilir")
+    h = _fiyat_gecmisi(g["ptf"], ilk)
+    bosluk = (ilk - h.son.date()).days
+    if bosluk + gun > 366:
+        raise SenaryoHatasi("PTF geçmişi çok eski. Daha yeni fiyatları yapıştırın")
+    if len(h.fiyat) + min(0, bosluk) < 0:
+        raise SenaryoHatasi("Başlangıç günü PTF geçmişinden önce")
+    bilinen = h.fiyat[len(h.fiyat) + bosluk :][:gun].tolist() if bosluk < 0 else []
+    once, t, gunler = max(0, bosluk), None, []
+    if len(bilinen) < gun:
+        t = fiyat.tahmin_et(h, once + gun - len(bilinen))
+    for i in range(gun):
+        d = ilk + timedelta(days=i)
+        satir = {
+            "tarih": d.isoformat(),
+            "tur": tatil.ADLAR[tatil.gun_turu(d)],
+            "tahmin": i >= len(bilinen),
+        }
+        satir |= {"p10": None, "p90": None, "eminlik": None, "yanilma": None}
+        if not satir["tahmin"]:
+            gunler.append(satir | {"fiyat": bilinen[i]})
+            continue
+        k = once + i - len(bilinen)
+        dilim = slice(24 * k, 24 * k + 24)
+        satir["fiyat"] = t["tahmin"][dilim]
+        if t["p10"]:
+            satir |= {"p10": t["p10"][dilim], "p90": t["p90"][dilim]}
+            satir["eminlik"] = {tl: x[k] for tl, x in t["eminlik"].items()}
+            satir["yanilma"] = t["deneme"]["gun_mae"][k]
+        gunler.append(satir)
+    alanlar = ("yontem", "secim", "mae", "basit_mae", "kapsama", "deneme_sayisi", "kullanilan_ek")
+    return {
+        "gunler": gunler,
+        "tahmin": t and {k: t[k] for k in alanlar},
+        "son_bilinen": (h.son - timedelta(days=1)).date().isoformat(),
+        "eski_gun": once,
+    }
 
 
 def takvim(g: dict, calistir) -> dict:

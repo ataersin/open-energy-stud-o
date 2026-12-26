@@ -47,7 +47,7 @@ const E = {
   denge: ["Uzun tünelli santralde denge bacasının su salınımı.", "Salınım sönmeli; baca çapı Thoma sınırının altına inmemelidir."],
   turbinici: ["Türbinin iç ölçüleri, hız üçgeni ve kavitasyon.", "Emme yüksekliği izin verilenden büyükse türbin daha aşağıya konmalıdır."],
   dinamik: ["Yük birden değişince devir, basınç ve frekansın saniyelik davranışı.", "Devir artışı ve basınç birlikte sınırların altında kalmalıdır; biri düzelirken öbürü bozulur."],
-  piyasa: ["Geçmiş PTF'nin alınması ve denetlenmesi.", "Gerçek fiyat yoksa hesaplar örnek fiyatla yapılır ve sonuçta bu yazar."],
+  piyasa: ["Gelecek 7 günün saatlik PTF tahmini, ne kadar emin olunduğu ve bu fiyatlarla haftalık üretim planı. Altında gerçekleşen PTF, GİP ve SMF.", "Yeşil saate daha çok, turuncu saate daha az güvenin. Gerçek fiyat yoksa hesaplar örnek fiyatla yapılır ve sonuçta bu yazar."],
   ptf: ["Önümüzdeki günlerin saatlik PTF tahmini.", "Yöntem, geçmişte en az yanılan olarak kendiliğinden seçilir. Hata payı yanında yazar."],
   karne: ["Tahminlerin gerçekleşen fiyatla karşılaştırılması.", "Ortalama hata büyüyorsa fiyat geçmişini yenileyin."],
   teklif: ["Ertesi gün için saatlik satış teklifi.", "Fiyat-miktar basamakları suyun değerinden çıkar."],

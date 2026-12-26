@@ -23,11 +23,11 @@ function nasil(v) {
     not("Ne kadar güvenilir? Türkiye'nin 84 akarsuyunda 2016-2025 yıllarının günlük akışıyla denendi. Karşılaştırılan akış ölçüm değil, Avrupa'nın GloFAS modelidir. Hava tam bilindiğinde, ortadaki akarsuda yalnız mevsim normaline bakmaktan %14 daha az yanıldı; 84 akarsunun 16'sında daha kötü çıktı. Gerçek hava tahminiyle hata büyür. Akış, günlerin yaklaşık %75'inde az ile çok arasında kaldı. Kendi ölçümünüz varsa Akış modeli ekranı daha doğrudur."));
 }
 // Son günlerin ve gelecek haftanın saatlik yağışı ile gelen suyu; öbür ekranlar da kullanır
-export async function saatlikAkis() {
-  const t = tesis(), a = varsayilan(), hava = a.hava_saatlik;
+export async function saatlikAkis(i = u.secili()) {
+  const t = tesis(i), a = i === u.secili() ? varsayilan() : t.isletme, hava = a?.hava_saatlik;
   if (!hava) return null;
-  const alan = yagisAlani(), yagis = t.yagis_mm?.reduce((x, y) => x + y, 0), akisMm = t.akis_m3s.reduce((x, y) => x + y, 0) / 12 * 31536 / alan.alan_km2;
-  return u.istek("saatlik_akis", { su: girdi(), hava: { zaman: hava.zaman, yagis_mm: hava.yagis_mm, sicaklik: hava.sicaklik }, alan_km2: alan.alan_km2, toplanma_saat: alan.toplanma_saat ?? null, akis_payi: yagis > 0 ? akisMm / yagis : null });
+  const alan = yagisAlani(i), yagis = t.yagis_mm?.reduce((x, y) => x + y, 0), akisMm = t.akis_m3s.reduce((x, y) => x + y, 0) / 12 * 31536 / alan.alan_km2;
+  return u.istek("saatlik_akis", { su: girdi(i), hava: { zaman: hava.zaman, yagis_mm: hava.yagis_mm, sicaklik: hava.sicaklik }, alan_km2: alan.alan_km2, toplanma_saat: alan.toplanma_saat ?? null, akis_payi: yagis > 0 ? akisMm / yagis : null });
 }
 const topla = (d) => d.reduce((x, y) => x + y, 0), simdiki = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 13) + ":00";
 async function haftaKarti() {

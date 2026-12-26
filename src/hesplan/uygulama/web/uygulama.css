@@ -237,6 +237,9 @@ table.saatlik { font-size: 12.5px; } table.saatlik th, table.saatlik td { paddin
 .oynatici { width: 100%; height: auto; display: block; border-radius: 6px; background: var(--yuzey); margin-bottom: 8px; }
 .oynatici + .ust input[type="range"] { width: 100%; }
 #farkli-uniteler { grid-column: 1 / -1; } .unite { border: 1px solid var(--cizgi, var(--cizgi)); border-radius: 6px; padding: 8px 12px; margin: 8px 0; } .unite > summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; } .unite .izgara { margin-top: 6px; }
+.hafta-tablo { max-height: none; } .hafta-tablo table { font-variant-numeric: tabular-nums; } .hafta-tablo th, .hafta-tablo td { border: 1px solid var(--cizgi); padding: 3px 8px; text-align: right; white-space: nowrap; }
+.hafta-tablo thead th { text-align: center; } .hafta-tablo tbody th, .hafta-tablo tfoot th { text-align: left; font-weight: 500; position: sticky; left: 0; background: var(--kart); } .hafta-tablo tfoot td, .hafta-tablo tfoot th { font-weight: 600; }
+.hafta-tablo td small { display: inline-block; min-width: 3.4em; margin-left: 6px; opacity: .75; font-size: .78em; } .hafta-ayar { gap: 12px; margin: 8px 0; flex-wrap: wrap; }
 .tablo.metin th, .tablo.metin td { white-space: normal; text-align: left; vertical-align: top; }
 #k-islemler { margin-bottom: 10px; }
 #k-islemler textarea { height: 38px; }

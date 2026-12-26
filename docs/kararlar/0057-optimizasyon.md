@@ -7,7 +7,7 @@ Soru: "Şu andan başlayarak hangi ünite saat kaçta çalışsın, kaçta dursu
 
 - Adım 15, 20, 30 veya 60 dakikadır. Başlangıç bir sonraki adıma yuvarlanır (12:30, 20 dakikada 12:40 olur); plan son günün
   24:00'ünde biter.
-- Bütün ünite kararları birlikte çözülsün diye süre sınırlıdır: 15 dk'da 2, 20 dk'da 3, 30 dk'da 5, 60 dk'da 7 gün.
+- Bütün ünite kararları birlikte çözülsün diye süre sınırlıdır: 15 dk'da 2, 20 dk'da 3, 30 ve 60 dk'da 7 gün.
 - PTF saatliktir; bir saatin adımlarında fiyat aynıdır. Gelen su, saatlik yağış varsa 0056'daki seri, yoksa günlük tahmindir.
 
 ## Ünite kuralları

@@ -29,7 +29,7 @@ from hesplan.uniteler import (
 )
 
 TURKIYE = timezone(timedelta(hours=3))
-EN_COK_GUN = {15: 2, 20: 3, 30: 5, 60: 7}  # adım (dk) → bir kerede çözülebilen gün
+EN_COK_GUN = {15: 2, 20: 3, 30: 7, 60: 7}  # adım (dk) → bir kerede çözülebilen gün
 BOLGE_ADIMI = 201
 
 

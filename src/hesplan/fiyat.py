@@ -949,6 +949,7 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
         "p10": None,
         "p90": None,
         "kapsama": None,
+        "eminlik": None,
         "deneme": None,
         "neden": [["Ortalama gün", katki[0]], *zip(OZELLIK_GRUBU, katki[1:], strict=True)]
         if katki
@@ -973,6 +974,9 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
         sonuc["p90"] = (
             np.maximum(tahmin, np.clip(tahmin + ust * carpan, taban, tavan)).ravel().tolist()
         )
+        yas = kesimler[-1] - np.array(kesimler)
+        # Tahminin gerçeğe şu kadar TL'den yakın çıkma oranı: gün x saat, sıfır ile bir arası
+        sonuc["eminlik"] = {str(tl): _yakinlik(h * carpan, yas, tl).tolist() for tl in YAKINLIK_TL}
         if len(h) >= 10:  # bandın gerçek başarısı: yarısından kurulur, öbür yarısında sayılır
             icinde = []
             for bir, iki in ((h[::2], h[1::2]), (h[1::2], h[::2])):
@@ -992,6 +996,10 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
     return sonuc
 
 
+YAKINLIK_TL = (100, 200, 300, 500)  # eminlik için seçilebilen yanılma payları, TL/MWh
+# Seçimi ve ölçümü docs/kararlar/0058'de
+EMINLIK_YARI_OMRU_GUN = 20
+YENI_HAFTA_PAYI = 1.25
 KARNE_SAAT = 8  # günde bu kadar saatlik suyu olan santral: planı pahalı saatlerin sırası belirler
 
 
@@ -1078,6 +1086,20 @@ def _hata_bandi(hata: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     saatlik = hata.reshape(-1, 24)
     komsu = np.concatenate([np.roll(saatlik, k, axis=1) for k in (-1, 0, 1)])
     return tuple(gun * x for x in np.percentile(komsu, [10, 90], axis=0))
+
+
+def _yakinlik(hata: np.ndarray, yas_gun: np.ndarray, tl: float) -> np.ndarray:
+    """Gerçek fiyatın tahmine `tl`den yakın çıkma olasılığı, gün x saat.
+
+    Denemelerde hatanın `tl`yi aşmadığı paydır. Yeni denemeler daha çok sayılır ve hatalar YENI_HAFTA_PAYI
+    kadar büyütülür: yöntem aynı denemelerde seçildiği için yeni haftada biraz daha çok yanılır."""
+    agirlik = 0.5 ** (yas_gun / EMINLIK_YARI_OMRU_GUN)
+    agirlik = agirlik / agirlik.sum()
+    mutlak = np.abs(hata)
+    gun = np.maximum(np.tensordot(agirlik, mutlak.mean(axis=2), 1), 1e-9)
+    komsu = np.stack([np.roll(mutlak, k, axis=2) for k in (-1, 0, 1)]) / gun[:, None]
+    sinir = (tl / (YENI_HAFTA_PAYI * gun))[:, None, None, None, None]
+    return np.einsum("k,gjkds->gs", agirlik, komsu <= sinir) / (3 * len(gun))
 
 
 def _senaryo(g: Gecmis) -> tuple[float, list, list[str]]:

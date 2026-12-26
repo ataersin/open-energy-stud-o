@@ -6,7 +6,9 @@
       "Ünite kuralları santralle kaydedilir: en az ve en çok debi veya güç, çalışma ve duruş süreleri, her açma kapamanın kaybı",
       "Koruyucu, dengeli ve agresif işletme türleri; arızalı üniteyi veya kapalı saatleri işaretleme",
       "Yeri belli santralin bir haftalık saatlik yağışı ve gelen suyu kendiliğinden gelir; yağmurun ne kadar gecikmeyle su getirdiği anlatılır",
-      "Piyasa ekranında dün, bugün ve yarının saatlik PTF'si yan yana; yarının fiyatının hangi saatte belli olduğu",
+      "Piyasa ekranı yenilendi: gelecek 7 günün saatlik PTF tahmini Excel gibi tek tabloda, her saatin yanında ne kadar emin olunduğu",
+      "Piyasa ekranından haftalık optimizasyon: bir veya bütün santraller için hangi gün, hangi saatte ne kadar üretileceği",
+      "Piyasa ekranının altında dün, bugün ve yarının saatlik PTF'si yan yana; yarının fiyatının hangi saatte belli olduğu",
       "PTF tahmini yenilendi: beş ayrı geçmiş uzunluğu, tüketim, rüzgâr ve güneş birlikte kullanılır",
       "Savak kapasitesinin neden m³/s olduğu ve su seviyesiyle ilişkisi Taşkın ekranında çizimle anlatılır"
     ]

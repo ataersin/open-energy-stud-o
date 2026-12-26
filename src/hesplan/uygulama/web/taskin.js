@@ -8,13 +8,13 @@ const ORTU = [[60, "Orman"], [70, "Çayır ve mera"], [78, "Tarla"], [86, "Kayal
 const TEKERRUR = [[100, "100 yıllık"], [500, "500 yıllık"], [1000, "1.000 yıllık"], [10000, "10.000 yıllık"]];
 let u, calisiyor = false;
 export const bagla = (uygulama) => { u = uygulama; };
-const santral = () => u.proje().santraller[u.secili()];
-const haritaBaraji = () => u.proje().harita?.barajlar.find((x) => x.ad === santral().ad);
+const santral = (i = u.secili()) => u.proje().santraller[i];
+const haritaBaraji = (i) => u.proje().harita?.barajlar.find((x) => x.ad === santral(i).ad);
 const konum = () => { const t = tesis(), d = haritaBaraji(); return t.konum ?? (d ? { enlem: d.enlem, boylam: d.boylam } : null); };
 const alan = (o, k, ek) => u.sayiAlani({ yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; setTimeout(u.ciz, 0); }, ...ek, deger: o[k] });
 
-export function yagisAlani() {
-  const t = tesis(), d = haritaBaraji();
+export function yagisAlani(i) {
+  const t = tesis(i), d = haritaBaraji(i);
   // Harita yoksa yılda 300 mm akış kabulüyle kaba alan
   return (t.havza ??= { alan_km2: r3(d?.alan_km2 ?? Math.max(0.1, ort(t.akis_m3s) * 31.536 / 0.3)), varsayim: !d, sediment_t_km2_yil: 170 });
 }
