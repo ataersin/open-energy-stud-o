@@ -1394,9 +1394,9 @@ def test_konumsuz_yeni_santral_adim_adim(sayfa):
     main.get_by_label("Kurulu güç").fill("12")
     main.get_by_label("Düşü").fill("50")
     sayfa.keyboard.press("Tab")
-    # Q = 12000 / (9,81 x 50 x 0,9) = 27,18; ortalama akış yarısı
+    # Q = 12000 / (9,81 x 50 x 0,9) = 27,18; ortalama akış 27,18 / 1,5
     expect(main.locator("[data-alan=debi_m3s] input")).to_have_attribute("placeholder", "27,18")
-    expect(main.locator("[data-alan=akis_m3s] input")).to_have_attribute("placeholder", "13,59")
+    expect(main.locator("[data-alan=akis_m3s] input")).to_have_attribute("placeholder", "18,12")
     expect(main.locator("[data-alan=akis_m3s]")).to_contain_text("Tahmin")
     kur.click()
     expect(yaprak(sayfa, "turbin")).to_be_enabled()

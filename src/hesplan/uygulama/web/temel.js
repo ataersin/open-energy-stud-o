@@ -198,8 +198,7 @@ async function modeliKur(t, v, bekle) {
   if (yeni) {
     await bekle(boruOner(0));
     if (t.mw && !t.debi_m3s) for (let n = 0; n < 3; n++) {  // debi değişince boru, boru değişince debi yenilenir
-      await gucuTuttur(0, t.mw, bekle);
-      if (!eskiBoruOnerisi(0)) break;
+      if (!await gucuTuttur(0, t.mw, bekle) || !eskiBoruOnerisi(0)) break;
       await bekle(boruOner(0));
     }
     if (!t.mw && !t.debi_m3s) {
@@ -212,14 +211,15 @@ async function modeliKur(t, v, bekle) {
   await u.ciz();
   u.bildir(`${t.ad} kuruldu. Menüde "Kontrol edin" yazan ekranlara sırayla bakın.${debiNotu}${uyari}`, !!uyari);
 }
-// İstenen güç, boru kaybı ve kuyruksuyundan sonra da çıksın diye türbin debisini düzeltir
+// İstenen güç, boru kaybı ve kuyruksuyundan sonra da çıksın diye türbin debisini düzeltir. Bu sırada değer yazıldıysa false
 async function gucuTuttur(i, hedef, bekle) {
   for (let n = 0; n < 2; n++) {
     const s = santral(i), kayit = tesis(i).tahmin?.debi_m3s, girdi = JSON.stringify(s.santral), mw = await bekle(gucAl(s));
     // Güç eski girdiyle hesaplandı: bu sırada santralin herhangi bir değeri yazıldıysa debiye dokunulmaz
-    if (santral(i) !== s || JSON.stringify(s.santral) !== girdi || !kayit || tesis(i).tahmin?.debi_m3s !== kayit) break;
+    if (santral(i) !== s || JSON.stringify(s.santral) !== girdi || !kayit || tesis(i).tahmin?.debi_m3s !== kayit) return false;
     if (mw > 0) kayit.deger = s.santral.turbin_maks_m3s = r4(s.santral.turbin_maks_m3s * hedef / mw);
   }
+  return true;
 }
 
 // Kurulmuş modelde aynı alanlar doğrudan modeli değiştirir
