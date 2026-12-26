@@ -4,6 +4,7 @@ import copy
 import csv
 import functools
 import json
+import operator
 import os
 import re
 import struct
@@ -3600,6 +3601,40 @@ def test_piyasa_ayni_akarsudaki_santraller_birlikte_planlanir(sayfa):
         """async () => (await import("./uygulama.js")).ortak.proje().haftalar.map((x) => x.kayit.ustten?.[0] ?? null)"""
     )
     assert kayit == [None, ust]
+
+
+def test_piyasa_ileri_veri_ise_yaradiysa_soylenir(sayfa):
+    """Fiyat rüzgârın tersine gider; rüzgâr yedi gün önceden bilinir (sentetik)."""
+    gun, bugun = 150, datetime.now(epias.TR).date()
+    ilk = f"{bugun - timedelta(days=gun - 1)}T00:00+03:00"
+    ruzgar = [float(2000 + (i * 7919) % 9000) for i in range(gun + 7)]
+    saatlik = [[x] * 24 for x in ruzgar]
+    ptf = {
+        "ilk_gun": ilk,
+        "fiyat_tl_mwh": [3000 - 0.2 * x + 10 * h for x in ruzgar[:gun] for h in range(24)],
+        "saatlik": {
+            "ruzgar": {
+                "ilk_gun": ilk,
+                "degerler": functools.reduce(operator.iadd, saatlik[: gun + 1], []),
+                "erken": {
+                    "ilk_gun": ilk,
+                    "degerler": [functools.reduce(operator.iadd, saatlik, [])] * 7,
+                },
+            }
+        },
+    }
+    sayfa.evaluate(
+        """async (v) => { const u = (await import("./uygulama.js")).ortak; u.degistir((p) => { p.ptf = v; }); }""",
+        ptf,
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.locator("#ptf-hafta-nasil summary").click()
+    nasil = sayfa.locator("#ptf-hafta-nasil")
+    expect(nasil).to_contain_text("bilindiği kadar sonraki günler için de kullanıldı")
+    once, sonra = re.search(
+        r"hatayı ([\d.]+) TL/MWh yerine ([\d.]+) TL/MWh yaptı", nasil.inner_text()
+    ).groups()
+    assert int(sonra.replace(".", "")) < int(once.replace(".", "")) / 2
 
 
 def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa, tmp_path):

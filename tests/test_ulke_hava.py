@@ -31,6 +31,7 @@ def sahte_getir(istekler):
                         alan: [kat] * len(zaman),
                         f"{alan}_previous_day1": [100 + k if kat == 500 else 0] * len(zaman),
                     }
+                    | {f"{alan}_previous_day{n}": [n] * len(zaman) for n in range(2, 8)}
                 }
                 for k in range(len(s["latitude"].split(",")))
             ]
@@ -52,7 +53,14 @@ def test_gecmis_onceki_tahminden_gelecek_son_tahminden(tmp_path, monkeypatch):
     assert g["ruzgar"]["2026-03-11"] == pytest.approx([1] * 24)
     assert max(g["gunes"]) == "2026-03-17"
     ulke_hava.guncelle(BUGUN + timedelta(days=1))  # ikinci kez yalnız son günler istenir
-    assert istekler[2]["start_date"] == "2026-03-07"
+    # İki veri için ikişer istek: bir gün önceki uzun geçmiş ve 2-7 gün önceki son 140 gün
+    assert istekler[1]["start_date"] == (BUGUN - timedelta(days=140)).isoformat()
+    assert istekler[4]["start_date"] == "2026-03-07"
+    # 3 gün sonrası için 3 gün önceki tahmin, bugünkü (en son) tahmindir; 5 gün önceki, 5 gün öncekidir
+    e = g["erken"]["gunes"]
+    assert set(e) == {"2", "3", "4", "5", "6", "7"}
+    assert e["3"]["2026-03-13"] == pytest.approx([500] * 24) and "2026-03-14" not in e["3"]
+    assert e["5"]["2026-03-13"] == e["5"]["2026-03-01"] == [5] * 24
 
 
 def test_turbin_payi():
@@ -81,3 +89,42 @@ def test_epias_ruzgari_yarini_yoksa_hava_kullanilir(tmp_path, monkeypatch):
     s = epias.ptf_gecmisi(BUGUN)["saatlik"]
     assert s["ruzgar"]["degerler"] == [7000] * 24 + [6000] * 24
     assert "gunes" not in s
+
+
+def test_uzak_gunun_tahmini_tuttugu_kadar_sayilir(tmp_path, monkeypatch):
+    """Hedef = 1000 + 100 x sapma, uzak tahmin = 5 + sapma + hata; hata sapmayla ilişkisiz ve aynı boyda:
+    en küçük kareler eğimi 100 x 1 / (1 + 1) = 50 olur."""
+    gun = lambda d: (BUGUN + timedelta(days=d)).isoformat()
+    # Dört günlük düzen: sapma +1 +1 -1 -1, hata +1 -1 +1 -1; çarpımlarının toplamı sıfır
+    sapma, hata = [1, 1, -1, -1], [1, -1, 1, -1]
+    gunler = range(-79, 1)
+    hedef = {gun(d): [1000 + 100 * sapma[d % 4]] * 24 for d in gunler} | {gun(1): [900] * 24}
+    uzak = {gun(d): [5 + sapma[d % 4] + hata[d % 4]] * 24 for d in gunler}
+    hava = {"erken": {"ruzgar": {str(n): uzak | {gun(n): [8] * 24} for n in range(2, 8)}}}
+    r = ulke_hava.ileri_gunler(hedef, "ruzgar", hava, BUGUN + timedelta(days=1), BUGUN)
+    assert len(r["degerler"]) == 7
+    ilk = date.fromisoformat(r["ilk_gun"][:10])
+
+    def oku(sira, g):
+        return r["degerler"][sira][24 * ((BUGUN - ilk).days + g)]
+
+    assert oku(0, 1) == 900  # yarın: hedefin kendisi
+    assert oku(2, 3) == pytest.approx(1000 + 50 * 3)  # üç gün sonrası: sapma 8 - 5 = 3
+    assert oku(2, 4) is None  # dört gün sonrası üç gün önceden bilinemez
+    # Yarının fiyatı da biliniyorsa tahminin ilk günü öbür gündür: ilk sıra iki gün önceki tahmin olur
+    r = ulke_hava.ileri_gunler(hedef, "ruzgar", hava, BUGUN + timedelta(days=2), BUGUN)
+    assert len(r["degerler"]) == 6 and oku(0, 2) == pytest.approx(1150)
+    # Kısa arşivle oran ölçülemez
+    kisa = {
+        "erken": {
+            "ruzgar": {n: dict(list(x.items())[-30:]) for n, x in hava["erken"]["ruzgar"].items()}
+        }
+    }
+    assert ulke_hava.ileri_gunler(hedef, "ruzgar", kisa, BUGUN + timedelta(days=1), BUGUN) is None
+
+    # EPİAŞ'tan kurulan geçmişte yarından sonrası yalnız ayrı bölümdedir
+    monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path))
+    epias._yaz({"ptf": {gun(d): [1.0] * 24 for d in gunler}, "ruzgar": hedef})
+    (tmp_path / "epias" / "hava.json").write_text(json.dumps(hava))
+    s = epias.ptf_gecmisi(BUGUN)["saatlik"]["ruzgar"]
+    assert len(s["degerler"]) == 24 * 81 and len(s["erken"]["degerler"]) == 7

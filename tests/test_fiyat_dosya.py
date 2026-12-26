@@ -182,3 +182,78 @@ def test_dosya_ilk_fiyatin_isaretini_yalniz_o_gunun_tamamiyla_kaldirir():
     ):
         r = dosyalardan([("b.csv", csv_yap(ilk, [90] * saat))], eski)
         assert r["on_gun"] == isaret, (ilk, saat)
+
+
+def ileri_piyasa(gun=200, bozuk=False):
+    """`saatlik_piyasa`nın aynısı, ama rüzgâr yedi gün önceden biliniyor (veya bozuksa uydurma)."""
+    v, s, _ = saatlik_piyasa(gun, 7)
+    tam = np.array(s["ruzgar"]["degerler"]).reshape(-1, 24)
+    uzak = np.random.default_rng(8).uniform(1000, 12000, (gun + 7, 1)) + np.zeros(24)
+    erken = [tam if k == 0 or not bozuk else uzak for k in range(7)]
+    for d in s.values():
+        d["degerler"] = d["degerler"][: 24 * (gun + 1)]
+    s["ruzgar"]["erken"] = {
+        "ilk_gun": s["ruzgar"]["ilk_gun"],
+        "degerler": [
+            [x if i <= gun + k else None for i, satir in enumerate(e.tolist()) for x in satir]
+            for k, e in enumerate(erken)
+        ],
+    }
+    return v | {"saatlik": s}
+
+
+def test_yedi_gunluk_ruzgar_ileri_gunleri_duzeltir():
+    g = gecmis_kur(ileri_piyasa())
+    kesimler = range(120, 193, 8)
+
+    def hata(ad):
+        t = [fiyat.YONTEMLER[ad][1](fiyat._kes(g, k), 7) - g.fiyat[k : k + 7] for k in kesimler]
+        return np.abs(t).mean(axis=(0, 2))
+
+    yalniz_yarin, ileri = hata("birlesim"), hata("ileri")
+    assert ileri[0] == pytest.approx(yalniz_yarin[0])  # yarın için bir şey değişmez
+    # Rüzgâr 1000-12000 arasında eş olasılıklı: bilinmezse ortalama sapma 0,05 x 2750 = 137. Bilinirse geriye
+    # yükün günlük oynaması (0,05 x 800 x 0,8 = 32) ve gürültü kalır
+    assert yalniz_yarin[1:].mean() > 120 and ileri[1:].mean() < 60
+    r = tahmin_et(g, 7)
+    assert r["ileri"]["secildi"] and r["ileri"]["mae"] < 0.7 * r["ileri"]["onsuz"]
+    assert r["ileri"]["gelir"] > r["ileri"]["gelir_onsuz"]
+    assert set(r["kullanilan_ek"]) == {"yuk", "ruzgar"}
+    assert tahmin_et(g, 1)["ileri"] is None
+
+
+def test_ise_yaramayan_ileri_veri_kullanilmaz():
+    r = tahmin_et(gecmis_kur(ileri_piyasa(bozuk=True)), 7)
+    assert not r["ileri"]["secildi"] and r["ileri"]["mae"] > r["ileri"]["onsuz"]
+
+
+def test_denemede_o_gun_bilinmeyen_ileri_veri_gorulmez():
+    g = gecmis_kur(ileri_piyasa())
+    once = fiyat.ileri_birlesim(fiyat._kes(g, 150), 7)
+    # 150. günde bilinmeyen her şey bozulur: yarından sonrasının bir gün önceki hâli ve daha geç yapılan tahminler
+    for d in g.saatlik.values():
+        d[151:] = 1e6
+    for k, x in enumerate(g.erken["ruzgar"]):
+        x[:150] = x[151 + k :] = -1e6
+    np.testing.assert_allclose(fiyat.ileri_birlesim(fiyat._kes(g, 150), 7), once)
+
+
+def test_ileri_yuk_gecen_haftadan_uzatilir():
+    # Hafta içi 100, hafta sonu 60; ikinci hafta %10 fazla. 5 Ocak 2026 pazartesidir
+    hafta = np.array([100, 100, 100, 100, 100, 60, 60.0])
+    x = np.r_[hafta, 1.1 * hafta][:, None] + np.zeros(24)
+    u = fiyat._yuk_uzat(x, datetime(2026, 1, 5, tzinfo=TR), 23)
+    np.testing.assert_allclose(u[14:21, 0], 1.21 * hafta)
+    assert np.isnan(u[21:]).all()  # yedi günden sonrası bilinmiyor
+    # 20 Mart 2026 ramazan bayramı: o gün ve geçen haftası bayram olan gün uzatılmaz
+    u = fiyat._yuk_uzat(x, datetime(2026, 3, 2, tzinfo=TR), 21)
+    assert np.isnan(u[18]).all() and np.isfinite(u[14:17]).all()
+
+
+def test_pahali_saat_geliri():
+    # İki gün, günde 8 saat: gerçek 16 pahalı saat 100, öbürleri 50. Tahmin 4 saati kaçırır
+    gercek = np.full((1, 2, 24), 50.0)
+    gercek[0, :, :8] = 100
+    tahmin = gercek.copy()
+    tahmin[0, 0, :4], tahmin[0, 0, 20:] = 0, 200
+    assert fiyat._pahali_gelir(gercek, gercek - tahmin) == pytest.approx((12 * 100 + 4 * 50) / 1600)

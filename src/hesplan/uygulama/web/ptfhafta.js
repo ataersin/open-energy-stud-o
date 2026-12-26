@@ -32,6 +32,13 @@ function gunSaat(id, gunler, hucre, dipler) {
 const eminRengi = (e) => `background:rgba(${e >= 0.5 ? "46,140,87" : "209,94,20"},${(0.9 * Math.abs(e - 0.5)).toFixed(2)})`;
 const fiyatRengi = (x, a, b) => { const o = b > a ? 2 * (x - a) / (b - a) - 1 : 0; return `background:rgba(${o > 0 ? "194,81,12" : "26,120,160"},${(0.38 * Math.abs(o)).toFixed(2)})`; };
 
+// Yük, rüzgâr ve güneş tahmininin tabloda nasıl kullanıldığı
+function ekVeri(t) {
+  const x = t.ileri, fark = x && ` Geçmiş denemelerde bu, hatayı ${birimli(x.onsuz, "TL/MWh")} yerine ${birimli(x.mae, "TL/MWh")} yaptı.`;
+  if (x?.secildi) return `Tüketim, rüzgâr ve güneş tahmini yalnız yarın için değil, bilindiği kadar sonraki günler için de kullanıldı. Yarından sonraki tüketim, geçen haftanın aynı gününden bulunur; uzak günün rüzgârı ve güneşi, geçmişte tuttuğu kadar hesaba katılır.${fark}`;
+  if (!t.kullanilan_ek.some((k) => ["yuk", "ruzgar", "gunes"].includes(k))) return "Tüketim, rüzgâr ve güneş tahmini yok; yalnız fiyat geçmişine bakıldı. EPİAŞ hesabı bağlanınca bunlar da gelir.";
+  return `Yarın için tüketim, rüzgâr ve güneş tahmini de kullanıldı. ${x ? "Bunların 7 günlük hâli de denendi ama sizin fiyat geçmişinizde işe yaramadı; bu yüzden sonraki günlerde yalnız fiyat geçmişine bakılır." : "Sonraki günlerde bunlar bilinmediği için yalnız fiyat geçmişine bakılır; bu yüzden eminlik azalır."}`;
+}
 async function tabloAl(p, ilk) {
   const k = JSON.stringify([p, ilk]);
   return tablolar.get(k) ?? sakla(tablolar, k, await u.istek("ptf_tablosu", { ptf: p, ilk, gun: GUN }));
@@ -57,7 +64,7 @@ function tahminKarti(p, v) {
       h("li", {}, `${tarihYaz(v.son_bilinen)} gününe kadarki ${sayi(p.fiyat_tl_mwh.length / 24)} günün saatlik PTF'sine bakıldı${p.sentetik ? " (uydurma geçmiş)" : ""}.`),
       h("li", {}, t.deneme_sayisi ? `Geçmişten ${t.deneme_sayisi} hafta seçildi. Her biri, sonrası bilinmiyormuş gibi tahmin edildi ve gerçek fiyatla karşılaştırıldı.` : "Geçmiş, deneme yapmaya yetmedi."),
       h("li", {}, `Yöntem: ${t.yontem}. ${t.secim === "deneme" ? "Bu denemelerde en az yanılan yöntemdir. " : ""}${t.mae == null ? "" : `Haftanın bütününde bir saatte ortalama ${birimli(t.mae, "TL/MWh")} yanıldı${t.basit_mae > t.mae ? `; eski günü kopyalamak ${birimli(t.basit_mae, "TL/MWh")} yanılıyordu` : ""}.`}`),
-      h("li", {}, t.kullanilan_ek.some((x) => ["yuk", "ruzgar", "gunes"].includes(x)) ? "Yarın için tüketim, rüzgâr ve güneş tahmini de kullanıldı. Sonraki günlerde bunlar bilinmediği için yalnız fiyat geçmişine bakılır; bu yüzden eminlik azalır." : "Tüketim, rüzgâr ve güneş tahmini yok; yalnız fiyat geçmişine bakıldı. EPİAŞ hesabı bağlanınca bunlar da gelir."))),
+      h("li", {}, ekVeri(t)))),
     h("div", { class: "ust", style: "margin-top:8px" }, h("button", { onclick: () => u.git("karne") }, "Tahmin karnesi"), h("button", { onclick: () => u.git("ptf") }, "Tahmin ayarları ve ayrıntısı")));
 }
 

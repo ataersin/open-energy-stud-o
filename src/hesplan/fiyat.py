@@ -25,6 +25,8 @@ RIDGE_UFUK_GUN = 31
 AZAMI_FIYAT_TL_MWH = 4500  # EPDK kararı 14459, 4 Nisan 2026'dan beri; kullanıcı değiştirir
 # Bütün saatler modelinin (gün, ceza) çiftleri; seçimi docs/kararlar/0055'te
 GENIS_PENCERELER = ((56, 0.3), (84, 0.3), (180, 0.1), (364, 0.05), (500, 0.03))
+ILERI_GUN = 7  # rüzgâr ve güneş en çok bu kadar gün ilerisi için alınır
+ILERI_GELIR_PAYI = 0.005  # ileri veri, pahalı saatlerin gelirini bundan çok düşürüyorsa kullanılmaz
 EK_GECIKME = (0, 1, 7)  # yük, rüzgâr ve güneş tahmininin o günkü, dünkü ve geçen haftaki değeri
 SAATLIK_ADI = {"yuk": "Yük tahmini", "ruzgar": "Rüzgâr tahmini", "gunes": "Güneş tahmini"}
 PENCERELER = (56, 119, 371)  # kapsamlı modelin öğrendiği son gün sayıları; tahminleri ortalanır
@@ -52,13 +54,15 @@ class Gecmis:
     # Saatlik yük, rüzgâr ve güneş tahminleri: gün x 24. Geçmişten uzundur; fazlası gelecek günlerdir.
     # Bilinmeyen gün nan'dır.
     saatlik: dict[str, np.ndarray] = field(default_factory=dict)
+    # Aynı verilerin daha erken yapılmış tahminleri: k x gün x 24. k. sıra, tahminin k. gününü (sıfırdan)
+    # tahminin yapıldığı gün bilinen hâliyle verir. Geçmişteki deneme de ileri günleri buradan okur.
+    erken: dict[str, np.ndarray] = field(default_factory=dict)
 
     @property
     def bilinen_gun(self) -> int:
         """Saatlik tahminleri elde olan gelecek gün sayısı."""
-        return min((len(x) for x in self.saatlik.values()), default=len(self.fiyat)) - len(
-            self.fiyat
-        )
+        n = len(self.fiyat)
+        return max((len(x) for x in self.saatlik.values()), default=n) - n
 
     @property
     def son(self) -> datetime:
@@ -444,6 +448,7 @@ def gecmis_kur(veri: dict) -> Gecmis:
         _etken_hizala(veri, ilk, gun),
         veri.get("ayar") or {},
         _saatlik_hizala(veri, ilk, gun),
+        _erken_hizala(veri, ilk, gun),
     )
 
 
@@ -477,6 +482,26 @@ def _saatlik_hizala(veri: dict, ilk: datetime, gun: int) -> dict[str, np.ndarray
     if tam[:gun].sum() < RIDGE_EN_AZ_GUN:
         return {}
     return {ad: x[: gun + bilinen] for ad, x in diziler.items()}
+
+
+def _erken_hizala(veri: dict, ilk: datetime, gun: int) -> dict[str, np.ndarray]:
+    """Rüzgâr ve güneşin daha erken yapılmış tahminleri, geçmişle hizalı."""
+    sonuc, son = {}, gun + ILERI_GUN
+    for ad, d in (veri.get("saatlik") or {}).items():
+        if not (e := d.get("erken")):
+            continue
+        kayma = (_gece_yarisi(e["ilk_gun"]) - ilk).days
+        tum = np.full((len(e["degerler"]), son, 24), np.nan)
+        for k, satir in enumerate(e["degerler"]):
+            x = np.array([np.nan if v is None else v for v in satir], float)
+            if len(x) % 24:
+                raise SenaryoHatasi(f"{SAATLIK_ADI[ad]} tam günlerden oluşmalı")
+            x = x.reshape(-1, 24)
+            bas, bit = max(0, kayma), min(son, kayma + len(x))
+            if bit > bas:
+                tum[k, bas:bit] = x[bas - kayma : bit - kayma]
+        sonuc[ad] = tum
+    return sonuc
 
 
 def _etken_hizala(veri: dict, ilk: datetime, gun: int) -> dict[str, np.ndarray]:
@@ -657,19 +682,24 @@ OZELLIK_GRUBU = (
 )
 
 
-def _saatlik_dizi(g: Gecmis, n: int, gun: int) -> tuple[np.ndarray | None, np.ndarray]:
-    """Son n gün ve gelecek günlerin saatlik verileri (tür x gün x 24) ile hangi günlerin bilindiği."""
-    bos = np.zeros(n + gun, bool)
-    if not g.saatlik or g.bilinen_gun < 1:
-        return None, bos
+def _saatlik_dizi(g: Gecmis, n: int, gun: int, gecikme=(0,)) -> tuple[np.ndarray, np.ndarray]:
+    """Son n gün ve gelecek günlerin saatlik verileri (tür x gün x 24) ile hangi verinin hangi gün
+    kullanılabildiği (tür x gün): o günkü ve `gecikme` gün önceki değeri bilinmeli."""
     x = np.full((len(g.saatlik), n + gun, 24), np.nan)
     for k, dizi in enumerate(g.saatlik.values()):
         son = dizi[len(g.fiyat) - n :][: n + gun]
         x[k, : len(son)] = son
-    var = np.isfinite(x).all(axis=(0, 2))
-    if var[7:n].sum() < RIDGE_EN_AZ_GUN - 7:
-        return None, bos
+    var = np.isfinite(x).all(axis=2)
+    var = np.all([np.pad(var, ((0, 0), (k, 0)))[:, : n + gun] for k in gecikme], axis=0)
     return x, var
+
+
+def _kullanilabilen(var: np.ndarray, n: int, gun: int) -> tuple[int, ...]:
+    """Tahmin edilen günde bilinen ve birlikte öğrenmeye yetecek kadar geçmişi olan veriler."""
+    turler = tuple(np.flatnonzero(var[:, gun]).tolist())
+    if turler and var[list(turler), 7:n].all(axis=0).sum() < RIDGE_EN_AZ_GUN - 7:
+        return ()
+    return turler
 
 
 def kapsamli(g: Gecmis, gun: int, aciklama: list | None = None) -> np.ndarray:
@@ -711,7 +741,7 @@ def kapsamli(g: Gecmis, gun: int, aciklama: list | None = None) -> np.ndarray:
             gecikme = np.stack([seri[gunler - k].T for k in (1, 2, 3, 7)], axis=2)
             parcalar = [gecikme, np.broadcast_to(ortak, (24, *ortak.shape))]
             if ek:  # o saatin değeri ve günün ortalaması
-                x = saatlik[:, gunler]
+                x = saatlik[np.ix_(ek, gunler)]
                 ortalama = np.broadcast_to(x.mean(axis=2, keepdims=True), x.shape)
                 parcalar += [x.transpose(2, 1, 0), ortalama.transpose(2, 1, 0)]
             return np.concatenate(parcalar, axis=2)
@@ -719,7 +749,7 @@ def kapsamli(g: Gecmis, gun: int, aciklama: list | None = None) -> np.ndarray:
         def ogren(ek, ozellik=ozellik, fiyat=fiyat, n=n, bilinen=bilinen):
             gunler = np.arange(7, n)
             if ek:
-                gunler = gunler[bilinen[7:n]]
+                gunler = gunler[bilinen[list(ek), 7:n].all(axis=0)]
             x, y = ozellik(gunler, ek), fiyat[gunler].T  # saat x gün x özellik
             ort, sapma = x.mean(axis=1, keepdims=True), x.std(axis=1, keepdims=True)
             sapma[sapma < 1e-9] = np.inf
@@ -731,7 +761,7 @@ def kapsamli(g: Gecmis, gun: int, aciklama: list | None = None) -> np.ndarray:
 
         modeller = {}
         for i in range(n, n + gun):
-            ek = bool(bilinen[i])
+            ek = _kullanilabilen(bilinen, n, i)
             if ek not in modeller:
                 modeller[ek] = ogren(ek)
             ort, sapma, katsayi, y_ort = modeller[ek]
@@ -770,24 +800,18 @@ def butun_saatler(g: Gecmis, gun: int) -> np.ndarray:
         z = np.vstack([np.arcsinh((fiyat - orta) / yayilim), np.empty((gun, 24))])
         gun_no = _etkin_gunler(ilk, n + gun)
         takvim = (gun_no[:, None] == np.arange(7)).astype(float)
-        saatlik, bilinen = _saatlik_dizi(g, n, gun)
-        if saatlik is not None:  # gecikmeli değerleri de bilinen günler
-            bilinen = bilinen & np.all(
-                [np.r_[np.zeros(k, bool), bilinen[: len(bilinen) - k]] for k in EK_GECIKME], axis=0
-            )
-            if bilinen[7:n].sum() < RIDGE_EN_AZ_GUN - 7:
-                bilinen = np.zeros(n + gun, bool)
+        saatlik, bilinen = _saatlik_dizi(g, n, gun, EK_GECIKME)
 
         def ozellik(gunler, ek, z=z, takvim=takvim, saatlik=saatlik):
             parcalar = [*(z[gunler - k] for k in (1, 2, 3, 7)), takvim[gunler]]
             if ek:
-                parcalar += [x[gunler - k] for x in saatlik for k in EK_GECIKME]
+                parcalar += [saatlik[a][gunler - k] for a in ek for k in EK_GECIKME]
             return np.hstack(parcalar)
 
         def ogren(ek, ozellik=ozellik, z=z, n=n, bilinen=bilinen, ceza=ceza):
             gunler = np.arange(7, n)
             if ek:
-                gunler = gunler[bilinen[7:n]]
+                gunler = gunler[bilinen[list(ek), 7:n].all(axis=0)]
             x, y = ozellik(gunler, ek), z[gunler]
             ort, sapma, y_ort = x.mean(axis=0), x.std(axis=0), y.mean(axis=0)
             sapma[sapma < 1e-9] = np.inf
@@ -802,7 +826,7 @@ def butun_saatler(g: Gecmis, gun: int) -> np.ndarray:
 
         modeller, tahmin = {}, np.empty((gun, 24))
         for i in range(n, n + gun):
-            ek = bool(bilinen[i])
+            ek = _kullanilabilen(bilinen, n, i)
             if ek not in modeller:
                 modeller[ek] = ogren(ek)
             ort, sapma, katsayi, y_ort = modeller[ek]
@@ -828,13 +852,51 @@ def birlesim(g: Gecmis, gun: int) -> np.ndarray:
     göremez; bunların bilindiği günlerde onun payı bütün saatlere geçer."""
     genis, kapsam = butun_saatler(g, gun), kapsamli(g, gun)
     ucuncu = genis.copy()
-    bilinen = min(gun, g.bilinen_gun) if g.saatlik else 0
-    if bilinen < gun:
-        ucuncu[bilinen:] = regresyon(g, gun)[bilinen:]
+    bilinen = _saatlik_dizi(g, len(g.fiyat), gun)[1][:, len(g.fiyat) :].any(axis=0)
+    if not bilinen.all():
+        ucuncu[~bilinen] = regresyon(g, gun)[~bilinen]
     return genis / 2 + (kapsam + ucuncu) / 4
 
 
+def _yuk_uzat(x: np.ndarray, ilk: datetime, son: int) -> np.ndarray:
+    """Yük tahmini yalnız yarını kapsar. Sonraki günler: geçen haftanın aynı günü x son haftanın bir önceki
+    haftaya oranı. Kendisi veya dayandığı gün tatilse bilinmiyor sayılır."""
+    n, sonuc = len(x), np.full((son, 24), np.nan)
+    sonuc[: min(n, son)] = x[:son]
+    if n < 14 or not np.isfinite(x[-14:]).all():
+        return sonuc
+    oran = np.median(x[-7:].mean(axis=1) / np.maximum(x[-14:-7].mean(axis=1), 1e-9))
+    for i in range(n, min(son, n + 7)):
+        gunler = [(ilk + timedelta(days=j)).date() for j in (i, i - 7)]
+        if all(tatil.gun_turu(d) == tatil.NORMAL for d in gunler):
+            sonuc[i] = sonuc[i - 7] * oran
+    return sonuc
+
+
+def _ileri_veri(g: Gecmis, gun: int) -> dict[str, np.ndarray]:
+    """Saatlik verilerin tahmin günlerine uzatılmış hâli. Yalnız o gün bilinenler kullanılır."""
+    n, sonuc = len(g.fiyat), {}
+    for ad, x in g.saatlik.items():
+        if ad == "yuk":
+            sonuc[ad] = _yuk_uzat(x, g.ilk_gun, n + gun)
+            continue
+        uzun = np.full((n + gun, 24), np.nan)
+        uzun[: len(x)] = x[: n + gun]
+        if ad in g.erken:
+            for i in range(max(n, len(x)), n + min(gun, len(g.erken[ad]))):
+                if i < g.erken[ad].shape[1]:
+                    uzun[i] = g.erken[ad][i - n, i]
+        sonuc[ad] = uzun
+    return sonuc
+
+
+def ileri_birlesim(g: Gecmis, gun: int) -> np.ndarray:
+    """`birlesim`, yük, rüzgâr ve güneşi yalnız yarın için değil, bilindiği kadar ileri günler için de görür."""
+    return birlesim(replace(g, saatlik=_ileri_veri(g, gun)), gun)
+
+
 YONTEMLER = {
+    "ileri": ("Birleşim, 7 günlük yük, rüzgâr ve güneşle", ileri_birlesim),
     "kapsamli": ("Kapsamlı (fiyat, tatil, mevsim, etkenler)", kapsamli),
     "birlesim": ("Birleşim (üç modelin ortalaması)", birlesim),
     "butun_saatler": ("Bütün saatler (dünün 24 saati birlikte)", butun_saatler),
@@ -864,17 +926,35 @@ def _kesimler(n: int, ufuk: int, en_az: int, adet: int) -> list[int]:
 
 def _kes(g: Gecmis, n: int) -> Gecmis:
     """Geçmişi n. günde keser. Saatlik tahminlerden de bugün kaç gün ilerisi biliniyorsa o kadarı kalır."""
-    ek = max(0, g.bilinen_gun) if g.saatlik else 0
     return replace(
         g,
         fiyat=g.fiyat[:n],
         etken={ad: x[:n] for ad, x in g.etken.items()},
-        saatlik={ad: x[: n + ek] for ad, x in g.saatlik.items()},
+        saatlik={ad: x[: n + max(0, len(x) - len(g.fiyat))] for ad, x in g.saatlik.items()},
     )
+
+
+def _pahali_gelir(gercek: np.ndarray, hata: np.ndarray) -> float | None:
+    """Günde 8 saatlik suyu tahminin en pahalı bulduğu saatlerde satanın geliri / fiyatı bilenin geliri."""
+    adet, n = KARNE_SAAT * gercek.shape[1], len(gercek)
+    y, t = gercek.reshape(n, -1), (gercek - hata).reshape(n, -1)
+    en_iyi = float(np.sort(y, axis=1)[:, -adet:].sum())
+    alinan = float(np.take_along_axis(y, np.argsort(t, axis=1)[:, -adet:], axis=1).sum())
+    return alinan / en_iyi if en_iyi > 0 else None
+
+
+def _ileri_var(g: Gecmis, gun: int) -> bool:
+    """İleri günlerde, `birlesim`in zaten gördüklerinden fazlası biliniyor mu?"""
+    n = len(g.fiyat)
+    once = _saatlik_dizi(g, n, gun)[1][:, n:]
+    sonra = _saatlik_dizi(replace(g, saatlik=_ileri_veri(g, gun)), n, gun)[1][:, n:]
+    return bool((sonra & ~once).any())
 
 
 def _kullanilan_ek(g: Gecmis, yontem: str, gun: int) -> list[str]:
     """Seçilen yöntemin bu tahminde gerçekten kullandığı ek veriler; yüklenmiş olması yetmez."""
+    if yontem == "ileri":
+        g, yontem = replace(g, saatlik=_ileri_veri(g, gun)), "birlesim"
     etkenler = list(g.etken) if yontem in ("kapsamli", "birlesim") else []
     pencereler = {
         "kapsamli": list(PENCERELER),
@@ -882,9 +962,12 @@ def _kullanilan_ek(g: Gecmis, yontem: str, gun: int) -> list[str]:
     }
     pencereler["birlesim"] = pencereler["kapsamli"] + pencereler["butun_saatler"]
     n = len(g.fiyat)
-    if any(_saatlik_dizi(g, min(n, p), gun)[0] is not None for p in pencereler.get(yontem, [])):
-        etkenler += list(g.saatlik)
-    return etkenler
+    turler = set()
+    for m in {min(n, p) for p in pencereler.get(yontem, [])}:
+        var = _saatlik_dizi(g, m, gun)[1]
+        for i in range(m, m + gun):
+            turler.update(_kullanilabilen(var, m, i))
+    return etkenler + [ad for k, ad in enumerate(g.saatlik) if k in turler]
 
 
 def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
@@ -908,6 +991,8 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
                 kesimler = uzun
             else:
                 yontemler = yontemler[:3]
+        if "birlesim" in yontemler and _ileri_var(g, ufuk_gun):
+            yontemler.append("ileri")
         for ad in yontemler:
             hatalar[ad] = np.array(
                 [
@@ -916,6 +1001,21 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
                 ]
             )
     mae = {ad: float(np.abs(h).mean()) for ad, h in hatalar.items()}
+    ileri = None
+    if "ileri" in hatalar:
+        gercek = np.array([g.fiyat[k : k + ufuk_gun] for k in kesimler])
+        gelir = {ad: _pahali_gelir(gercek, hatalar[ad]) for ad in ("ileri", "birlesim")}
+        secilebilir = (
+            None in gelir.values() or gelir["ileri"] >= gelir["birlesim"] - ILERI_GELIR_PAYI
+        )
+        ileri = {
+            "mae": mae["ileri"],
+            "onsuz": mae["birlesim"],
+            "gelir": gelir["ileri"],
+            "gelir_onsuz": gelir["birlesim"],
+        }
+        if not secilebilir:  # ortalamada yakın ama pahalı saatleri kaçırıyor: planı kötüleştirir
+            del mae["ileri"], hatalar["ileri"]
     istenen = g.ayar.get("yontem")
     if istenen in YONTEMLER and istenen in _uygun_yontemler(n, ufuk_gun):
         secilen, secim = istenen, "istenen"
@@ -927,7 +1027,7 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
         secilen, secim = "haftalar", "kisa_gecmis"
     katki = []
     ham = YONTEMLER[secilen][1](g, ufuk_gun)
-    if secilen in ("kapsamli", "birlesim"):  # açıklama, kapsamlı modelin katkılarıdır
+    if secilen in ("kapsamli", "birlesim", "ileri"):  # açıklama, kapsamlı modelin katkılarıdır
         kapsamli(g, 1, katki)
     carpan, etkiler, veriden = _senaryo(g)
     # Tavan yazılmadıysa fiyat geçmişte görülen aralığın dışına taşırılmaz
@@ -951,6 +1051,8 @@ def tahmin_et(g: Gecmis, ufuk_gun: int, yollar: list | None = None) -> dict:
         "mae": mae.get(secilen),
         "mae_orani": None,
         "basit_mae": mae.get("benzer_gun"),
+        # 7 günlük yük, rüzgâr ve güneş aynı yönteme ne kazandırdı? Kazandırmıyorsa seçilmez
+        "ileri": ileri and ileri | {"secildi": secilen == "ileri"},
         "p10": None,
         "p90": None,
         "kapsama": None,

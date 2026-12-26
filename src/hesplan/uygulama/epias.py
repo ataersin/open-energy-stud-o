@@ -322,26 +322,33 @@ def ptf_gecmisi(bugun: date | None = None) -> dict:
     }
     if yarin in dizi and yarin not in veri.get("ptf", {}):
         sonuc["on_gun"] = yarin  # ilk fiyat: itiraz süresi bitene kadar değişebilir
-    if saatlik := _ek_veriler(veri, max(dizi)):
+    if saatlik := _ek_veriler(veri, max(dizi), bugun):
         sonuc["saatlik"] = saatlik
     return sonuc
 
 
-def _ek_veriler(veri: dict, son_fiyat: str) -> dict:
+def _ek_veriler(veri: dict, son_fiyat: str, bugun: date) -> dict:
     """Yük ve rüzgâr EPİAŞ'tan, güneş (ve EPİAŞ'ta yarını yoksa rüzgâr) hava tahmininden gelir."""
     hava = ulke_hava.oku()
     diziler = {ad: _kesintisiz(_dolu(veri.get(ad, {}))) for ad in ("yuk", "ruzgar")}
     if not diziler["ruzgar"] or max(diziler["ruzgar"]) <= son_fiyat:
         diziler["ruzgar"] = _kesintisiz(hava.get("ruzgar", {})) or diziler["ruzgar"]
     diziler["gunes"] = _kesintisiz(hava.get("gunes", {}))
-    return {
-        ad: {
-            "ilk_gun": f"{min(d)}T00:00+03:00",
-            "degerler": [x for g in sorted(d) for x in d[g]],
-        }
-        for ad, d in diziler.items()
-        if d
-    }
+    sonuc, ilk_tahmin = {}, date.fromisoformat(son_fiyat) + timedelta(days=1)
+    yarin = (bugun + timedelta(days=1)).isoformat()
+    for ad, d in diziler.items():
+        erken = None
+        if ad != "yuk" and d:
+            # Yarından sonrası daha uzak tahmindir: ayrı tutulur ki denemede yarınki kadar iyi sanılmasın
+            yakin = {g: v for g, v in d.items() if g <= yarin}
+            if yakin and (erken := ulke_hava.ileri_gunler(yakin, ad, hava, ilk_tahmin, bugun)):
+                d = yakin
+        if d:
+            sonuc[ad] = {
+                "ilk_gun": f"{min(d)}T00:00+03:00",
+                "degerler": [x for g in sorted(d) for x in d[g]],
+            } | ({"erken": erken} if erken else {})
+    return sonuc
 
 
 def _dolu(gunler: dict[str, list]) -> dict[str, list]:
