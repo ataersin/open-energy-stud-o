@@ -11,22 +11,19 @@ from datetime import date, datetime, timedelta
 import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
-from hesplan.taskin import BIRIM_Q, BIRIM_T, gecis_suresi
+from hesplan.taskin import BIRIM_Q, BIRIM_T
 from hesplan.yagis_akis import KAR_SINIRI
 
 ADIM = 0.25  # saat; birim hidrografın hesap adımı
 AKIS_PAYI = (0.1, 0.9)  # yağışın akışa geçen payının sınırları
 VARSAYILAN_PAY = 0.4
-EN_COK_HIZLI = 0.8  # bir günün suyunda yağmurdan hemen gelen payın üst sınırı
+TABAN_GUN = 3  # günlük suyun son bu kadar gündeki en azı taban sayılır
+EN_AZ_HIZLI = 0.1  # günlük tahmin artış göstermese de yeni yağmurdan sayılabilen pay
 
 
-def toplanma_suresi(alan_km2: float, boy_km: float | None = None, egim: float | None = None):
-    """Suyun havzanın en uzak ucundan gelme süresi (saat) ve bulunduğu yöntem.
-
-    Dere boyu ve eğimi biliniyorsa Kirpich, yoksa yalnız alanla Pilgrim-McDermott: 0,76 A^0,38."""
-    if boy_km and egim:
-        return gecis_suresi(boy_km, egim), "Kirpich, dere boyu ve eğimi"
-    return 0.76 * alan_km2**0.38, "Pilgrim-McDermott, yalnız yağış alanı"
+def toplanma_suresi(alan_km2: float) -> float:
+    """Suyun havzanın en uzak ucundan gelme süresi, saat. Pilgrim-McDermott: 0,76 A^0,38."""
+    return 0.76 * alan_km2**0.38
 
 
 def birim_hidrograf(tc_saat: float) -> np.ndarray:
@@ -55,7 +52,7 @@ def saatlik(g: dict) -> dict:
     """Saatlik gelen su, m3/s.
 
     `hava`: zaman (ISO, saat başı), yagis_mm, sicaklik; `gunluk`: tarih, orta, az, cok (m3/s); `alan_km2`;
-    isteğe bağlı `boy_km`, `egim` ve `akis_payi` (yağışın akışa geçen payı)."""
+    isteğe bağlı `toplanma_saat` (yoksa alandan) ve `akis_payi` (yağışın akışa geçen payı)."""
     hava, gunluk, alan = g["hava"], g["gunluk"], g["alan_km2"]
     _sayi("Yağış alanı", alan)
     if not 0.01 <= alan <= 1e6:
@@ -70,7 +67,12 @@ def saatlik(g: dict) -> dict:
     sicaklik = np.array([5.0 if x is None else x for x in hava["sicaklik"]], float)
     alt, ust = KAR_SINIRI
     yagmur = yagis * np.clip((sicaklik - alt) / (ust - alt), 0, 1)
-    tc, yontem = toplanma_suresi(alan, g.get("boy_km"), g.get("egim"))
+    if tc := g.get("toplanma_saat"):
+        _sayi("Toplanma süresi", tc)
+        if not 0.1 <= tc <= 240:
+            raise SenaryoHatasi("Toplanma süresi 0,1 ile 240 saat arasında olmalı")
+    else:
+        tc = toplanma_suresi(alan)
     birim = birim_hidrograf(tc)
     # 1 saatte 1 mm = alan / 3,6 m3/s
     dogrudan = np.convolve(pay * yagmur, birim)[: len(yagmur)] * alan / 3.6
@@ -82,13 +84,21 @@ def saatlik(g: dict) -> dict:
     gunler = sorted({z.date() for z in zaman if z.date() in sira})
     no = np.array([gunler.index(z.date()) for z, s in zip(zaman, sec, strict=True) if s])
     debi = {k: np.array([gunluk[k][sira[d]] for d in gunler], float) for k in ("az", "orta", "cok")}
-    # Günün suyunun en çok EN_COK_HIZLI kadarı yağmurdan sayılır; aşıyorsa bütün yağmur payı küçülür
     n = len(gunler)
-    hizli = np.bincount(no, dogrudan[sec], n) / np.bincount(no, minlength=n)
-    kat = min(
-        1.0, float(np.min(EN_COK_HIZLI * debi["orta"][hizli > 0] / hizli[hizli > 0], initial=1))
-    )
-    orta = kat * dogrudan[sec] + _gunluk_yumusak(debi["orta"] - kat * hizli, no)
+    adet = np.bincount(no, minlength=n)
+    hizli = np.bincount(no, dogrudan[sec], n) / adet
+    # Yeni yağmurun suyu, günlük tahminin son günlerin tabanı üstündeki artışı kadardır; artış
+    # yoksa en çok EN_AZ_HIZLI payı gösterilir. Yoksa yağmur saatinde taban yapay olarak çukurlaşır
+    taban = np.array([debi["orta"][max(0, i - TABAN_GUN) : i + 1].min() for i in range(n)])
+    izin = np.maximum(debi["orta"] - taban, EN_AZ_HIZLI * debi["orta"])
+    pay_gun = np.minimum(1, np.divide(izin, hizli, out=np.ones(n), where=hizli > 1e-12))
+    merkez = np.bincount(no, np.arange(len(no)), n) / adet
+    yeni = dogrudan[sec] * np.interp(np.arange(len(no)), merkez, pay_gun)
+    # Komşu günlerin payı araya girince günün suyunu aşan pay kısılır
+    yeni_gun = np.bincount(no, yeni, n) / adet
+    asan = np.divide(debi["orta"], yeni_gun, out=np.ones(n), where=yeni_gun > debi["orta"])
+    yeni, yeni_gun = yeni * asan[no], yeni_gun * asan
+    orta = yeni + _gunluk_yumusak(debi["orta"] - yeni_gun, no)
     oran = {
         k: np.divide(debi[k], debi["orta"], out=np.ones(len(gunler)), where=debi["orta"] > 0)[no]
         for k in ("az", "cok")
@@ -102,9 +112,8 @@ def saatlik(g: dict) -> dict:
         "gelen_az_m3s": (orta * oran["az"]).tolist(),
         "gelen_cok_m3s": (orta * oran["cok"]).tolist(),
         "toplanma_saat": tc,
-        "yontem": yontem,
         "akis_payi": pay,
-        "yagmurdan_m3s": (kat * dogrudan[sec]).tolist(),
+        "yagmurdan_m3s": yeni.tolist(),
         # 10 mm'lik bir saatlik yağmurun akarsuya eklediği debi
         "ornek_m3s": (10 * pay * alan / 3.6 * birim).tolist(),
         "tepe_saat": int(np.argmax(birim)) + 1,

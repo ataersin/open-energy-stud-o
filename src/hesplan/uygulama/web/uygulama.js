@@ -894,6 +894,7 @@ async function ciz() {
   if (serit) parcalar.splice(1, 0, serit);  // başlığın hemen altında
   $("main").replaceChildren(...parcalar, ...[temel.adimCubugu(gorunum, baslangic.EKRANLAR)].filter(Boolean)); if (gorunum === "baslangic") durumMetni("Hazır"); else durumYaz(bildirimNo !== ilkBildirim);
   kabuk.panelCiz(); sekmeler.yanCiz();
+  if (gorunum !== "baslangic") takvim.otomatikHava();
   if (odak) { const el = document.getElementById(odak); el?.focus({ preventScroll: true }); el?.select?.(); }
 }
 

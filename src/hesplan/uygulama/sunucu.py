@@ -3,6 +3,7 @@
 import base64
 import json
 import logging
+import os
 import re
 import secrets
 import sys
@@ -35,6 +36,7 @@ from hesplan import (
     mevsim_tahmini,
     oneri,
     risk,
+    saatlik_akis,
     su_degeri,
     su_ozellikleri,
     tarama,
@@ -369,6 +371,18 @@ def _yedekle(i: dict) -> dict:
     return r
 
 
+def _saatlik_akis(i: dict) -> dict:
+    """Üretim planının günlük su tahminini saatlik yağışla saatlere böler."""
+    gunler = sorted({date.fromisoformat(z[:10]) for z in i["hava"]["zaman"]})
+    su = isletme.su_tahmini(i["su"], gunler)
+    gunluk = {"tarih": [d.isoformat() for d in gunler]} | {k: su[k] for k in ("orta", "az", "cok")}
+    ek = {k: i.get(k) for k in ("toplanma_saat", "akis_payi")}
+    sonuc = saatlik_akis.saatlik(
+        {"hava": i["hava"], "gunluk": gunluk, "alan_km2": i["alan_km2"], **ek}
+    )
+    return sonuc | {"kaynak": su["kaynak"]}
+
+
 ISLEMLER = {
     "acilis": lambda i: {
         "yeni": model.yeni_proje(),
@@ -376,6 +390,7 @@ ISLEMLER = {
         "klasor": str(depo.ana_klasor()),
         "son": depo.otomatik_ac(),
         "bugun": isletme.bugun(),
+        "otomatik_hava": not os.environ.get("HESPLAN_CEVRIMDISI"),
         "motor": senaryolar.MOTOR,
         "yapi": guncelleme.yapi(),
         "ozet_surumu": senaryolar.OZET_SURUMU,
@@ -457,6 +472,8 @@ ISLEMLER = {
     "hat": lambda i: cevrim_ici.yakin_hat(i["enlem"], i["boylam"], i["guc_mw"]),
     "hava": lambda i: cevrim_ici.hava_tahmini(i["enlem"], i["boylam"]),
     "yagmur_kar": _yagmur_kar,
+    "hava_saatlik": lambda i: cevrim_ici.hava_saatlik(i["enlem"], i["boylam"]),
+    "saatlik_akis": lambda i: _saatlik_akis(i),
     "yagis_debisi": lambda i: isletme.su_tahmini(
         {"akis_m3s": i["akis_m3s"], "yagis_modeli": i["yagis_modeli"]},
         [date.fromisoformat(t) for t in i["yagis_modeli"]["tarih"]],

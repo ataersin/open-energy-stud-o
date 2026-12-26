@@ -116,12 +116,22 @@ export function elleKalan(hava) {
   const sira = hava?.tarih.map((_, i) => i).filter((i) => hava.elle?.[i]) ?? [];
   return !sira.length ? null : { ...Object.fromEntries(Object.entries(hava).map(([k, v]) => [k, Array.isArray(v) ? sira.map((i) => v[i]) : v])), kaynak: "elle" };
 }
-export const havaAl = () => u.dene(async () => {
+export const havaAl = () => u.dene(havaCek);
+// Yeri belli santralin havası günde bir kez kendiliğinden yenilenir; elle yazılan hava korunur
+let otomatikDenenen = "";
+export function otomatikHava() {
+  const t = tesis(), a = t?.isletme, k = `${u.projeNo()}|${u.secili()}|${JSON.stringify(t?.konum)}|${u.acilis().bugun}`;
+  if (!t?.konum || !u.acilis().otomatik_hava || otomatikDenenen === k || a?.hava_saatlik?.gun === u.acilis().bugun || a?.hava?.elle?.some(Boolean)) return;
+  otomatikDenenen = k;
+  const yer = JSON.stringify(t.konum);
+  havaCek().catch((e) => { if (!e.gecis && JSON.stringify(t.konum) === yer) u.bildir(`Bugünün havası kendiliğinden alınamadı: ${e.message}`); });
+}
+async function havaCek() {
   const a = ayar(), t = tesis(), degis = (is) => { u.degistir(is); u.ciz(); };
   if (!t.konum) { acik = true; u.ciz(); throw new Error("Hava tahmini için santralin yeri gerekli. Hava ve akarsu bölümüne enlem ve boylamı yazın."); }
   u.bildir("Hava ve akarsu tahminleri alınıyor");
   const yer = JSON.stringify(t.konum), ortAkis = t.akis_m3s ? ortala(t.akis_m3s) : null;
-  const [hava, nehir] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", { ...t.konum, beklenen_m3s: ortAkis, hucre: glofasHucresi(t) })]));
+  const [hava, nehir, saatlik] = await u.beklerken(Promise.allSettled([u.istek("hava", t.konum), u.istek("nehir", { ...t.konum, beklenen_m3s: ortAkis, hucre: glofasHucresi(t) }), u.istek("hava_saatlik", t.konum)]));
   const gelecek = hava.status === "fulfilled" ? hava.value : elleKalan(a.hava);
   let model = null, modelHatasi = "", yagis = null, yagisHatasi = "";
   try { yagis = await yagisModeli(a, t, gelecek); } catch (e) { if (e.gecis) throw e; yagisHatasi = e.message; }
@@ -132,8 +142,8 @@ export const havaAl = () => u.dene(async () => {
     if (JSON.stringify(t.akis_modeli) !== ayarlanan) throw new Error("Akış modeli bu sırada yeniden ayarlandı. Eski modelin tahmini alınmadı, yeniden deneyin.");
   }
   if (JSON.stringify(t.konum) !== yer) throw new Error("Santralin yeri bu sırada değişti. Eski yerin tahmini alınmadı, yeniden deneyin.");
-  if (hava.status === "rejected" && nehir.status === "rejected" && !model && !yagis) {  // yenilenemeyen eski tahmin hesaba girmez
-    degis(() => { for (const k of ["nehir", "yagis", "model", "hava"]) delete a[k]; if (gelecek) a.hava = gelecek; });
+  if (hava.status === "rejected" && nehir.status === "rejected" && !model && !yagis && saatlik.status === "rejected") {  // yenilenemeyen eski tahmin hesaba girmez
+    degis(() => { for (const k of ["nehir", "yagis", "model", "hava", "hava_saatlik"]) delete a[k]; if (gelecek) a.hava = gelecek; });
     throw hava.reason;
   }
   degis(() => {
@@ -145,14 +155,15 @@ export const havaAl = () => u.dene(async () => {
       a.nehir = { ...v, kaynak: `GloFAS, ${u.acilis().bugun}` };
     } else delete a.nehir;
     if (yagis) a.yagis = yagis; else delete a.yagis;
+    if (saatlik.status === "fulfilled") a.hava_saatlik = { ...saatlik.value, gun: u.acilis().bugun }; else delete a.hava_saatlik;
     if (model) t.akis_modeli.konum ??= { ...t.konum };
     if (model) a.model = { ...model, kaynak: `Ölçüme göre ayarlanmış akış modeli, ${model.uye} yılın havası, ${u.acilis().bugun}${model.duzeltildi ? "" : ", hava düzeltmesiz"}` }; else delete a.model;
   });
   if (model || modelHatasi) return u.bildir(model ? "Akış, havzanın ölçümüne göre ayarlanmış modelle tahmin edildi." : `Ayarlanmış akış modeli kullanılamadı: ${modelHatasi}`, !model);
   if (modelBaskaYerin(t)) return u.bildir("Akış modeli başka bir yer için ayarlanmış, kullanılmadı. Akış modeli ekranında bu yerin ölçümüyle yeniden ayarlayın.", true);
-  const eksik = hava.status === "rejected" ? `${yagis ? "Yağmur ve kar modeli geçmiş yılların havasıyla kuruldu" : "Akarsu tahmini alındı"}, hava tahmini alınamadı. ${hava.reason.message}` : nehir.status === "rejected" ? `Hava tahmini alındı, akarsu tahmini alınamadı. ${nehir.reason.message}` : yagisHatasi ? `Hava ve akarsu tahmini alındı, yağmur ve kar modeli kurulamadı. ${yagisHatasi}` : null;
+  const eksik = hava.status === "rejected" && nehir.status === "rejected" && !yagis ? `Yalnız haftanın saatlik yağışı alındı. ${hava.reason.message}` : hava.status === "rejected" ? `${yagis ? "Yağmur ve kar modeli geçmiş yılların havasıyla kuruldu" : "Akarsu tahmini alındı"}, hava tahmini alınamadı. ${hava.reason.message}` : nehir.status === "rejected" ? `Hava tahmini alındı, akarsu tahmini alınamadı. ${nehir.reason.message}` : yagisHatasi ? `Hava ve akarsu tahmini alındı, yağmur ve kar modeli kurulamadı. ${yagisHatasi}` : null;
   u.bildir(eksik ?? "Tahminler alındı: 16 gün hava, 30 gün yağmur, kar ve akarsu.", !!eksik);
-});
+}
 
 
 export function takvimEkrani() {
@@ -160,7 +171,7 @@ export function takvimEkrani() {
   if (!sonuc && !hesapliyor && !denenen.has(k) && a.gun <= 7) hesapla(k);  // kısa dönem kendiliğinden hesaplanır
   const tarih = h("input", { type: "date", id: "t-bas", value: a.baslangic, onchange: () => { if (tarih.value) degis(() => { a.baslangic = tarih.value; }); } });
   const alan = (o, k2, ek) => u.sayiAlani({ ...ek, deger: o[k2], yaz: (x) => { if (x === null) delete o[k2]; else o[k2] = x; setTimeout(u.ciz, 0); } });
-  const konumAlani = (k2, ad) => u.sayiAlani({ ad, birim: "°", alt: k2 === "enlem" ? 34 : 24, ust: k2 === "enlem" ? 44 : 46, bos: true, deger: t.konum?.[k2], yaz: (x) => { t.konum = { ...(t.konum ?? { enlem: 39, boylam: 35 }), [k2]: x ?? 39 }; for (const k3 of ["hava", "nehir", "yagis", "model"]) delete a[k3]; delete t.havza_kot_m; glofasTemizle(t); setTimeout(u.ciz, 0); } });
+  const konumAlani = (k2, ad) => u.sayiAlani({ ad, birim: "°", alt: k2 === "enlem" ? 34 : 24, ust: k2 === "enlem" ? 44 : 46, bos: true, deger: t.konum?.[k2], yaz: (x) => { t.konum = { ...(t.konum ?? { enlem: 39, boylam: 35 }), [k2]: x ?? 39 }; for (const k3 of ["hava", "nehir", "yagis", "model", "hava_saatlik"]) delete a[k3]; delete t.havza_kot_m; glofasTemizle(t); setTimeout(u.ciz, 0); } });
   const doluluk = u.sayiAlani({ ad: "Göldeki su", birim: "hm³", alt: r.min_hm3, ust: r.maks_hm3, deger: Math.min(r.maks_hm3, Math.max(r.min_hm3, a.hacim_hm3)), yaz: (x) => { a.hacim_hm3 = x; setTimeout(u.ciz, 0); } });
   const amac = h("select", { id: "t-son", onchange: () => degis(() => { const v = amac.value; if (v === "hedef") return; if (v === "oto") delete a.son_hacim_hm3; else a.son_hacim_hm3 = v === "koru" ? a.hacim_hm3 : r.min_hm3; }) }, [["oto", "Mevsime göre"], ["koru", "Aynı kalsın"], ["bos", "Suyu kullan"], ...(a.son_hacim_hm3 > r.min_hm3 && a.son_hacim_hm3 !== a.hacim_hm3 ? [["hedef", `${birimli(a.son_hacim_hm3, "hm³", 1)} kalsın`]] : [])].map(([v, ad]) => h("option", { value: v, selected: v === (a.son_hacim_hm3 == null ? "oto" : a.son_hacim_hm3 <= r.min_hm3 ? "bos" : a.son_hacim_hm3 === a.hacim_hm3 ? "koru" : "hedef") }, ad)));
   const kaynak = (ad, metin, iyi, ...dugme) => h("div", { class: "kaynak" }, h("span", { class: `nokta ${iyi ? "iyi" : "orta"}` }), h("span", {}, h("b", {}, `${ad}: `), metin), ...dugme);
