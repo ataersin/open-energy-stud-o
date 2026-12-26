@@ -79,7 +79,7 @@ def uygun_mu(dizi, k, adim, gun_siniri):
     )
 
 
-@pytest.mark.parametrize("tohum", range(40))
+@pytest.mark.parametrize("tohum", range(120))
 def test_kurallarla_en_iyi_plan_butun_olasiliklarin_en_iyisidir(tohum):
     """İki ünitenin 7 adımdaki bütün aç kapa dizileri sayılır; en çok gelir programınkiyle aynıdır."""
     r = np.random.default_rng(tohum)
@@ -89,7 +89,7 @@ def test_kurallarla_en_iyi_plan_butun_olasiliklarin_en_iyisidir(tohum):
     fiyat = r.integers(-200, 4000, n).astype(float)
     kurallar, uniteler = [], []
     for ad, q in (("A", 10.0), ("B", 14.0)):
-        az_c, az_d = adim * r.integers(0, 3), adim * r.integers(0, 3)
+        az_c, az_d = adim * r.integers(0, 5), adim * r.integers(0, 4)
         ilk = int(r.integers(0, n))
         k = {
             "az_calisma": az_c,
@@ -98,7 +98,7 @@ def test_kurallarla_en_iyi_plan_butun_olasiliklarin_en_iyisidir(tohum):
             "cok_durus": max(az_d, adim * r.integers(3, 8)),
             "baslatma": int(r.integers(1, 3)),
             "basta": bool(r.integers(2)),
-            "sure": adim * int(r.integers(1, 4)),
+            "sure": adim * float(r.choice([0, 0.1, 0.5, 1, 1.7, 3])),  # adımın katı olmayabilir
             "kapali": {ilk, ilk + 1} if r.random() < 0.6 else set(),
             "su": float(r.choice([0, 3000])),
             "ac": float(r.integers(0, 3000)),
@@ -163,6 +163,38 @@ def test_simulator_kural_ihlallerini_kendisi_bulur():
     assert ("kapalı saatte çalışıyor (A)", 6) in turler  # 5.30-6.30, 5. ve 6. adımı kapatır
     assert ("günlük açılış sınırı aşıldı (A)", 6) in turler  # 0. adımdan sonra ikinci açılış
     assert not any("çok uzun durdu" in t for t, _ in turler)  # 3 ve 4: iki saat; 5 kapalı
+
+
+def test_ariza_plan_icinde_baslayan_calismayi_da_bitirir():
+    """En az 3 saat çalışması gereken ünite, 1. saatte başlayacak arızadan önce 1 saat çalışabilir."""
+    u = unite(en_az_calisma_saat=3, kapali_saatler=((1, 3),))
+    plan = planla(senaryo((u,), [1000, 0, 0, 0], son=1.0))
+    assert plan.turbin_m3s[0] == pytest.approx(10)
+    assert not plan.ihlaller
+    # Arıza yokken aynı erken kapanma ihlaldir
+    s = senaryo((replace(u, kapali_saatler=()),), [1000, 0, 0, 0], son=1.0)
+    r = simule_et(s, [10, 0, 0, 0], [0] * 4, [(10.0,), (0.0,), (0.0,), (0.0,)])
+    assert [(i.tur, i.adim) for i in r.ihlaller] == [("ünite erken durdu (A)", 1)]
+
+
+@pytest.mark.parametrize(("sure", "serbest"), [(0, False), (5 / 60, False), (1, True)])
+@pytest.mark.parametrize("calisiyor", [True, False])
+def test_bastaki_kisa_sure_tam_saat_sayilmaz(sure, serbest, calisiyor):
+    """En az süre 1 saat. Çalışan ünite eksi fiyatta hemen durmak, duran ünite pahalı saatte hemen açılmak ister."""
+    u = unite(
+        en_az_calisma_saat=1 if calisiyor else 0,
+        en_az_durus_saat=0 if calisiyor else 1,
+        baslangicta_calisiyor=calisiyor,
+        bastaki_sure_saat=sure,
+    )
+    s = senaryo((u,), [-1000 if calisiyor else 1000] * 2, son=1.0)
+    plan = planla(s)
+    assert not plan.ihlaller
+    degisti = (plan.turbin_m3s[0] > 0) != calisiyor
+    assert degisti == serbest
+    ilk = 0.0 if calisiyor else 10.0
+    r = simule_et(s, [ilk] * 2, [0, 0], [(ilk,)] * 2)
+    assert bool(r.ihlaller) != serbest
 
 
 def test_acilis_suyu_planda_ve_simulatorde_harcanir():
@@ -351,3 +383,33 @@ def test_saatlik_gelen_su_plana_girer():
         girdi(saatlik={"zaman": zaman, "gelen_m3s": [float(h) for h in range(24)]})
     )
     assert [x["gelen_m3s"] for x in r["saatler"]] == [float(h) for h in range(12, 24)]
+
+
+@pytest.mark.parametrize("mod", ["koruyucu", "dengeli", "agresif"])
+@pytest.mark.parametrize("yol", ["bakim", "kullanma"])
+def test_calismayacak_unite_hicbir_turde_plani_bozmaz(mod, yol):
+    ortak = {"debi_maks_m3s": 20, "verim": 0.9, "turbin_tipi": "francis"}
+    b = {"kimlik": "B"} | ortak | ({"durum": "bakim"} if yol == "bakim" else {})
+    g = girdi(
+        mod=mod, bugun=[{}, {"kullan": yol == "bakim"}], kurallar=[{}, {"en_cok_durus_saat": 1}]
+    )
+    g["santral"] = g["santral"] | {"makine": {"uniteler": [{"kimlik": "A"} | ortak, b]}}
+    r = optimizasyon.calistir(g)
+    assert all(x["uniteler_m3s"][1] == 0 for x in r["adimlar"])
+    assert any(x["uniteler_m3s"][0] > 0 for x in r["adimlar"])
+
+
+def test_yasak_bolge_calisma_araligiyla_kesisir():
+    """Ünite 4-20 m3/s, 8-12 yasak."""
+    u = {"kimlik": "A", "debi_min_m3s": 4, "debi_maks_m3s": 20, "verim": 0.9}
+    u |= {"turbin_tipi": "sabit", "yasak_bolgeler": [[8, 12]]}
+
+    def coz(alt, ust):
+        g = girdi(kurallar=[{"min_m3s": alt, "maks_m3s": ust}])
+        g["santral"] = g["santral"] | {"turbin_maks_m3s": 20, "makine": {"uniteler": [u]}}
+        return {x["uniteler_m3s"][0] for x in optimizasyon.calistir(g)["adimlar"]} - {0.0}
+
+    with pytest.raises(SenaryoHatasi, match="yasak bölgede"):
+        coz(10, 11)
+    assert min(coz(10, 15)) >= 12 - 1e-6
+    assert all(6 - 1e-6 <= q <= 8 + 1e-6 or 12 - 1e-6 <= q <= 14 + 1e-6 for q in coz(6, 14))

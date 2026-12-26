@@ -85,6 +85,14 @@ def test_buyuk_yagmur_gunluk_suyu_asmaz():
     assert q.reshape(-1, 24).mean(axis=1) == pytest.approx([2, 2])
 
 
+def test_beklenen_su_sifirken_cok_su_kaybolmaz():
+    g = girdi([0.0] * 24, [0.0])
+    g["gunluk"]["cok"] = [2.0]
+    r = saatlik_akis.saatlik(g)
+    assert sum(r["gelen_cok_m3s"]) * 3600 == pytest.approx(2 * 24 * 3600)  # 172.800 m3
+    assert sum(r["gelen_m3s"]) == sum(r["gelen_az_m3s"]) == 0
+
+
 def test_gecersiz_girdi():
     with pytest.raises(SenaryoHatasi, match="Yağış alanı"):
         saatlik_akis.saatlik(girdi([0.0] * 24, [1], alan=0))

@@ -99,8 +99,13 @@ def saatlik(g: dict) -> dict:
     asan = np.divide(debi["orta"], yeni_gun, out=np.ones(n), where=yeni_gun > debi["orta"])
     yeni, yeni_gun = yeni * asan[no], yeni_gun * asan
     orta = yeni + _gunluk_yumusak(debi["orta"] - yeni_gun, no)
-    oran = {
-        k: np.divide(debi[k], debi["orta"], out=np.ones(len(gunler)), where=debi["orta"] > 0)[no]
+    # Az ve çok su, beklenenle aynı biçimde dağılır; beklenen su yoksa güne eşit yayılır
+    sinir = {
+        k: np.where(
+            debi["orta"][no] > 0,
+            orta * np.divide(debi[k], debi["orta"], out=np.ones(n), where=debi["orta"] > 0)[no],
+            debi[k][no],
+        )
         for k in ("az", "cok")
     }
     return {
@@ -109,8 +114,8 @@ def saatlik(g: dict) -> dict:
         "yagmur_mm": yagmur[sec].tolist(),
         "sicaklik": sicaklik[sec].tolist(),
         "gelen_m3s": orta.tolist(),
-        "gelen_az_m3s": (orta * oran["az"]).tolist(),
-        "gelen_cok_m3s": (orta * oran["cok"]).tolist(),
+        "gelen_az_m3s": sinir["az"].tolist(),
+        "gelen_cok_m3s": sinir["cok"].tolist(),
         "toplanma_saat": tc,
         "akis_payi": pay,
         "yagmurdan_m3s": yeni.tolist(),

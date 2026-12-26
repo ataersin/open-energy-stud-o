@@ -73,7 +73,7 @@ def en_iyi_plan(
     ):
         raise SenaryoHatasi(f"Ünite işletme kuralları en çok {TEK_SEFERDE_ADIM} adımda uygulanır")
     if n <= TEK_SEFERDE_ADIM:
-        durum = durum or [_ilk_durum(s.santral, s.adim_saat) for s in kaskat.santraller]
+        durum = durum or [_ilk_durum(s.santral) for s in kaskat.santraller]
         cozum = _unite_sec(kaskat, durum, None, ayar)
         if cozum is None:
             return None
@@ -151,21 +151,9 @@ def _bastaki_sayilar(santral: Santral) -> list[int]:
     return [m.bastaki_unite]
 
 
-def _ilk_durum(santral: Santral, adim_saat: float) -> list[_Durum]:
-    """Dönem başı. Ne zamandır sürdüğü yazılmayan durumun en az süreyi doldurduğu kabul edilir."""
-    sayilar = _bastaki_sayilar(santral)
-    if not (santral.makine and santral.makine.uniteler):
-        return [_Durum(k, (), ()) for k in sayilar]
-    sonuc = []
-    for k, g in zip(sayilar, gruplar(santral.makine.uniteler), strict=True):
-        u = santral.makine.uniteler[g[0]]
-        gecen = u.bastaki_sure_saat
-        if gecen is None or not u.tek_izlenir:
-            sonuc.append(_Durum(k, (), ()))
-            continue
-        iz = (1, *(0,) * (max(1, int(gecen / adim_saat + 1e-9)) - 1))
-        sonuc.append(_Durum(k, iz if k else (), () if k else iz))
-    return sonuc
+def _ilk_durum(santral: Santral) -> list[_Durum]:
+    """Dönem başı. Durumun ne zamandır sürdüğü yazılmışsa (`bastaki_sure_saat`) onu `_ac_kapa` sayar."""
+    return [_Durum(k, (), ()) for k in _bastaki_sayilar(santral)]
 
 
 @dataclass(frozen=True)
@@ -656,14 +644,26 @@ class _Model(_KaskatModeli):
             r = np.repeat(t, pencere)
             c = r - np.tile(kaydirma, n)
             icerde = c >= 0
+            u = g.kural
+            if u is not None and isaret < 0 and u.kapali_saatler:
+                # Arıza en az çalışma süresini bitirir: öncesindeki açılış sonrasını bağlamaz
+                kapali = np.array([u.kapali_mi(k, self.adim_saat) for k in range(n)])
+                son_kapali = np.maximum.accumulate(np.where(kapali, t, -1))
+                icerde &= c > son_kapali[r]
             onceki = np.array([*([0] * pencere), *gecmis], float)[-pencere:]
             kalan = np.array([onceki[k:].sum() for k in range(1, pencere)])[:n]
             sag = np.full(n, float(taban))
-            if g.kural is not None and isaret < 0:
-                # Kapanma, en az süre dolmadan başlıyorsa ünite yine de durur
-                bas = next((k for k in t if g.kural.kapali_mi(k, self.adim_saat)), n)
-                kalan[bas:] = 0
             sag[: len(kalan)] -= kalan
+            if (
+                u is not None
+                and u.bastaki_sure_saat is not None
+                and bool(durum.unite) == (isaret < 0)
+            ):
+                eksik = (saat - u.bastaki_sure_saat) / self.adim_saat
+                bagli = t < int(np.ceil(eksik - 1e-9))
+                if isaret < 0 and u.kapali_saatler:
+                    bagli &= son_kapali < 0
+                sag[bagli] -= 1
             kucuk.append(
                 (
                     np.concatenate([r[icerde], satir_z]),
@@ -687,7 +687,7 @@ class _Model(_KaskatModeli):
         kapali = np.array([u.kapali_mi(t, dt) for t in range(n)])
         for sutun in z_duz[(sayilar > 0) & kapali[satir_z]]:
             self.sinirlar[sutun] = (0, 0)
-        gecen = int(np.ceil((u.bastaki_sure_saat or 0) / dt - 1e-9))
+        gecen = u.bastaki_sure_saat or 0
         # Çalışıyorsa son R adımda açılmış, duruyorsa son D adımda durmuş olmalı
         for saat, degisim, basta, isaret, sabit in (
             (u.en_cok_calisma_saat, ac, bool(durum.unite), 1, 0),
@@ -698,9 +698,9 @@ class _Model(_KaskatModeli):
             pencere = max(1, int(saat / dt + 1e-9))
             t = np.arange(n)
             if basta:
-                t = t[t >= pencere - gecen]
+                t = t[t >= int(np.floor((saat - gecen) / dt + 1e-9))]
             if isaret < 0 and kapali.any():  # kapalı ünite açılamaz; süre kapanma bitince başlar
-                uzak = [not kapali[max(0, k - pencere + 1) : k + 1].any() for k in t]
+                uzak = [not kapali[max(0, k - pencere) : k + 1].any() for k in t]
                 t = t[np.array(uzak, bool)]
             else:
                 t = t[t >= pencere] if not basta else t

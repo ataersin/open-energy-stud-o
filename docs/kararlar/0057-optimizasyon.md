@@ -45,7 +45,7 @@ türde kısaltılmaz, kayıtlı en çok süre uzatılmaz. Gelir her türde gerç
 - Bulunan plan, kuralları ayrı sayan simülatörden geçer; ihlal varsa plan gösterilmez.
 - Bir veya iki üniteli, düşüsü sabit santralde olabilecek en iyi gelire uzaklık ekranda yazar; öbürlerinde üst sınır kanıtlı değildir.
 - Plan çıkmazsa kurallar sırayla kaldırılıp hangisinin engel olduğu söylenir.
-- Test: iki ünitenin yedi adımdaki bütün aç kapa dizileri 40 rastgele kural kümesinde tek tek sayılır; en çok gelir
+- Test: iki ünitenin yedi adımdaki bütün aç kapa dizileri 120 rastgele kural kümesinde tek tek sayılır; en çok gelir
   programınkiyle aynıdır (`tests/test_optimizasyon.py`).
 
 ## Sınırlar

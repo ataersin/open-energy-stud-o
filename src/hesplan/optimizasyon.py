@@ -5,6 +5,7 @@ işletme türü (koruyucu, dengeli, agresif) plana birlikte girer. Plan karma ta
 simülatörde aynı kurallarla denetlenir. Kurallar: docs/kararlar/0057-optimizasyon.md
 """
 
+import itertools
 import math
 from collections import defaultdict
 from dataclasses import dataclass, replace
@@ -160,6 +161,13 @@ def _an(metin: str, ne: str) -> datetime:
     return z.replace(tzinfo=TURKIYE) if z.tzinfo is None else z.astimezone(TURKIYE)
 
 
+def _parcalar(u: Unite, alt: float, ust: float) -> list[tuple[float, float]]:
+    """Ünitenin izinli debi aralıklarının [alt, ust] içinde kalan parçaları, m3/s."""
+    kesisim = [(max(a, alt), min(b, ust)) for a, b in u.araliklar]
+    genis = [(a, b) for a, b in kesisim if b - a > 1e-9]
+    return genis or [(a, max(a, b)) for a, b in kesisim if b - a > -1e-9][:1]
+
+
 def _kurallari_uygula(u: Unite, kural: dict, gun: dict, mod: Mod, baslatma, bas, bolgesi) -> Unite:
     """Kayıtlı kural, o günün durumu ve işletme türü birlikte. Kayıtlı en az süre kısaltılmaz."""
     deger = {k: kural[k] for k in KURAL_ALANLARI if kural.get(k) is not None}
@@ -172,10 +180,15 @@ def _kurallari_uygula(u: Unite, kural: dict, gun: dict, mod: Mod, baslatma, bas,
             f"{u.kimlik}: çalışma aralığı {u.debi_min_m3s:.2f} ile {u.debi_maks_m3s:.2f} m³/s "
             "içinde olmalı ve en az debi en çoktan büyük olmamalı"
         )
-    if mod.verim_payi:
+    if mod.verim_payi and bolgesi:
         dar = max(alt, bolgesi["alt_m3s"]), min(ust, bolgesi["ust_m3s"])
-        if dar[0] < dar[1]:
+        if _parcalar(u, *dar):
             alt, ust = dar
+    parcalar = _parcalar(u, alt, ust)
+    if not parcalar:
+        raise SenaryoHatasi(
+            f"{u.kimlik}: {alt:g} ile {ust:g} m³/s arasının tamamı yasak bölgede. Aralığı genişletin"
+        )
     calisma = max(deger.get("en_az_calisma_saat", u.en_az_calisma_saat), mod.en_az_calisma_saat)
     durus = max(deger.get("en_az_durus_saat", u.en_az_durus_saat), mod.en_az_durus_saat)
     # Tür uzatması kayıtlı en çok süreyi aşamaz
@@ -200,9 +213,9 @@ def _kurallari_uygula(u: Unite, kural: dict, gun: dict, mod: Mod, baslatma, bas,
         u,
         **deger
         | {
-            "debi_min_m3s": max(u.debi_min_m3s, alt),
-            "isletme_maks_m3s": min(u.debi_maks_m3s, ust),
-            "yasak_bolgeler": tuple(b for b in u.yasak_bolgeler if b[0] > alt),
+            "debi_min_m3s": parcalar[0][0],
+            "isletme_maks_m3s": parcalar[-1][1],
+            "yasak_bolgeler": tuple((a[1], b[0]) for a, b in itertools.pairwise(parcalar)),
             "en_az_calisma_saat": calisma,
             "en_az_durus_saat": durus,
             "en_cok_baslatma": baslatma,

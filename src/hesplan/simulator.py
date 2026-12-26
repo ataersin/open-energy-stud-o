@@ -237,21 +237,21 @@ def _farkli_unite_sureleri(makine: Makine, debiler, adim_saat: float, baslangic)
     startlar, giderler, ihlaller = [0] * n, [0.0] * n, []
     for i, u in enumerate(makine.uniteler):
         calisiyor, basi = u.baslangicta_calisiyor, -math.inf
-        if u.bastaki_sure_saat is not None:
-            basi = -max(1, int(u.bastaki_sure_saat / adim_saat + 1e-9))
         for t in range(n):
             if (debiler[t][i] > 0) == calisiyor:
                 continue
             en_az = u.en_az_calisma_saat if calisiyor else u.en_az_durus_saat
             eksik = makine.adim_sayisi(en_az, adim_saat) - (t - basi)
+            if basi == -math.inf and u.bastaki_sure_saat is not None:  # adıma yuvarlanmaz
+                eksik = (en_az - u.bastaki_sure_saat) / adim_saat - t
             zorunlu = calisiyor and u.kapali_mi(t, adim_saat)  # arıza en az süreyi beklemez
-            if eksik > 0 and not zorunlu:
+            if eksik > 1e-9 and not zorunlu:
                 tur = "ünite erken durdu" if calisiyor else "ünite erken açıldı"
                 ihlaller.append(Ihlal(f"{tur} ({u.kimlik})", t, eksik * adim_saat, "saat"))
             giderler[t] += u.durdurma_gideri_tl if calisiyor else u.start_gideri_tl
             startlar[t] += not calisiyor
             calisiyor, basi = not calisiyor, t
-        if u.tek_izlenir:
+        if u.tek_izlenir and u.durum == "hazir":
             ihlaller += _kural_ihlalleri(u, [d[i] > 0 for d in debiler], baslangic, adim_saat)
     return startlar, giderler, ihlaller
 

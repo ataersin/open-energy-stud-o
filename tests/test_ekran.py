@@ -1222,7 +1222,9 @@ def test_yagmur_ve_kar_ekrani(sayfa, monkeypatch):
     ekrana_git(sayfa, "su", "yagmur")
     main.get_by_role("button", name="Tahmini al").click()
     expect(main).to_contain_text("Hava tahmini alınamadığı için")
-    expect(main.locator(".kpi")).to_contain_text("Olağanın %80 kadarı (100 mm)")
+    # Üstteki haftalık yağış kartının da göstergeleri var
+    kar = main.locator(".kpi", has_text="Dağda bekleyen kar")
+    expect(kar).to_contain_text("Olağanın %80 kadarı (100 mm)")
     expect(main.locator(".kpi")).to_contain_text("21")  # 7 gün x 3 mm yağmur
     expect(main.locator(".kpi")).to_contain_text("Mevsim normalinin %150 kadarı")
     assert istekler[0]["hava"] is None and istekler[0]["enlem"] == 38.5
