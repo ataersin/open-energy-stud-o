@@ -14,12 +14,18 @@ const gunAdi = (t) => `${KISA[new Date(t + "T00:00Z").getUTCDay()]} ${t.slice(8)
 
 // Aynı santralin aynı günden başlayan planı bir kez saklanır; o gün başlamadan yapılan son plan geçerlidir
 // Kayıt, yapıldığı senaryonun ve santralindir: başka senaryodaki veya adı aynı başka santraldeki plan karışmaz
-const benim = (x, i) => { const p = u.proje(), k = p.tesisler?.[i]?.kimlik; return x.senaryo === p.senaryo && (k ? x.kimlik === k : x.ad === p.santraller[i]?.ad); };
+const benim = (x, i) => { const p = u.proje(), k = p.tesisler?.[i]?.kimlik; return !!k && x.kimlik === k && x.senaryo === p.senaryo; };
+// Geri alınan hâl, ilk plan saklanmadan öncesine aitse kimliği yoktur; aynı yerdeki aynı santral kimliğini korur
+export function kimlikTasi(eski) {
+  const p = u.proje(), sade = (s) => JSON.stringify({ ...s, ad: "" });
+  if (eski.santraller.length < p.santraller.length) return;  // silinen santral geri geldi: sıra değişmiş olabilir
+  p.santraller.forEach((s, i) => { const k = eski.tesisler?.[i]?.kimlik, e = eski.santraller[i]; if (k && !p.tesisler?.[i]?.kimlik && (s.ad === e.ad || sade(s) === sade(e))) tesis(i).kimlik = k; });
+}
 export const santralHaftalari = (i) => (u.proje().haftalar ?? []).filter((x) => benim(x, i));
 const sirasi = (x) => u.proje().santraller.findIndex((_, i) => benim(x, i));
 const haftalar = () => (u.proje().haftalar ?? []).filter((x) => sirasi(x) >= 0);
 export function sakla(i, kayit) {
-  const p = u.proje(), t = tesis(i), eski = santralHaftalari(i), kimlik = t.kimlik ??= eski[0]?.kimlik ?? crypto.randomUUID();
+  const p = u.proje(), t = tesis(i), eski = santralHaftalari(i), kimlik = t.kimlik ??= crypto.randomUUID();
   const kalan = eski.filter((x) => ilkGun(x) !== kayit.bas.slice(0, 10)).slice(-(EN_COK - 1));
   p.haftalar = [...(p.haftalar ?? []).filter((x) => !eski.includes(x)), ...kalan, { ad: p.santraller[i].ad, kimlik, senaryo: p.senaryo, yapildi: new Date().toISOString(), kayit }];
   u.kayitDegisti();

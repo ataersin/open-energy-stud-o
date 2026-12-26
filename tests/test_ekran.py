@@ -3719,6 +3719,37 @@ def test_haftalik_plan_senaryosuna_ve_santraline_baglidir(sayfa):
     assert r == [None, 20, 10, 2, 10, None]
 
 
+def test_ayni_adli_yeni_santral_eski_haftalik_plani_almaz(sayfa):
+    """Aynı adla eklenen veya silinip yeniden eklenen santral, öbürünün planını göstermez; geri al planı kaybettirmez."""
+    ekrana_git(sayfa, "isletme", "bugun")
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), t = await import("./topoloji.js"), bugun = u.acilis().bugun;
+        const kayit = (mw) => ({ bas: bugun + "T00:00", adim_dk: 60, guc_mw: Array(168).fill(mw), fiyat_tl_mwh: Array(168).fill(2000), hacim_hm3: Array(168).fill(5) });
+        const gun = () => u.proje().santraller.map((_, i) => b.gunPlani(i, bugun)?.mw[0] ?? null), r = [], ad = u.proje().santraller[0].ad;
+        const ekle = async () => { await u.santralEkle(); u.degistir((p) => { p.santraller.at(-1).ad = ad; }); };
+        u.degistir((p) => { p.santraller.length = 1; p.tesisler = []; p.santraller[0].giris_m3s[0] += 1; });
+        k.sakla(0, kayit(10)); r.push(gun());
+        await ekle(); r.push(gun());
+        k.sakla(1, kayit(20)); r.push(gun(), u.proje().haftalar.length);
+        u.santralSec(0); u.degistir((p) => t.sil(p, 1)); await ekle(); r.push(gun());
+        return r; }"""
+    )
+    assert r == [[10], [10, None], [10, 20], 2, [10, None]]
+    # İlk plan saklanmadan önceki değişiklikler geri alınınca plan yerinde kalır
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), bugun = u.acilis().bugun;
+        u.degistir((p) => { p.santraller.length = 1; p.tesisler = []; }); u.degistir((p) => { p.santraller[0].ad = "Yeni ad"; });
+        k.sakla(0, { bas: bugun + "T00:00", adim_dk: 60, guc_mw: Array(168).fill(30), fiyat_tl_mwh: Array(168).fill(2000), hacim_hm3: Array(168).fill(5) });
+        return b.gunPlani(0, bugun).mw[0]; }"""
+    )
+    assert r == 30
+    sayfa.keyboard.press("Control+z")
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"); return [u.proje().santraller[0].ad, b.gunPlani(0, u.acilis().bugun)?.mw[0] ?? null]; }"""
+    )
+    assert r[0] != "Yeni ad" and r[1] == 30
+
+
 def test_yarim_saatlik_plan_ve_bitmeyen_hafta(sayfa):
     """Bugün ekranı yarım saatlik planı kendi adımıyla yazar; fiyatı tam ama süren haftada karne çıkmaz."""
     ekrana_git(sayfa, "isletme", "bugun")

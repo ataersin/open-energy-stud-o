@@ -6,7 +6,8 @@ Hesap: `src/hesplan/hafta_karnesi.py`. Ekranlar: Tahmin karnesi, Bugün, Kârlı
 
 Piyasa ekranında hafta optimize edilince plan projede saklanır (santral başına son 8 hafta): fiyat tahmini, gelen su, ünite
 debileri, göl ve kurallar. Aynı günden başlayan yeni plan eskisinin yerine geçer. Uydurma fiyatla yapılan plan saklanmaz.
-Kayıt, yapıldığı senaryonun ve santralindir; öbür senaryoda veya aynı adlı başka santralde görünmez.
+Kayıt, yapıldığı senaryonun ve santralindir; öbür senaryoda veya aynı adlı başka santralde görünmez. Eşleşme yalnız santralin
+kalıcı kimliğiyledir, ada bakılmaz.
 
 Fiyatlar kesinleştikçe gün gün yanılma ve en pahalı 8 saatten kaçının bilindiği yazılır. Yedi günün hepsi kesinleşince üç plan
 aynı gerçek fiyatla satılır:

@@ -158,9 +158,10 @@ const geriAl = () => gecmisteGez(gecmis, ileri), yinele = () => gecmisteGez(iler
 function gecmisteGez(kaynak, hedef) {
   if (!kaynak.length) return;
   hedef.push(girdiHali()); degisimNo++;
-  const { calismalar, senaryolar, senaryo: acik, kosular: gecen, haftalar } = proje;
+  const { calismalar, senaryolar, senaryo: acik, kosular: gecen, haftalar } = proje, onceki = proje;
   gecisNo++;
   proje = { ...JSON.parse(kaynak.pop()), calismalar, senaryolar, senaryo: acik, ...(gecen ? { kosular: gecen } : {}), ...(haftalar ? { haftalar } : {}) };
+  haftakarne.kimlikTasi(onceki);
   secili = Math.min(secili, proje.santraller.length - 1);
   ciz(); degisti();
 }
@@ -236,8 +237,8 @@ function agac() {
 }
 // Çalıştırma geçmişinden seçilen girdiler; geri alınabilir bir değişikliktir
 async function girdiyeDon(metin, ad) {
-  const { calismalar, senaryolar, senaryo: acik, kosular: gecen, haftalar, ad: projeAdi } = proje;
-  degistir(() => { proje = { ...JSON.parse(metin), ad: projeAdi, calismalar, senaryolar, senaryo: acik, kosular: gecen, ...(haftalar ? { haftalar } : {}) }; });
+  const { calismalar, senaryolar, senaryo: acik, kosular: gecen, haftalar, ad: projeAdi } = proje, onceki = proje;
+  degistir(() => { proje = { ...JSON.parse(metin), ad: projeAdi, calismalar, senaryolar, senaryo: acik, kosular: gecen, ...(haftalar ? { haftalar } : {}) }; haftakarne.kimlikTasi(onceki); });
   gecisNo++; secili = Math.min(secili, proje.santraller.length - 1);
   await ciz(); bildir(`${ad} girdilerine dönüldü. Geri al ile önceki hâle dönebilirsiniz.`);
 }
