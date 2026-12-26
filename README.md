@@ -59,6 +59,8 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
   planı aynı ekranda. [Kurallar](docs/kararlar/0058-haftalik-piyasa.md)
 - **Haftalık karne:** yapılan plan saklanır, hafta bitince gerçek fiyatla karşılaştırılır; tahmin yüzünden kaçan gelir
   yazılır. Bugün ekranı günün planını ve bekleyen işleri gösterir. [Kurallar](docs/kararlar/0060-haftalik-karne.md)
+- **Boru ve tünel önerisi:** borunun gideri ile kaybolan elektriğin değerini dengeleyen çap; yan yana boru ve tünel
+  seçenekleri. [Kurallar](docs/kararlar/0061-proje-kurma-ve-boru.md)
 - **Türbin ve üniteler:** tip, verim eğrisi, boru kaybı, en az çalışma ve duruş süresi. [Kurallar](docs/kararlar/0005-makine.md)
 
 Kaynak koddan açmak için, aşağıdaki kurulumdan sonra: `uv run hesplan ac`

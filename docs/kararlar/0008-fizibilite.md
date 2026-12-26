@@ -26,7 +26,7 @@ Menü, bir şirketin yaptığı işlerin sırasını izler: saha, tesis, karar, 
 | Beton ağırlık gövde | V vadi, tepe 6 m, taban 0,8H: B(0,4H²/3 + 3H) m³ |
 | Dolgu gövde | V vadi, tepe 8 m, eğim toplamı 3,5: B(1,75H²/3 + 4H) m³ |
 | Cebri boru | Et kalınlığı: çember gerilmesi (140 MPa, %30 su darbesi payı) veya (D + 0,5)/400 m |
-| Türbin, jeneratör, trafo; santral yapısı | USD/kW |
+| Türbin, jeneratör, trafo; santral yapısı | USD/kW, büyüklüğe göre (0061) |
 | Hat; sabit işler; proje, arazi ve beklenmeyen | USD/km; USD; ara toplamın oranı |
 | Yıllık işletme | Yatırımın %2,5'i |
 

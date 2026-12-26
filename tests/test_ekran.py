@@ -3790,6 +3790,43 @@ def test_bugun_ekrani_plani_ve_eksikleri_gosterir(sayfa):
     expect(sayfa.locator("h1")).to_have_text("Plan ve gerçek")
 
 
+def test_boru_onerisi_secenekleri_ve_eskiyen_oneri(sayfa):
+    """Boru seçeneği modele yazılır; debi sonradan değişince öneri eskir ve yenilenebilir."""
+    ekrana_git(sayfa, "model", "suyolu")
+    sayfa.locator("#boru-ara").click(timeout=60_000)
+    tablo = sayfa.locator("#boru-secenek tbody tr")
+    expect(tablo.first).to_be_visible(timeout=60_000)
+    expect(sayfa.locator("#boru-oneri")).to_contain_text("m arasında oynar")
+    iki = tablo.filter(has=sayfa.locator("td:first-child", has_text="2")).first
+    cap = float(iki.locator("td").nth(1).inner_text().replace(",", "."))
+    iki.get_by_role("button", name="Kullan").click()
+    oku = """async () => { const p = (await import("./uygulama.js")).ortak.proje(), m = p.santraller[0].santral.makine; return [m.boru_adedi, m.boru_capi_m]; }"""
+    assert sayfa.evaluate(oku) == [2, cap]
+    eski = """async () => (await import("./ekranlar.js")).eskiBoruOnerisi(0) !== null"""
+    assert sayfa.evaluate(eski) is False
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak; u.degistir((p) => { p.santraller[0].santral.turbin_maks_m3s *= 1.3; }); await u.ciz(); }"""
+    )
+    assert sayfa.evaluate(eski) is True
+    sayfa.get_by_role("button", name="Öneriyi yenile").first.click()
+    sayfa.wait_for_function(
+        """async () => (await import("./ekranlar.js")).eskiBoruOnerisi(0) === null""",
+        timeout=60_000,
+    )
+
+
+def test_kar_etmeyen_projede_debi_onerilmez(sayfa):
+    """Fiyat çok düşükken debi değişmez ve Tasarım ekranı yapmamanın daha iyi olduğunu söyler."""
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, e = await import("./ekranlar.js");
+        u.degistir((p) => { p.santraller.length = 1; }); e.tesis(0);
+        u.degistir((p) => { (p.tesisler[0].fizibilite ??= {}).ortalama_fiyat_tl_mwh = 100; });
+        const q = u.proje().santraller[0].santral.turbin_maks_m3s, r = await e.debiOner(0);
+        return [r.debi_m3s, u.proje().santraller[0].santral.turbin_maks_m3s === q]; }"""
+    )
+    assert r == [None, True]
+
+
 def test_ornek_fiyatla_karlilik_acikca_soylenir(sayfa):
     ekrana_git(sayfa, "ekonomi", "fizibilite")
     uyari = sayfa.locator("#ornek-fiyat")
