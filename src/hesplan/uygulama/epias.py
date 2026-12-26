@@ -335,10 +335,11 @@ def _ek_veriler(veri: dict, son_fiyat: str, bugun: date) -> dict:
         diziler["ruzgar"] = _kesintisiz(hava.get("ruzgar", {})) or diziler["ruzgar"]
     diziler["gunes"] = _kesintisiz(hava.get("gunes", {}))
     sonuc, ilk_tahmin = {}, date.fromisoformat(son_fiyat) + timedelta(days=1)
-    yarin = (bugun + timedelta(days=1)).isoformat()
+    # Düz seri, fiyatın bittiği günün ertesinde (en çok yarın) biter. Sonrası daha uzak tahmindir ve ayrı tutulur ki
+    # denemede yarınki kadar iyi sanılmasın. Fiyat birkaç gün geride kaldıysa da eski denemeler böylece kopya görmez
+    son = min(bugun + timedelta(days=1), ilk_tahmin).isoformat()
     for ad, hepsi in diziler.items():
-        # Yarından sonrası daha uzak tahmindir: ayrı tutulur ki denemede yarınki kadar iyi sanılmasın
-        if d := {g: v for g, v in hepsi.items() if g <= yarin}:
+        if d := {g: v for g, v in hepsi.items() if g <= son}:
             erken = ad != "yuk" and ulke_hava.ileri_gunler(d, ad, hava, ilk_tahmin, bugun)
             sonuc[ad] = {
                 "ilk_gun": f"{min(d)}T00:00+03:00",

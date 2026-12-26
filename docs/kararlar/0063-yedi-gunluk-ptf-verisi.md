@@ -24,8 +24,8 @@ o uzaklık kullanılmaz; ekran bunu yazar.
 
 - Geçmişteki deneme, ileri günleri o gün elde olan tahminle görür. Daha sonra yapılmış tahmin kopya verilmez
   (`test_denemede_o_gun_bilinmeyen_ileri_veri_gorulmez`, `test_uzak_gun_ayari_kesitten_sonrasini_gormez`).
-- Hava tahmininin yarından sonrası düz seriye hiç konmaz; arşiv yoksa da konmaz. Yoksa eski denemeler, sonradan yapılmış
-  tahmini görürdü.
+- Düz seri, fiyatın bittiği günün ertesinde (en çok yarın) biter; arşiv yoksa da sonrası konmaz. Yoksa eski denemeler,
+  sonradan yapılmış tahmini görürdü. Fiyat birkaç gün geride kaldıysa tahmin, o gün yapılıyormuş gibi kurulur.
 - İki koşul birden sağlanırsa kullanılır: aynı denemelerde ortalama hata bütün yöntemlerin en küçüğü ve her gün en pahalı 8
   saate satış geliri (karnedeki ölçü; su günden güne aktarılmaz), ileri veri kullanılmayana göre 0,5 puandan çok düşmüyor. Sonuç ekranda yazar.
 - Dosyadan 7 günlük veri yüklenirse önceki hâli bilinmediğinden denemede bir gün önceki değer kullanılır; hata olduğundan küçük

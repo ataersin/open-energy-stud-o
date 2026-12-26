@@ -129,26 +129,29 @@ def test_uzak_gunun_tahmini_tuttugu_kadar_sayilir(tmp_path, monkeypatch):
     np.testing.assert_allclose(u["ruzgar"][81:87], 1150)
 
 
-@pytest.mark.parametrize("arsiv", [0, 30])
-def test_arsiv_yoksa_sonraki_gunler_denemeye_sizmaz(tmp_path, monkeypatch, arsiv):
+@pytest.mark.parametrize("son", [0, -3])  # fiyat bugün veya üç gün önce bitiyor
+@pytest.mark.parametrize("arsiv", [0, 30, 100])
+def test_sonraki_gunler_denemeye_sizmaz(tmp_path, monkeypatch, arsiv, son):
     """Yük ve rüzgâr yok; güneşin 100 geçmiş, 7 gelecek günü var. Geçmiş günler bir gün önceki tahmindir:
     eski bir denemede yarından sonrası olarak görülürse kopya olur."""
     monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path))
     gun = lambda d: (BUGUN + timedelta(days=d)).isoformat()
     rng = np.random.default_rng(3)
-    epias._yaz({"ptf": {gun(d): rng.uniform(1000, 3000, 24).tolist() for d in range(-99, 1)}})
+    epias._yaz({"ptf": {gun(d): rng.uniform(1000, 3000, 24).tolist() for d in range(-99, son + 1)}})
 
     def kur():
         gunes = {gun(d): rng.uniform(0, 900, 24).tolist() for d in range(-99, 8)}
-        uzak = {gun(d): [400.0] * 24 for d in range(1 - arsiv, 1)}
-        hava = {"gunes": gunes, "erken": {"gunes": {str(n): uzak for n in range(2, 8)}}}
+        uzak = {
+            str(n): {gun(d): [400.0] * 24 for d in range(1 - arsiv, n + 1)} for n in range(2, 8)
+        }
+        hava = {"gunes": gunes, "erken": {"gunes": uzak}}
         (tmp_path / "epias" / "hava.json").write_text(
             json.dumps(hava if arsiv else hava | {"erken": {}})
         )
         return fiyat.gecmis_kur(epias.ptf_gecmisi(BUGUN))
 
     g = kur()
-    assert g.bilinen_gun == 1  # yalnız yarın
+    assert g.bilinen_gun == 1  # yalnız fiyatın bittiği günün ertesi
     eski = fiyat._kes(g, 80)
     once = fiyat.birlesim(eski, 7), fiyat.ileri_birlesim(eski, 7)
     g.saatlik["gunes"][81:] += 500  # o gün bilinmeyen günler
@@ -156,4 +159,7 @@ def test_arsiv_yoksa_sonraki_gunler_denemeye_sizmaz(tmp_path, monkeypatch, arsiv
     np.testing.assert_array_equal(fiyat.birlesim(eski, 7), once[0])
     np.testing.assert_array_equal(fiyat.ileri_birlesim(eski, 7), once[1])
     r = fiyat.tahmin_et(g, 7)
-    assert r["ileri_eksik"] == ["gunes"] and r["ileri"] is None
+    if arsiv < 42:
+        assert r["ileri_eksik"] == ["gunes"] and r["ileri"] is None
+    else:
+        assert r["ileri_eksik"] == [] and r["ileri"]
