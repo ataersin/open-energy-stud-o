@@ -43,6 +43,7 @@ EGRI_NOKTASI = 40  # debi-güç eğrisinin aralık sayısı
 EGRI_HATASI = 1e-3  # seyreltilen eğrinin en büyük güce oranla hatası
 EN_COK_KAYIP = 0.10  # önerilen boruda tam debi kaybı / düşü
 EN_COK_HIZ_M_S = 7.0
+EN_GENIS_CAP_M = 20.0
 DEBI_KATLARI = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0)  # türbin debisi / ortalama akış
 TAM_ADAY = 4  # tasarım taramasında kendi çapıyla yeniden çözülen aday sayısı
 # Birim maliyet kabulleri, ABD doları. Kullanıcı değiştirir.
@@ -66,6 +67,10 @@ DUSU_USSU = -0.12  # Ogayar ve Vidal (2009): Kaplan -0,114, Francis -0,127
 
 class SavakYetmez(SenaryoHatasi):
     """Yazılan savak kapasitesiyle yılın suyu geçirilemiyor."""
+
+
+class YolSigmaz(SenaryoHatasi):
+    """Hiçbir çap hız ve kayıp sınırına uymuyor."""
 
 
 def ay_serisi(aylik) -> np.ndarray:
@@ -210,6 +215,39 @@ def _boru_kaybi(o: dict, debi: float, cap: float | None) -> float:
         bir = debi / o["adet"]
         return tunel + boru_kaybi_m(bir, cap, o["boy"], o["puruz"], o["yerel_k"], o["sicaklik"])
     return tunel + o["kayip"] * (debi / o["debi"]) ** 2
+
+
+def cap_yuvarla(cap: float) -> float:
+    """Yukarı yuvarlanan çap, m: sınırdaki çap yuvarlanınca sınırı aşmaz."""
+    adim = 0.05 if cap < 1 else 0.1
+    return round(max(0.2, math.ceil(cap / adim - 1e-6) * adim), 2)
+
+
+def en_dar(sart, alt: float, ust: float) -> float | None:
+    """`sart`ı sağlayan en küçük çap; şart çap büyüdükçe kolaylaşır. `ust` de sağlamıyorsa None."""
+    if sart(alt):
+        return alt
+    if not sart(ust):
+        return None
+    for _ in range(50):
+        orta = (alt + ust) / 2
+        alt, ust = (alt, orta) if sart(orta) else (orta, ust)
+    return ust
+
+
+def sinira_uyar(o: dict, debi: float, cap: float) -> bool:
+    """Önerilebilen boru: hız en çok 7 m/s, tünelle birlikte kayıp düşünün en çok %10'u (0061)."""
+    hiz = 4 * debi / o["adet"] / math.pi / cap**2
+    return (
+        hiz <= EN_COK_HIZ_M_S + 1e-9
+        and _boru_kaybi(o, debi, cap) <= EN_COK_KAYIP * o["brut"] + 1e-9
+    )
+
+
+def sinir_capi(o: dict, debi: float) -> float | None:
+    """Sınırlara uyan en dar çap; 20 m bile uymuyorsa None."""
+    cap = en_dar(lambda d: sinira_uyar(o, debi, d), 0.1, EN_GENIS_CAP_M)
+    return cap and cap_yuvarla(cap)
 
 
 def _isale_kaybi(o: dict, debi: float) -> float:
@@ -464,6 +502,17 @@ def maliyet(g: dict, o: dict, debi: float, cap: float | None, mw: float) -> list
     return kalemler
 
 
+def yatirim_yillik_pay(g: dict, vergi_var: bool = True) -> float:
+    """1 TL yatırımın yıllık gelire eşdeğeri: inşaat ve gelir yılları Kârlılık hesabındakiyle aynıdır.
+    `vergi_var`: proje vergi ödüyorsa gelirin vergisi düşülür, amortisman ve işletme gideri vergiyi azaltır."""
+    p = _ekonomi(g, 1.0, 0.0, 0.0, 0.0)
+    v, r = p.vergi_orani if vergi_var else 0.0, p.iskonto_orani
+    insaat = math.fsum(x / (1 + r) ** t for t, x in enumerate(p.yatirim_tl))
+    gelir = math.fsum((1 + r) ** -(len(p.yatirim_tl) + n) for n in range(p.omur_yil))
+    isletme = {**BIRIM, **{k: x for k, x in (g.get("birim") or {}).items() if x is not None}}
+    return insaat / gelir - v / p.omur_yil + isletme["isletme_orani"] * (1 - v)
+
+
 def _ekonomi(g: dict, yatirim_tl: float, enerji: float, gelir: float, isletme: float) -> Proje:
     e = g.get("ekonomi") or {}
     pay = {1: (1.0,), 2: (0.5, 0.5)}.get(e.get("insaat_yil", 3), (0.3, 0.4, 0.3))
@@ -626,7 +675,10 @@ def _makine_egrisi(o, debi, cap, verim, makine, iletim=0.0, acik_unite=None):
 
 def _boru(o, debi, cap) -> dict:
     if cap and o["boy"]:
+        # Bütün su yolu o'dan gelir: modelde yazılı eski boru adedi veya tünel eğriye karışmasın
         boru = {"boru_capi_m": cap, "boru_boyu_m": o["boy"], "boru_kaybi_m": 0.0}
+        boru |= dict(zip(("isale_capi_m", "isale_boyu_m"), o["isale"], strict=True))
+        boru |= {"boru_adedi": o["adet"], "isale_puruzlulugu_mm": o["isale_puruz"]}
     else:
         kayip = _boru_kaybi(o, debi, cap)
         boru = {"boru_capi_m": None, "boru_boyu_m": None, "boru_kaybi_m": kayip}
@@ -980,18 +1032,17 @@ def tasarim(g: dict) -> dict:
                 caplar |= {o["cap"]} | {
                     round(o["cap"] * x, 2) for x in (0.6, 0.7, 0.8, 0.9, 1.1, 1.2, 1.35, 1.5)
                 }
-            # Önerilen boru kayıp ve hız sınırını aşmaz (0061); hiçbiri uymuyorsa en genişi denenir
-            uyan = {c for c in caplar if _boru_kaybi(o, d, c) <= EN_COK_KAYIP * o["brut"]}
-            caplar = uyan or {max(caplar)}
-            if d == o["debi"] and o["cap"]:
-                caplar |= {o["cap"]}
+            caplar = {c for c in caplar | {sinir_capi(o, d)} if c and sinira_uyar(o, d, c)}
         else:
             caplar = {None}
         noktalar += [
             n for c in sorted(caplar, key=lambda x: x or 0) if (n := npv(d, c, tarama, o, g))
         ]
     if not noktalar:
-        raise SenaryoHatasi("Denenen hiçbir boyutta üretim çıkmadı")
+        raise SenaryoHatasi(
+            "Denenen hiçbir boyutta üretim çıkmadı veya boru hız ve kayıp sınırına uymadı. "
+            "Boru sayısını, boyunu ve düşüyü denetleyin"
+        )
 
     def tam_coz(d, c):
         plan = planla(d, _guc(o, d, c, g), _kayip(o, d, c), g["rezervuar"], dusu, tam=True)
@@ -1021,6 +1072,8 @@ def tasarim(g: dict) -> dict:
         "uniteler": uniteler,
         "yapma": en_iyi["npv_tl"] <= 0,  # yapmamanın NPV'si sıfırdır
         "simdiki": simdiki,
+        # Şimdiki boru sınırları aşıyorsa yalnız kıyas içindir, öneri olamaz
+        "simdiki_uyar": not (o["cap"] and o["boy"]) or sinira_uyar(o, o["debi"], o["cap"]),
         "yukseklik": _yukseklik_tara(g, o, planla, npv),
     }
 
@@ -1048,12 +1101,13 @@ def debi_onerisi(g: dict) -> dict:
     """Yeni santralin türbin debisi: doğal akış aynı kalırken en yüksek NPV'yi veren debi.
 
     Hızlı tarama: düşü sabit, normal yıl. Boru her debide kendi ekonomik çapındadır. Hiçbir debi kâra
-    geçmiyorsa `debi_m3s` None olur; en az zararlısı öneri diye verilmez."""
+    geçmiyorsa `debi_m3s` None olur; en az zararlısı öneri diye verilmez. Suyu geçirilemeyen veya borusu
+    sınırlara uymayan debiler `olanaksiz` listesindedir; hepsi öyleyse hata verilir."""
     from hesplan.su_yolu_onerisi import oner
 
     o, kur, oran = _oku(g), _kur(g), _oran(g)
     akis, can, yil_f, kaynak = _girdi(g)
-    ort, noktalar = float(akis.mean()), []
+    ort, noktalar, olanaksiz = float(akis.mean()), [], []
     if ort <= 0:
         raise SenaryoHatasi("Akarsuda su yok")
     iptal.basla(len(DEBI_KATLARI))
@@ -1061,16 +1115,23 @@ def debi_onerisi(g: dict) -> dict:
         debi = _yuvarla(ort * kat)
         makine = g["santral"].get("makine")
         g2 = g | {"santral": {**g["santral"], "turbin_maks_m3s": debi}}
-        if makine and o["boy"]:
-            m = {**makine, **oner(g2)["secilen"]["makine"]}
-            g2["santral"]["makine"] = m
-        o2 = _oku(g2)
-        egri = _guc(o2, debi, o2["cap"], g2)
-        iptal.ilerle()
-        if egri is None:
+        try:  # yalnız bu debinin olanaksızlığı geçilir; geçersiz girdi ve durdurma yukarı çıkar
+            if makine and o["boy"]:
+                m = {**makine, **oner(g2)["secilen"]["makine"]}
+                g2["santral"]["makine"] = m
+            o2 = _oku(g2)
+            egri = _guc(o2, debi, o2["cap"], g2)
+            if egri is None:
+                raise YolSigmaz("Boru kaybı düşüye göre çok büyük")
+            kayip = o2["brut"] - egri.net
+            plan = _yil_plani(
+                debi, g["rezervuar"], akis, can, yil_f, None, kayip, egri, g2["santral"]
+            )
+        except (SavakYetmez, YolSigmaz) as e:
+            olanaksiz.append({"kat": kat, "debi_m3s": debi, "neden": str(e)})
             continue
-        kayip = o2["brut"] - egri.net
-        plan = _yil_plani(debi, g["rezervuar"], akis, can, yil_f, None, kayip, egri, g2["santral"])
+        finally:
+            iptal.ilerle()
         enerji, gelir = (float(x.sum()) for x in _aylik(plan, egri.uret(plan)))
         yatirim = sum(x for _, x in maliyet(g2, o2, debi, o2["cap"], egri.mw)) * kur
         isletme = yatirim * birim_maliyet(g2, o2, egri.mw)["isletme_orani"]
@@ -1086,12 +1147,13 @@ def debi_onerisi(g: dict) -> dict:
             }
         )
     if not noktalar:
-        raise SenaryoHatasi("Denenen hiçbir debide üretim çıkmadı")
+        raise SenaryoHatasi(f"Denenen hiçbir türbin debisi mümkün değil. {olanaksiz[-1]['neden']}")
     en = max(noktalar, key=lambda n: n["npv_tl"])
     return {
         "debi_m3s": en["debi_m3s"] if en["npv_tl"] > 0 else None,
         "kat": en["kat"],
         "noktalar": noktalar,
+        "olanaksiz": olanaksiz,
         "ortalama_akis_m3s": ort,
         "ortalama_fiyat_tl_mwh": float(yil_f.mean()),
         "fiyat_kaynagi": kaynak,
@@ -1212,7 +1274,9 @@ def _yer_tara(g, o, planla, npv, debiler) -> list[dict]:
     en_iyi = {}
     for debi in debiler:
         # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
-        cap = o["cap"] and round(o["cap"] * math.sqrt(debi / o["debi"]), 2)
+        cap = o["cap"] and math.ceil(100 * o["cap"] * math.sqrt(debi / o["debi"]) - 1e-6) / 100
+        if cap and o["boy"]:
+            cap = max(cap, sinir_capi(o, debi) or cap)
         for x in _yukseklik_tara(
             g | {"baraj": baraj}, o, planla, npv, debi, cap, paylar, ("beton", "dolgu")
         ):

@@ -11,11 +11,14 @@ olduğundan ucuz, borular bazen gereğinden geniş çıkıyordu.
 Aranan çap, şu toplamı en küçük yapar: **borunun yıllık gideri + yılda kaybolan elektriğin değeri**.
 
 - Yıllık gider: çelik ağırlığı × birim fiyat × (1 + proje ve beklenmeyen payı) × yıllık pay. Yıllık pay, Kârlılık ekranındaki
-  iskonto, işletme süresi, inşaat süresi, vergi, amortisman ve işletme gideri oranından çıkar.
+  iskonto, işletme süresi, inşaat yılları (1; 0,5-0,5; 0,3-0,4-0,3), vergi, amortisman ve işletme gideri oranından, aynı nakit
+  akışıyla çıkar. Vergi indirimi yalnız projenin gideri düşülmüş yıllık geliri artıdaysa sayılır (yaklaşık: tek bir ortalama yıl).
 - Kayıp: türbinin **gerçek yıllık planda** geçirdiği debilerde ayrı ayrı hesaplanır ve o saatlerin fiyatıyla çarpılır. Az çalışan
   santralde boru bu yüzden daralır. Plan önce yaklaşık bir boruyla, gerekirse bulunan çapla bir kez daha yapılır.
-- Borudaki kayıp türbini de küçültür. Küçülen türbinin gideri kayıptan düşülür, ama en çok %80'i kadar.
-- Sınırlar: hız en çok 7 m/s, tam debide kayıp düşünün en çok %10'u. Sınır belirleyiciyse ekranda yazılır; ekonomik çap o
+- Borudaki kayıp türbini de küçültür. Küçülen türbinin gideri kayıptan düşülür; 1 MW'ın bedeli, aşağıdaki maliyet kuralının
+  o büyüklükteki eğimidir, yazılan birim fiyat varsa odur. En çok kaybın %80'i düşülür; bu sınır kabuldür.
+- Sınırlar: hız en çok 7 m/s, tam debide **tünel ve boru birlikte** kayıp düşünün en çok %10'u. Çap yukarı yuvarlanır, sınır
+  yuvarlanmış çapta sağlanır. 20 m çapla bile sağlanmıyorsa öneri yerine hata verilir. Sınır belirleyiciyse ekranda yazılır; ekonomik çap o
   zaman daha dardır.
 - Aralık: çelik %40 pahalı ve elektrik %30 ucuz ile çelik %30 ucuz ve elektrik %40 pahalı arasındaki çaplar.
 - Karşılaştırma için ESHA'nın (Guide on How to Develop a Small Hydropower Plant, 2004) %4 kayıp kuralı da yazılır.
@@ -28,6 +31,8 @@ Kendi denetimi: önerilen çap, bütün projenin NPV'sini her çap için ayrı h
 - `boru_adedi`: 1-12 eş boru; `boru_capi_m` bir borunun çapıdır, debi eşit bölünür. Bütün borular açık sayılır.
 - `isale_capi_m`, `isale_boyu_m`: borunun önündeki beton kaplı basınçlı tünel; pürüz 1 mm. Kaybı boru kaybına eklenir.
 - Tünel, yolun düşünün 2,5 katından uzun kısmı en az 300 m ise seçenek olur. En küçük iç çap 2,2 m'dir.
+  Suyun hızı en çok 5 m/s'dir (beton kaplama için kabul). Toplam kayıp sınırı aşıyorsa sınır, tünel ve boruya ekonomik
+  çaplarındaki kayıpları oranında bölünür.
 - Tünel fiyatı 300 USD/m³ kazı kabulüdür (iç çap + 0,6 m kesit). Zemin bunu birkaç kat değiştirebilir; ekranda değişir.
 - Aynı yolda tek boru hesapta hep biraz ucuzdur. 5 m'den geniş boru sahada zor yapıldığı için varsa dar seçenek öne alınır.
 - Serbest yüzeyli kanal yoktur.
@@ -51,7 +56,7 @@ karekök kuralı kabuldür, kaynağı yoktur. Bunlar ön inceleme içindir, tekl
 ## Türbin debisi ve kurulum
 
 - Yalnız akış yazılan projede türbin debisi, ortalama akışın 0,5-3 katı denenerek bulunur; her debide boru kendi ekonomik
-  çapındadır. Akarsuyun doğal akışı değişmez.
+  çapındadır. Akarsuyun doğal akışı değişmez. Suyu geçirilemeyen veya borusu sınıra uymayan debi atlanır ve nedeni saklanır.
 - **Hiçbir debi kâra geçmiyorsa debi önerilmez.** Tasarım ekranı da "Bu kabullerle yapmamak daha iyi" der; en az zararlı boyut
   yalnız bilgi olarak yazılır.
 - Hızlı tahmin gereken yerde (0036) yeni santral için kat 2'den 1,5'e indi.
@@ -59,5 +64,5 @@ karekök kuralı kabuldür, kaynağı yoktur. Bunlar ön inceleme içindir, tekl
   (5-120 m) ile güçle değişir; sınırın bir ve iki katı arasında kademeli geçilir. 1 m düşü veya 1 MW farkı projeyi
   değiştirmez, yarım MW'lık santrale yüksek baraj önerilmez. Bu sınırlar kabuldür.
 - Türbin tipi düşüye göre seçilir; ünite debisi o tipe uymuyorsa uyanların en verimlisi alınır.
-- Tasarım taraması bulunan boyutta 1-4 üniteyi de dener. Kaybı %10'u geçen boru aday olmaz; kullanıcının şimdiki borusu her
-  zaman listededir.
+- Tasarım taraması bulunan boyutta 1-4 üniteyi de dener. Hızı 7 m/s'yi veya kaybı %10'u geçen boru aday olmaz;
+  kullanıcının şimdiki borusu sınırı aşıyorsa yalnız kıyas içindir ve ekran bunu yazar.

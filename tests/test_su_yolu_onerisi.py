@@ -6,6 +6,7 @@ import pytest
 
 from hesplan import fizibilite as f
 from hesplan import su_yolu_onerisi as s
+from hesplan.denetim import SenaryoHatasi
 from hesplan.makine import Makine, boru_kaybi_m
 
 
@@ -127,3 +128,88 @@ def test_debi_onerisi_dogal_akisi_degistirmez_ve_zararli_projeyi_onermez():
     kotu = f.debi_onerisi(girdi(fiyat=300))
     assert kotu["debi_m3s"] is None
     assert all(n["npv_tl"] < 0 for n in kotu["noktalar"])
+
+
+@pytest.mark.parametrize(("fiyat", "tunel_usd"), [(3000, 300), (300, 300), (300, 1e9)])
+def test_tunelli_yolda_toplam_kayip_ve_hiz_siniri(fiyat, tunel_usd):
+    g = girdi(debi=60, dusu=100, boy=5000, akis=40, fiyat=fiyat)
+    g["birim"] = {"tunel_usd_m3": tunel_usd}
+    r = s.oner(g)
+    assert any(x["tunel_boyu_m"] for x in r["secenekler"])
+    for x in r["secenekler"]:
+        kayip = boru_kaybi_m(60 / x["boru_adedi"], x["cap_m"], x["boru_boyu_m"], 0.1, 1.0)
+        if x["tunel_boyu_m"]:
+            kayip += boru_kaybi_m(60, x["tunel_capi_m"], x["tunel_boyu_m"], 1.0, 0.0)
+            assert 60 / (math.pi / 4 * x["tunel_capi_m"] ** 2) <= 5
+        assert kayip == pytest.approx(x["kayip_m"], rel=0.02) and kayip <= 10
+        assert 60 / x["boru_adedi"] / (math.pi / 4 * x["cap_m"] ** 2) <= 7
+
+
+def test_sinira_uymayan_yolda_oneri_yerine_hata():
+    # 5 m düşü, 50 km yol, 3.000 m3/s: 20 m boruda bile hız 9,5 m/s
+    with pytest.raises(f.YolSigmaz):
+        s.oner(girdi(debi=3000, dusu=5, boy=50000, akis=2000, unite_sayisi=1))
+
+
+def test_eski_tunel_yeni_onerinin_planina_karismaz():
+    temiz = girdi(debi=60, dusu=100, boy=5000, akis=40)
+    eski = girdi(debi=60, dusu=100, boy=250, akis=40, isale_capi_m=4.5, isale_boyu_m=4750.0)
+    a, b = s.oner(temiz), s.oner(eski)
+    assert a["secenekler"] == b["secenekler"]
+    assert a["calisma_saati"] == b["calisma_saati"]
+    # Geçici su yolunun güç eğrisi de modelde yazılı tünelden etkilenmez
+    o = f._oku(eski) | {"boy": 5000.0, "isale": (None, None)}
+    egriler = [f._guc(o, 60, 5.0, g).guc for g in (temiz, eski)]
+    assert egriler[0].tolist() == egriler[1].tolist()
+
+
+def test_debi_taramasi_olanaksiz_debide_durmaz():
+    # 15 m3/s gelir. Türbin 7,5 + savak 5 = 12,5: yılın suyu geçmez. Türbin 15 olunca geçer.
+    g = girdi(fiyat=4000, dusu=150)
+    g["santral"]["savak_maks_m3s"] = 5.0
+    r = f.debi_onerisi(g)
+    assert 7.5 in [x["debi_m3s"] for x in r["olanaksiz"]]
+    assert 15 in [x["debi_m3s"] for x in r["noktalar"]]
+    # Geçersiz girdi yutulmaz
+    with pytest.raises(SenaryoHatasi, match="Dolar kuru"):
+        f.debi_onerisi(g | {"kur_tl_usd": -1})
+
+
+def test_tasarim_onerisi_yuvarlaninca_da_sinirlara_uyar():
+    # 0,5 m3/s'yi 7 m/s ile geçiren çap 0,3016 m'dir; 0,3 m'ye yuvarlanırsa hız 7,07 olur
+    for g in (
+        girdi(debi=0.5, dusu=200, boy=30, akis=0.4, boru_capi_m=0.3, unite_sayisi=1),
+        girdi(debi=5, dusu=20, boy=3000, akis=4, boru_capi_m=1.6, unite_sayisi=1),
+    ):
+        r = f.tasarim(g)
+        boy, dusu = g["santral"]["makine"]["boru_boyu_m"], g["santral"]["net_dusu_m"]
+        assert not r["simdiki_uyar"]
+        for n in [*r["noktalar"], r["en_iyi"]]:
+            assert n["debi_m3s"] / (math.pi / 4 * n["cap_m"] ** 2) <= 7 + 1e-9
+            assert boru_kaybi_m(n["debi_m3s"], n["cap_m"], boy, 0.1, 1.0) <= 0.1 * dusu * 1.02
+
+
+def test_yatirimin_yillik_payi_nakit_akisiyla_ayni():
+    # %8, 40 yıl: yıllık taksit 0,08386016. Yatırım 0,3 / 0,4 / 0,3 ile 3 yılda, gelir 3. yıldan:
+    # 0,08386016 x (0,3 x 1,08^2 + 0,4 x 1,08 + 0,3) = 0,09072999
+    e = {"iskonto_orani": 0.08, "omur_yil": 40, "vergi_orani": 0.0, "insaat_yil": 3}
+    g = {"ekonomi": e, "birim": {"isletme_orani": 0.0}}
+    assert f.yatirim_yillik_pay(g) == pytest.approx(0.09072999, abs=1e-8)
+    # Vergili ve işletme giderli: bu kadar gelir, projenin NPV'sini tam sıfır yapar (ekonomi.py)
+    for insaat in (1, 2, 3):
+        g = {"ekonomi": e | {"vergi_orani": 0.25, "insaat_yil": insaat}}
+        gelir = 1e9 * f.yatirim_yillik_pay(g) / 0.75
+        proje = f._ekonomi(g, 1e9, 1000.0, gelir, 1e9 * f.BIRIM["isletme_orani"])
+        assert f.degerlendir(proje).npv_tl == pytest.approx(0, abs=1)
+
+
+def test_kuculen_turbinin_degeri():
+    o, g = {"brut": 100}, girdi(dusu=100)
+    # Yazılan birim fiyat: 1 MW = 1.000 kW x (700 + 300) USD; sabit işler güçle değişmez
+    yazili = g | {
+        "birim": {"elektromekanik_usd_kw": 700, "santral_yapisi_usd_kw": 300, "sabit_usd": 1e6}
+    }
+    assert s.mw_marjinal_usd(yazili, o, 60) == pytest.approx(1e6)
+    # Ölçekli: 700 USD/kW x 60 MW^(1 - 0,2366) türevi = 0,7634 x 700.000; sabit işlerin payı ayrıca
+    olcekli = g | {"birim": {"sabit_usd": 1e6}}
+    assert s.mw_marjinal_usd(olcekli, o, 60) == pytest.approx(0.7634 * 700e3, rel=2e-3)

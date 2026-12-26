@@ -13,8 +13,10 @@ from hesplan.fizibilite import (
     ADIM_SAAT,
     EN_COK_HIZ_M_S,
     EN_COK_KAYIP,
-    GUC_USSU,
+    EN_GENIS_CAP_M,
     TUNEL_EN_AZ_CAP_M,
+    YolSigmaz,
+    _aylik,
     _girdi,
     _guc,
     _kayip,
@@ -24,10 +26,15 @@ from hesplan.fizibilite import (
     _yil_plani,
     birim_maliyet,
     boru_agirligi_kg,
+    cap_yuvarla,
+    en_dar,
+    maliyet,
     tunel_usd_m,
+    yatirim_yillik_pay,
 )
 from hesplan.makine import boru_kaybi_m
 
+EN_COK_TUNEL_HIZI_M_S = 5.0  # beton kaplama aşınmasın
 TEK_BORU_EN_COK_M = 5.0  # bundan geniş boru sahada kaynak ve ağır taşıma ister
 DIK_BORU_KATI = 2.5  # tünelli yolda çelik boru boyu / düşü
 SINIF = 40  # yıllık plandaki debiler bu kadar sınıfa toplanır
@@ -47,18 +54,6 @@ def _en_kucuk(f, alt: float, ust: float) -> float:
         c, d = b - r * (b - a), a + r * (b - a)
         a, b = (a, d) if f(c) < f(d) else (c, b)
     return (a + b) / 2
-
-
-def _en_dar(sart, alt: float, ust: float) -> float:
-    """`sart`ı sağlayan en küçük çap; şart çap büyüdükçe kolaylaşır."""
-    if sart(alt):
-        return alt
-    if not sart(ust):
-        return ust
-    for _ in range(50):
-        orta = (alt + ust) / 2
-        alt, ust = (alt, orta) if sart(orta) else (orta, ust)
-    return ust
 
 
 def calisma(plan: dict, tam: float) -> list[tuple]:
@@ -94,9 +89,15 @@ def kayip_tl(kayip, sureler, mwh_kati, tam, mw_tl, verim) -> float:
     return enerji - min(0.8 * max(enerji, 0.0), mw_tl * k * tam * kayip(tam))
 
 
-def _yuvarla(cap: float) -> float:
-    adim = 0.05 if cap < 1 else 0.1
-    return round(max(0.2, math.ceil(cap / adim - 1e-6) * adim), 2)
+def mw_marjinal_usd(g: dict, o: dict, mw: float) -> float:
+    """Santral 1 MW küçülünce azalan yatırım, ABD doları. Yazılan birim fiyatta ölçek etkisi yoktur."""
+
+    def yatirim(x):
+        b = birim_maliyet(g, o, x)
+        kw = b["elektromekanik_usd_kw"] + b["santral_yapisi_usd_kw"]
+        return 1000 * x * kw + b["sabit_usd"]
+
+    return (yatirim(mw) - yatirim(0.99 * mw)) / (0.01 * mw)
 
 
 def oner(g: dict) -> dict:
@@ -109,19 +110,10 @@ def oner(g: dict) -> dict:
         raise SenaryoHatasi("Boru boyunu yazın")
     akis, can, yil_f, kaynak = _girdi(g)
     e, tam, brut = g.get("ekonomi") or {}, o["debi"], o["brut"]
-    birim = birim_maliyet(g, o, 9.81e-3 * tam * brut * o["verim"])
-    omur, r = e.get("omur_yil", 40), e.get("iskonto_orani", 0.08)
-    vergi = e.get("vergi_orani", 0.25)
-    # Kârlılık hesabıyla aynı terazi: vergi geliri azaltır, amortisman ve işletme gideri vergiyi azaltır
-    anuite = r / (1 - (1 + r) ** -omur) if r > 0 else 1 / omur
-    anuite *= (1 + r) ** (e.get("insaat_yil", 3) / 2)  # para inşaatta harcanır, gelir sonra başlar
-    yillik = anuite - vergi / omur + birim["isletme_orani"] * (1 - vergi)
-    tl = kur * (1 + birim["diger_orani"]) * yillik
-    # Kaybolan her MW, daha küçük türbin ve santral demektir; kaybın bedelinden bu düşülür
-    mw_tl = 1000 * (birim["elektromekanik_usd_kw"] + birim["santral_yapisi_usd_kw"]) * tl
-    mw_tl *= 1 + GUC_USSU
-    kati = oran * (1 - vergi)
-    tl_mwh = float(yil_f.mean()) * kati
+    mw = 9.81e-3 * tam * brut * o["verim"]
+    birim = birim_maliyet(g, o, mw)
+    omur, vergi = e.get("omur_yil", 40), e.get("vergi_orani", 0.25)
+    mw_usd = mw_marjinal_usd(g, o, mw)  # kaybolan her MW, daha küçük türbin ve santral demektir
     toplam = o["boy"] + (o["isale"][1] or 0)
 
     def tunel_kaybi(q, cap, boy):
@@ -131,66 +123,93 @@ def oner(g: dict) -> dict:
         return boru_kaybi_m(q, cap, boy, o["puruz"], o["yerel_k"], o["sicaklik"])
 
     def planla(cap):
-        """Bu çapla yılın en kârlı işletmesi; kayıp, santralin gerçekten çalıştığı debilerle bulunur."""
+        """Bu çapla yılın en kârlı işletmesi ve kaybın hangi parayla tartılacağı. Kayıp, santralin gerçekten
+        çalıştığı debilerle bulunur. Proje vergi ödemiyorsa vergi indirimi de sayılmaz."""
         x = o | {"cap": cap}
         egri = _guc(x, tam, cap, g)
         if egri is None:
-            raise SenaryoHatasi("Boru kaybı düşüye göre çok büyük")
+            raise YolSigmaz("Boru kaybı düşüye göre çok büyük")
         plan = _yil_plani(
             tam, g["rezervuar"], akis, can, yil_f, None, _kayip(x, tam, cap), egri, g["santral"]
         )
-        return calisma(plan, tam)
+        gelir = float(_aylik(plan, egri.uret(plan))[1].sum()) * oran
+        yatirim = sum(y for _, y in maliyet(g, x, tam, cap, egri.mw)) * kur
+        vergi_var = gelir - yatirim * (birim["isletme_orani"] + 1 / omur) > 0
+        tl = kur * (1 + birim["diger_orani"]) * yatirim_yillik_pay(g, vergi_var)
+        kati = oran * (1 - (vergi if vergi_var else 0.0))
+        return {"sureler": calisma(plan, tam), "tl": tl, "kati": kati, "mw_tl": mw_usd * tl}
 
-    def secenek(adet, tunel_boy, sureler):
-        boy, bir = toplam - tunel_boy, tam / adet
-        tunel_cap, tunel_tam = None, 0.0
-        if tunel_boy:
-            tunel_cap = _yuvarla(
-                ekonomik_cap(
-                    lambda d: tunel_usd_m(d, birim) * tunel_boy * tl,
-                    lambda q, d: tunel_kaybi(q, d, tunel_boy),
-                    *(sureler, kati, tam, mw_tl, o["verim"], TUNEL_EN_AZ_CAP_M),
-                )
+    def secenek(adet, tunel_boy, t):
+        """Sınırlara uyan seçenek; hiçbir çap uymuyorsa None."""
+        boy, bir, sinir_m = toplam - tunel_boy, tam / adet, EN_COK_KAYIP * brut
+
+        def ekonomik(yatirim_usd, kayip, alt, kat=(1.0, 1.0)):
+            maliyet_kati, deger = kat
+            return ekonomik_cap(
+                lambda d: maliyet_kati * yatirim_usd(d) * t["tl"],
+                kayip,
+                *(t["sureler"], deger * t["kati"], tam, t["mw_tl"], o["verim"], alt),
             )
-            tunel_tam = tunel_kaybi(tam, tunel_cap, tunel_boy)
+
+        def boru_usd(d):
+            return adet * boru_agirligi_kg(d, boy, brut) * birim["celik_usd_kg"]
 
         def bul(kat=(1.0, 1.0)):
-            boru, deger = kat
-            return ekonomik_cap(
-                lambda d: boru * adet * boru_agirligi_kg(d, boy, brut) * birim["celik_usd_kg"] * tl,
-                lambda q, d: boru_kaybi(q / adet, d, boy),
-                *(sureler, deger * kati, tam, mw_tl, o["verim"], 0.1),
-            )
+            return ekonomik(boru_usd, lambda q, d: boru_kaybi(q / adet, d, boy), 0.1, kat)
 
-        izin = EN_COK_KAYIP * brut - tunel_tam
+        en_ucuz = bul()
+        tunel_cap, tunel_tam = None, 0.0
+        if tunel_boy:
+            tunel_cap = ekonomik(
+                lambda d: tunel_usd_m(d, birim) * tunel_boy,
+                lambda q, d: tunel_kaybi(q, d, tunel_boy),
+                TUNEL_EN_AZ_CAP_M,
+            )
+            # Toplam kayıp sınırı aşıyorsa sınır, tünel ve boruya ekonomik çaplardaki kayıpları oranında bölünür
+            tunel_tam = tunel_kaybi(tam, tunel_cap, tunel_boy)
+            pay = sinir_m * tunel_tam / max(sinir_m, tunel_tam + boru_kaybi(bir, en_ucuz, boy))
+            dar = en_dar(
+                lambda d: tunel_kaybi(tam, d, tunel_boy) <= pay * (1 + 1e-9),
+                *(TUNEL_EN_AZ_CAP_M, EN_GENIS_CAP_M),
+            )
+            if dar is None:
+                return None
+            hiz_capi = math.sqrt(4 * tam / math.pi / EN_COK_TUNEL_HIZI_M_S)
+            tunel_cap = cap_yuvarla(max(tunel_cap, dar, hiz_capi))
+            tunel_tam = tunel_kaybi(tam, tunel_cap, tunel_boy)
         hiz_capi = math.sqrt(4 * bir / math.pi / EN_COK_HIZ_M_S)
-        kayip_capi = _en_dar(lambda d: boru_kaybi(bir, d, boy) <= izin, 0.1, 20.0)
-        ekonomik = bul()
-        cap = max(ekonomik, hiz_capi, kayip_capi)
-        sinir = "ekonomik" if cap == ekonomik else "hiz" if cap == hiz_capi else "kayip"
-        cap = _yuvarla(cap)
+        kayip_capi = en_dar(
+            lambda d: boru_kaybi(bir, d, boy) <= sinir_m - tunel_tam, 0.1, EN_GENIS_CAP_M
+        )
+        if kayip_capi is None or max(hiz_capi, en_ucuz, tunel_cap or 0) > EN_GENIS_CAP_M:
+            return None
+        cap = max(en_ucuz, hiz_capi, kayip_capi)
+        sinir = "ekonomik" if cap == en_ucuz else "hiz" if cap == hiz_capi else "kayip"
+        cap = cap_yuvarla(cap)
         kayip = boru_kaybi(bir, cap, boy)
 
         def yol_kaybi(q):
             tunel = tunel_kaybi(q, tunel_cap, tunel_boy) if tunel_boy else 0.0
             return boru_kaybi(q / adet, cap, boy) + tunel
 
-        kayip_mwh = sum(9.81e-3 * o["verim"] * q * yol_kaybi(q) * saat for q, saat, _ in sureler)
-        bedel = kayip_tl(yol_kaybi, sureler, kati, tam, mw_tl, o["verim"])
-        yatirim = adet * boru_agirligi_kg(cap, boy, brut) * birim["celik_usd_kg"]
+        kayip_mwh = sum(
+            9.81e-3 * o["verim"] * q * yol_kaybi(q) * saat for q, saat, _ in t["sureler"]
+        )
+        bedel = kayip_tl(yol_kaybi, t["sureler"], t["kati"], tam, t["mw_tl"], o["verim"])
+        yatirim = boru_usd(cap)
         yatirim += tunel_usd_m(tunel_cap, birim) * tunel_boy if tunel_boy else 0.0
         en_az = max(hiz_capi, kayip_capi)
         return {
             "boru_adedi": adet,
             "cap_m": cap,
-            "aralik_m": [_yuvarla(max(bul(k), en_az)) for k in (DAR, GENIS)],
+            "aralik_m": [cap_yuvarla(max(bul(k), en_az)) for k in (DAR, GENIS)],
             "sinir": sinir,
             "hiz_m_s": 4 * bir / math.pi / cap**2,
             "kayip_m": kayip + tunel_tam,
             "kayip_orani": (kayip + tunel_tam) / brut,
             "kayip_mwh_yil": kayip_mwh,
             "yatirim_tl": yatirim * (1 + birim["diger_orani"]) * kur,
-            "yillik_tl": yatirim * tl + bedel,
+            "yillik_tl": yatirim * t["tl"] + bedel,
             "tunel_capi_m": tunel_cap,
             "tunel_boyu_m": tunel_boy or None,
             "boru_boyu_m": boy,
@@ -207,29 +226,39 @@ def oner(g: dict) -> dict:
     unite = (g["santral"].get("makine") or {}).get("unite_sayisi") or 2
     adetler = range(1, max(2, min(4, unite)) + 1)
     # Çalışma çapa, çap çalışmaya bağlıdır: önce %4 kayıplı boruyla, sonra bulunan çapla planlanır
-    esha = _en_dar(lambda d: boru_kaybi(tam / o["adet"], d, toplam) <= ESHA_KAYIP * brut, 0.1, 20)
     o["boy"], o["isale"] = toplam, (None, None)
-    sureler = planla(esha)
-    ilk = secenek(o["adet"], 0.0, sureler)["cap_m"]
-    if abs(ilk / esha - 1) > 0.1:
-        sureler = planla(ilk)
-    secenekler = [secenek(n, 0.0, sureler) for n in adetler]
+
+    def esha_capi(q):
+        return en_dar(lambda d: boru_kaybi(q, d, toplam) <= ESHA_KAYIP * brut, 0.1, EN_GENIS_CAP_M)
+
+    ilk = esha_capi(tam / o["adet"]) or EN_GENIS_CAP_M
+    t = planla(ilk)
+    s = secenek(o["adet"], 0.0, t)
+    if s and abs(s["cap_m"] / ilk - 1) > 0.1:
+        t = planla(s["cap_m"])
+    yollar = [0.0]
     tunel = float(round(toplam - DIK_BORU_KATI * brut))
     if tunel >= TUNEL_EN_AZ_BOY_M:
-        secenekler += [secenek(n, tunel, sureler) for n in adetler]
+        yollar.append(tunel)
+    secenekler = [x for y in yollar for n in adetler if (x := secenek(n, y, t))]
+    if not secenekler:
+        raise YolSigmaz(
+            f"Bu yolda {EN_GENIS_CAP_M:g} m çap bile kaybı düşünün %{100 * EN_COK_KAYIP:g} altına indirmiyor. "
+            "Boru boyunu, debiyi veya düşüyü denetleyin"
+        )
     # Aynı yolda tek boru hep biraz ucuzdur; geniş borunun imalat güçlüğü maliyette olmadığı için
     # çapı sınırı geçmeyen seçenekler öne alınır.
     dar = [s for s in secenekler if s["cap_m"] <= TEK_BORU_EN_COK_M]
     secilen = min(dar or secenekler, key=lambda s: s["yillik_tl"])
-    esha = _en_dar(lambda d: boru_kaybi(tam, d, toplam) <= ESHA_KAYIP * brut, 0.1, 20.0)
+    sureler = t["sureler"]
     return {
         "secilen": secilen,
         "secenekler": secenekler,
-        "esha_cap_m": esha,
+        "esha_cap_m": esha_capi(tam),
         "debi_m3s": tam,
         "calisma_saati": sum(x[1] for x in sureler),
         "ortalama_debi_m3s": sum(q * s for q, s, _ in sureler) / sum(x[1] for x in sureler),
-        "enerji_tl_mwh": tl_mwh,
+        "enerji_tl_mwh": float(yil_f.mean()) * t["kati"],
         "ortalama_fiyat_tl_mwh": float(yil_f.mean()),
         "fiyat_kaynagi": kaynak,
         "celik_usd_kg": birim["celik_usd_kg"],
