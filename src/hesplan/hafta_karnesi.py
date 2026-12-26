@@ -1,11 +1,11 @@
 """Haftalık planın karnesi: plan ne bekledi, gerçek fiyat ne getirdi, ne kadar gelir kaçtı?
 
-Bütün karşılaştırmalar aynı suyla, aynı ilk ve son göl hacmiyle ve aynı ünite kurallarıyla yapılır; yalnız
-fiyat değişir. Kurallar: docs/kararlar/0060-haftalik-karne.md"""
+Bütün karşılaştırmalarda gelen su, ilk göl hacmi ve ünite kuralları aynıdır; dönem sonunda gölde en az
+kullanıcının planındaki kadar su kalır. Yalnız fiyat değişir. Kurallar: docs/kararlar/0060-haftalik-karne.md"""
 
 import math
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 
@@ -15,6 +15,7 @@ from hesplan.planlayici import PlanBulunamadi
 from hesplan.senaryo import Rezervuar, Santral, Senaryo
 from hesplan.simulator import simule_et
 
+TR = timezone(timedelta(hours=3))
 PAHALI_SAAT = 8  # günün en pahalı kaç saatine bakılır
 
 
@@ -52,9 +53,10 @@ def _denetle_gun(ad: str, gunler: list, n: int) -> None:
             raise SenaryoHatasi(f"{ad}: her günde 24 sayı olmalı")
 
 
-def karne(g: dict) -> dict:
+def karne(g: dict, simdi: datetime | None = None) -> dict:
     """`kayit`: saklanan plan; `ptf`: gün başına 24 gerçek fiyat veya None; `onceki_ptf`: plandan önceki hafta
-    (varsa); `uretim_mw`: gün başına 24 gerçek üretim veya None (varsa)."""
+    (varsa); `uretim_mw`: gün başına 24 gerçek üretim veya None (varsa). `simdi`: Türkiye saati; son günün
+    fiyatı bir gün önceden açıklandığı için haftanın bittiğine fiyatla değil saatle karar verilir."""
     k = g["kayit"]
     s = _senaryo(k)
     tahmin = _gunluk(s.fiyat_tl_mwh, k)
@@ -91,8 +93,11 @@ def karne(g: dict) -> dict:
                 x |= {"uretim_mwh": math.fsum(uretim[i]), "uretim_tl": float(np.dot(uretim[i], p))}
         gunler.append(x)
     dolu = [x for x in gunler if x["mae"] is not None]
+    bitis = datetime.combine(ilk + timedelta(days=n), datetime.min.time(), TR)
+    bitti = (simdi or datetime.now(TR)) >= bitis
     sonuc = {
         "gunler": gunler,
+        "bitti": bitti,
         "ozet": {
             "gun": len(dolu),
             "mae": float(np.mean([x["mae"] for x in dolu])) if dolu else None,
@@ -101,47 +106,59 @@ def karne(g: dict) -> dict:
         },
         "gelir": None,
     }
-    if len(dolu) < n:  # hafta bitmeden kaçan gelir bilinmez: kalan su başka güne kayabilir
+    if (
+        len(dolu) < n or not bitti
+    ):  # hafta bitmeden kaçan gelir bilinmez: kalan su başka güne kayabilir
         return sonuc
     gercek = replace(s, fiyat_tl_mwh=_saatlik_fiyat(ptf, k))
 
     def degeri(p) -> float:
         return simule_et(gercek, *p).gelir_tl
 
-    def planla(fiyatlar):
+    def planla(fiyatlar, mod):
         iptal.denetle()
         i = optimizasyon._Is(
             replace(s, fiyat_tl_mwh=fiyatlar),
-            optimizasyon.MODLAR[k["mod"]],
+            mod,
             k["adim_dk"],
             s.baslangic,
             {},
         )
-        r = optimizasyon._coz(i)[0]
-        return r.turbin_m3s, r.savak_m3s, r.unite_debisi_m3s
+        r, aralik = optimizasyon._coz(i)
+        return (r.turbin_m3s, r.savak_m3s, r.unite_debisi_m3s), r.hacim_hm3[-1], aralik
 
+    mod = optimizasyon.MODLAR[k["mod"]]
     planin = degeri(plan)
     kopya = None
     if g.get("onceki_ptf"):
         _denetle_gun("Önceki haftanın PTF'si", g["onceki_ptf"], n)
         if None not in g["onceki_ptf"]:
             try:
-                kopya = degeri(planla(_saatlik_fiyat(g["onceki_ptf"], k)))
+                kopya = degeri(planla(_saatlik_fiyat(g["onceki_ptf"], k), mod)[0])
             except PlanBulunamadi:
                 kopya = None
+    en_iyi = aralik = fazla_su = None
     try:
-        bulunan = degeri(planla(gercek.fiyat_tl_mwh))
+        # Türün açılış sınırı kalır, ama gider katı fiyatı bilmeyene göredir: burada gerçek gider kullanılır
+        p, son_hacim, aralik = planla(gercek.fiyat_tl_mwh, replace(mod, gider_kati=1))
+        bulunan = degeri(p)
+        # Çözücü süre sınırında durabilir: bilinen en iyi plandan kötüsü "en iyi" sayılmaz
+        en_iyi = max(x for x in (bulunan, planin, kopya) if x is not None)
+        if en_iyi == bulunan:
+            fazla_su = max(0.0, son_hacim - beklenen.hacim_hm3[-1])
+        else:
+            aralik = None  # sınır, gösterilen plan için değildir
     except PlanBulunamadi:
-        bulunan = planin
-    # Çözücü süre sınırında durabilir: bilinen en iyi plandan kötüsü "en iyi" sayılmaz
-    en_iyi = max(x for x in (bulunan, planin, kopya) if x is not None)
+        pass  # karşı plan yoksa kaçan gelir bilinmez; sıfır yazılmaz
     tam_uretim = all(x["uretim_tl"] is not None for x in gunler)
     sonuc["gelir"] = {
         "beklenen_tl": beklenen.gelir_tl,
         "plan_tl": planin,
         "en_iyi_tl": en_iyi,
-        "kacan_tl": en_iyi - planin,
-        "yakalanan": planin / en_iyi if en_iyi > 0 else None,
+        "kacan_tl": None if en_iyi is None else en_iyi - planin,
+        "yakalanan": planin / en_iyi if en_iyi and en_iyi > 0 else None,
+        "aralik": aralik,  # kanıtlı üst sınırın en iyiye uzaklığı, oran; kanıt yoksa None
+        "fazla_su_hm3": fazla_su,  # en iyi plan gölde bu kadar fazla su bırakır
         "kopya_tl": kopya,
         "uretim_tl": math.fsum(x["uretim_tl"] for x in gunler) if tam_uretim else None,
     }

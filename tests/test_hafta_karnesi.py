@@ -1,12 +1,14 @@
 """Haftalık karne (docs/kararlar/0060). Beklenen gelirler santralin sabit gücünden elle hesaplanır."""
 
 import json
+from datetime import datetime
 
 import numpy as np
 import pytest
 
 from hesplan import hafta_karnesi, optimizasyon
 from hesplan.denetim import SenaryoHatasi
+from hesplan.planlayici import PlanBulunamadi
 
 GUN = 7
 # Tek yükte çalışan ünite: 10 m3/s, 50 m, verim 0,9 -> 4,4145 MW. Göl 10 saatlik su harcar.
@@ -138,3 +140,52 @@ def test_eksik_veya_bozuk_fiyat_reddedilir(fiyatlar, bozuk):
 
 def test_istenmezse_kayit_donmez(fiyatlar):
     assert "karne_kaydi" not in optimizasyon.calistir(girdi(ptf=ptf(fiyatlar[0]), sakla=False))
+
+
+@pytest.mark.parametrize(
+    "simdi, bitti",
+    [("2026-03-07T15:00", False), ("2026-03-08T23:59", False), ("2026-03-09T00:00", True)],
+)
+def test_fiyati_tam_ama_bitmemis_haftada_gelir_yok(fiyatlar, simdi, bitti):
+    """2-8 Mart planı: son günün fiyatı 7 Mart'ta açıklanır, hafta 9 Mart 00:00'da biter."""
+    kayit = optimizasyon.calistir(girdi(ptf=ptf(fiyatlar[0])))["karne_kaydi"]
+    an = datetime.fromisoformat(simdi + "+03:00")
+    k = hafta_karnesi.karne({"kayit": kayit, "ptf": fiyatlar[1].tolist()}, simdi=an)
+    assert k["bitti"] is bitti and (k["gelir"] is not None) is bitti
+    assert k["ozet"]["gun"] == 7
+
+
+def test_karsi_plan_bulunamazsa_kacan_gelir_bilinmez(fiyatlar, monkeypatch):
+    tahmin, gercek = fiyatlar
+    kayit = optimizasyon.calistir(girdi(ptf=ptf(tahmin)))["karne_kaydi"]
+
+    def bulamaz(*_):
+        raise PlanBulunamadi("süre doldu")
+
+    monkeypatch.setattr(optimizasyon, "_coz", bulamaz)
+    g = hafta_karnesi.karne({"kayit": kayit, "ptf": gercek.tolist()})["gelir"]
+    assert g["plan_tl"] == pytest.approx(MW * gercek.ravel()[en_iyi_saatler(tahmin)].sum())
+    assert g["en_iyi_tl"] is g["kacan_tl"] is g["yakalanan"] is g["aralik"] is None
+
+
+def test_en_iyi_plan_gercek_gideri_kullanir():
+    """Koruyucu tür gideri iki kat sayar. 4 saat x 4,4145 MW x 100 TL = 1.765,8 TL, gider 1.000 TL: iki kat
+    giderle çalışmamak seçilir, gerçek giderle 765,8 TL kazanılır."""
+    fiyat = np.zeros((GUN, 24))
+    fiyat[2, 10:14] = 100.0
+    g = girdi(gider=1000.0, ptf=ptf(np.zeros((GUN, 24))), mod="koruyucu")
+    g["son_hacim_hm3"] = 5.0 - 4 * SU_SAAT
+    kayit = optimizasyon.calistir(g)["karne_kaydi"]
+    kayit["rezervuar"]["son_min_hm3"] = 5.0 - 4 * SU_SAAT
+    r = hafta_karnesi.karne({"kayit": kayit, "ptf": fiyat.tolist()})["gelir"]
+    assert r["plan_tl"] == pytest.approx(0, abs=1e-6)
+    assert r["en_iyi_tl"] == pytest.approx(4 * MW * 100 - 1000, rel=1e-6)
+
+
+def test_eksi_fiyatta_en_iyi_planin_fazla_suyu_soylenir(fiyatlar):
+    """Fiyat hep eksi çıkarsa en iyisi durmaktır: 10 saatin suyu gölde kalır ve ayrı yazılır."""
+    kayit = optimizasyon.calistir(girdi(ptf=ptf(fiyatlar[0])))["karne_kaydi"]
+    r = hafta_karnesi.karne({"kayit": kayit, "ptf": [[-100.0] * 24] * GUN})["gelir"]
+    assert r["plan_tl"] == pytest.approx(-100 * MW * SAAT)
+    assert r["en_iyi_tl"] == pytest.approx(0, abs=1e-6)
+    assert r["fazla_su_hm3"] == pytest.approx(SAAT * SU_SAAT, rel=1e-4)

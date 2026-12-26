@@ -17,10 +17,14 @@ aynı gerçek fiyatla satılır:
 | En iyi | gerçek fiyat |
 
 - Üçünde de gelen su, ilk göl hacmi, ünite kuralları ve işletme türü aynıdır; dönem sonu hacmi kullanıcının planındakinden az olamaz.
-- **Kaçan gelir** = en iyi - kullanıcının planı. Çözücü süre sınırında durabildiği için en iyi, üç planın en yükseğidir.
-- Hafta bitmeden kaçan gelir yazılmaz: kalan su başka güne kayabilir.
+- **Kaçan gelir** = en iyi - kullanıcının planı. Çözücü süre sınırında durabildiği için en iyi, üç planın en yükseğidir; kanıtlı üst
+  sınır varsa uzaklığı yazılır, yoksa bunun kanıtlanmış en iyi olmadığı söylenir. Hiç plan bulunamazsa kaçan gelir "bilinmiyor"dur.
+- Koruyucu tür açılış giderini kararda iki kat sayar. Bu, fiyatı bilmemenin payıdır; en iyi planda gerçek gider kullanılır.
+- En iyi plan gölde daha çok su bırakabilir (eksi fiyatta durmak gibi). Fark hm³ olarak yazılır, kaçan gelire değer olarak eklenmez.
+- Hafta, yedinci günün gece yarısında (Türkiye saati) biter. Son günün fiyatı bir gün önce açıklandığı için yalnız fiyata bakılmaz.
+  Hafta bitmeden kaçan gelir yazılmaz: kalan su başka güne kayabilir.
 - Ön fiyat ve uydurma geçmiş gerçek sayılmaz. Plan ve gerçek ekranında üretim yazıldıysa onun geliri de gösterilir.
-- Paylaşılan dosyaya, hem sonuç hem fiyat istenmedikçe saklanan planlar girmez.
+- Paylaşılan dosyaya, hem sonuç hem fiyat istenmedikçe saklanan planlar girmez; senaryoların içi de temizlenir.
 
 Sınır: su planda beklenen sudur, gerçekleşen değil; dengesizlik bedeli yoktur. Bu yüzden gerçek üretimin geliriyle fark yalnız
 fiyattan gelmez.

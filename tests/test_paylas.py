@@ -10,11 +10,15 @@ def ornek():
     p = model.yeni_proje() | {
         "ptf": {"gunler": ["gizli-fiyat"]},
         "kosular": [{"id": "x"}],
-        "haftalar": [{"ad": "gizli"}],
+        "haftalar": [{"ad": "gizli-hafta"}],
     }
     p["tesisler"] = [{"scada": {"kaynak": "modbus", "adres": "10.1.2.3"}}]
     p["senaryolar"].append(
-        {"id": "b", "ad": "B", "girdi": {k: copy.deepcopy(p[k]) for k in ("ptf", "tesisler")}}
+        {
+            "id": "b",
+            "ad": "B",
+            "girdi": {k: copy.deepcopy(p[k]) for k in ("ptf", "tesisler", "haftalar")},
+        }
     )
     return p
 
@@ -34,4 +38,4 @@ def test_paylasilan_kopyada_yalniz_istenen_bulunur(tmp_path, monkeypatch, sonucl
     assert "10.1.2.3" not in metin
     assert metin.count("gizli-fiyat") == (2 if fiyatlar else 0)
     assert bool(json.loads(metin)["kosular"]) is sonuclar
-    assert ("haftalar" in json.loads(metin)) is (sonuclar and fiyatlar)
+    assert metin.count("gizli-hafta") == (2 if sonuclar and fiyatlar else 0)  # iç senaryoda da

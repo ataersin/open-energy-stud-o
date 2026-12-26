@@ -1,6 +1,7 @@
 // Bugün: işletmecinin gün başında bakacağı tek sayfa. Yalnız okur; plan yapmaz, santrale komut göndermez.
 import { baslik, kart, not, olcu, seviye } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
+import { bitenHaftalar } from "./haftakarne.js";
 import { basligi, birimIkili, olcuDeger } from "./olcu.js";
 import { gunEkle, tarihYaz } from "./ptf.js";
 import { gopDurumu, gunBul, trSaati } from "./ptfgun.js";
@@ -16,13 +17,15 @@ export function gunPlani(i, gun) {
   const hafta = (p.haftalar ?? []).filter((x) => x.ad === ad && x.kayit.guc_mw).map((x) => ({ ...x, sira: Math.round((Date.parse(gun) - Date.parse(x.kayit.bas.slice(0, 10))) / 864e5) })).filter((x) => x.sira >= 0 && x.sira < 7).toSorted((a, b) => a.yapildi < b.yapildi ? 1 : -1)[0];
   if (!hafta) return null;
   const k = hafta.kayit, n = 60 / k.adim_dk, bas = 24 * n * hafta.sira, saatlik = (d) => Array.from({ length: 24 }, (_, s) => topla(d.slice(bas + n * s, bas + n * s + n)) / n);
-  return { kaynak: `${tarihYaz(k.bas)} haftasının planı`, mw: saatlik(k.guc_mw), fiyat: saatlik(k.fiyat_tl_mwh), hacim: k.hacim_hm3[bas + 24 * n - 1], sira: hafta.sira };
+  return { kaynak: `${tarihYaz(k.bas)} haftasının planı`, mw: saatlik(k.guc_mw), adimlar: k.guc_mw.slice(bas, bas + 24 * n), fiyat: saatlik(k.fiyat_tl_mwh), hacim: k.hacim_hm3[bas + 24 * n - 1], sira: hafta.sira };
 }
+// mw: günün eşit adımları; 24 veya 48 değer. Aralıklar planın kendi adımıyla yazılır
 export function araliklar(mw) {
-  const l = [];
+  const l = [], adim = 24 / mw.length;
   mw.forEach((x, s) => { if (x > 1e-6) { if (l.at(-1)?.[1] === s) l.at(-1)[1] = s + 1; else l.push([s, s + 1]); } });
-  return l.map(([a, b]) => `${iki(a)}:00-${iki(b)}:00`).join(", ") || "çalışmaz";
+  return l.map(([a, b]) => `${saatYaz(a * adim)}-${saatYaz(b * adim)}`).join(", ") || "çalışmaz";
 }
+const saatYaz = (x) => `${iki(Math.floor(x))}:${iki(Math.round(60 * (x % 1)))}`;
 const kesin = (g) => { const p = u.proje().ptf; return !p || p.sentetik ? null : gunBul(p, g); };
 
 function uyarilar(bugun, yarin, simdi) {
@@ -39,7 +42,7 @@ function uyarilar(bugun, yarin, simdi) {
     const a = p.tesisler?.[i]?.isletme, eksik = (a?.gunluk ?? []).filter((g) => g.plan_mw && !g.gercek_mw && g.tarih < bugun).length;
     if (eksik) ekle(`${s.ad}: ${sayi(eksik)} günün gerçekleşen üretimi yazılmadı.`, "takip", "Üretimi yaz");
   });
-  const hazir = (p.haftalar ?? []).filter((x) => Array.from({ length: 7 }, (_, g) => gunEkle(x.kayit.bas, g)).every((g) => p.ptf?.on_gun !== g && kesin(g)));
+  const hazir = bitenHaftalar();
   if (hazir.length) ekle(`${sayi(hazir.length)} haftalık planın haftası bitti. Karnesine bakabilirsiniz.`, "karne", "Karneye bak");
   return l;
 }
@@ -48,7 +51,7 @@ function gunKarti(ad, gun) {
   if (!dolu.length) return kart(`${ad}, ${tarihYaz(gun)}`, h("p", {}, "Bu gün için plan yok. Piyasa fiyatları ekranında haftayı optimize edin veya günlük planı onaylayın."), h("div", { class: "ust" }, h("button", { onclick: () => u.git("piyasa") }, "Haftalık optimizasyon"), h("button", { onclick: () => u.git("takvim") }, "Günlük plan")));
   const gelir = (x) => topla(x.plan.mw.map((mw, s) => mw * (f ?? x.plan.fiyat)[s]));
   return kart(`${ad}, ${tarihYaz(gun)}`, h("div", { class: "olculer" }, olcu("Üretim", sayi(topla(dolu.flatMap((x) => x.plan.mw)), 1), "MWh"), olcu(`Satış, ${durum} ile`, ...birimIkili(topla(dolu.map(gelir)), "TL"))),
-    h("div", { class: "tablo" }, h("table", { "data-gun": gun }, h("thead", {}, h("tr", {}, ["Santral", "Çalışma saatleri", "Üretim MWh", "Satış TL", "Gün sonu göl hm³", "Göl seviyesi m"].map((x) => h("th", {}, basligi(x))))), h("tbody", {}, l.map(({ s, i, plan }) => h("tr", {}, (plan ? [[s.ad, h("small", { class: "not", style: "display:block" }, plan.kaynak)], araliklar(plan.mw), sayi(topla(plan.mw), 1), olcuDeger(gelir({ plan }), "TL"), olcuDeger(plan.hacim, "hm³", 2), sayi(seviye(i, plan.hacim), 1)] : [s.ad, "plan yok", "", "", "", ""]).map((x) => h("td", {}, x))))))),
+    h("div", { class: "tablo" }, h("table", { "data-gun": gun }, h("thead", {}, h("tr", {}, ["Santral", "Çalışma saatleri", "Üretim MWh", "Satış TL", "Gün sonu göl hm³", "Göl seviyesi m"].map((x) => h("th", {}, basligi(x))))), h("tbody", {}, l.map(({ s, i, plan }) => h("tr", {}, (plan ? [[s.ad, h("small", { class: "not", style: "display:block" }, plan.kaynak)], araliklar(plan.adimlar ?? plan.mw), sayi(topla(plan.mw), 1), olcuDeger(gelir({ plan }), "TL"), olcuDeger(plan.hacim, "hm³", 2), sayi(seviye(i, plan.hacim), 1)] : [s.ad, "plan yok", "", "", "", ""]).map((x) => h("td", {}, x))))))),
     not("Satış, üretimin o saatin fiyatıyla çarpımıdır; açma kapama gideri düşülmez. Göl seviyesi dere yatağından ölçülür."));
 }
 export function ekran() {

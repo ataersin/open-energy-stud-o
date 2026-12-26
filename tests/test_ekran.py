@@ -3700,6 +3700,23 @@ def test_haftalik_planin_karnesi(sayfa):
     expect(gelir).to_have_count(0)
 
 
+def test_yarim_saatlik_plan_ve_bitmeyen_hafta(sayfa):
+    """Bugün ekranı yarım saatlik planı kendi adımıyla yazar; fiyatı tam ama süren haftada karne çıkmaz."""
+    ekrana_git(sayfa, "isletme", "bugun")
+    ilk = (datetime.now(epias.TR).date() - timedelta(days=5)).isoformat()
+    r = sayfa.evaluate(
+        """async (ilk) => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), s = await import("./senaryo.js");
+        const guc = Array(336).fill(0); guc[5 * 48 + 17] = 10; guc[5 * 48 + 18] = 10;
+        u.degistir((p) => { p.santraller.length = 1; p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ilk_gun: ilk + "T00:00+03:00", fiyat_tl_mwh: Array(168).fill(2000) }; });
+        k.sakla(u.proje().santraller[0].ad, { bas: ilk + "T00:00", adim_dk: 30, guc_mw: guc, fiyat_tl_mwh: Array(336).fill(2000), hacim_hm3: Array(336).fill(5) });
+        const plan = b.gunPlani(0, u.acilis().bugun);
+        return [b.araliklar(plan.adimlar), plan.mw.reduce((x, y) => x + y), k.bitenHaftalar().length, "haftalar" in s.ustGirdi(u.proje())]; }""",
+        ilk,
+    )
+    # 08:30-09:30 arası 10 MW: 10 MWh; hafta yarın gece biter; hafta arşivi senaryo girdisi değildir
+    assert r == ["08:30-09:30", 10, 0, False]
+
+
 def test_bugun_ekrani_plani_ve_eksikleri_gosterir(sayfa):
     """Onaylanan günün üretimi ve satışı elle hesaplanır; planı olmayan gün ve eksik işler söylenir."""
     ekrana_git(sayfa, "isletme", "bugun")

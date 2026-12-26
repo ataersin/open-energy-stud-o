@@ -97,11 +97,11 @@ def paylas(proje: dict, sonuclar: bool, fiyatlar: bool) -> dict:
     denetle(kopya)
     if not sonuclar:
         kopya["calismalar"], kopya["kosular"] = [], []
-    if not (sonuclar and fiyatlar):  # saklanan haftalık planda ikisi de vardır
-        kopya.pop("haftalar", None)
     for girdi in (kopya, *(s["girdi"] for s in kopya["senaryolar"] if "girdi" in s)):
         if not fiyatlar:
             girdi.pop("ptf", None)
+        if not (sonuclar and fiyatlar):  # saklanan haftalık planda ikisi de vardır
+            girdi.pop("haftalar", None)
         for t in girdi.get("tesisler") or []:
             t.pop("scada", None)
     yol = ana_klasor() / PAYLASILAN / dosya(proje.get("ad")).name
