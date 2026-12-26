@@ -1,7 +1,7 @@
 """İşletme optimizasyonu (docs/kararlar/0057). Beklenen değerler elle veya buradaki bağımsız sayımla bulunur."""
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise, product
 
 import numpy as np
@@ -513,7 +513,9 @@ def test_haftalik_tablo_ile_plan_ayni_fiyati_kullanir(fark):
     assert [g["tarih"] for g in t["gunler"]] == [
         f"{ilk + timedelta(days=i):%Y-%m-%d}" for i in range(7)
     ]
-    assert [g["tahmin"] for g in t["gunler"]] == [fark < 0] + [True] * 6
+    assert [g["durum"] for g in t["gunler"]] == ["kesin" if fark == 0 else "tahmin"] + [
+        "tahmin"
+    ] * 6
     assert t["eski_gun"] == max(0, -fark - 1)
     assert t["gunler"][5]["tur"] != "Normal gün"  # 1 Ocak
     if fark == 0:
@@ -528,3 +530,19 @@ def test_haftalik_tablo_ile_plan_ayni_fiyati_kullanir(fark):
     # Kurallar gün sınırlarında da tutar: her gün en çok iki açılış
     acilis = [x["zaman"][:10] for x in r["olaylar"] if x["tur"] == "basla" and x["unite"] == "U1"]
     assert max(acilis.count(d) for d in acilis) <= 2
+
+
+def test_on_fiyat_kesin_sayilmaz():
+    ptf = _gecmis(datetime(2026, 12, 27)) | {"on_gun": "2026-12-27"}
+    g = optimizasyon.isletme.ptf_tablosu({"ptf": ptf, "ilk": "2026-12-27", "gun": 2})["gunler"]
+    assert (g[0]["durum"], g[0]["eminlik"], g[0]["fiyat"]) == (
+        "on",
+        None,
+        ptf["fiyat_tl_mwh"][-24:],
+    )
+
+    def kaynak(ilk):
+        return optimizasyon.isletme.fiyat_tahmini(ptf, None, ilk, 1)["kaynak"]
+
+    assert "27.12 fiyatı kesinleşmedi" in kaynak(date(2026, 12, 27))
+    assert "kesinleşmedi" not in kaynak(date(2026, 12, 26))

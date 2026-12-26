@@ -3565,3 +3565,48 @@ def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
     assert gelir[2] == pytest.approx(gelir[0] + gelir[1], abs=1)
     satirlar.nth(1).get_by_role("button", name="İkinci").click()
     expect(sayfa.locator("#hafta-plan h3").first).to_have_text("İkinci")
+
+
+def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa):
+    bugun = datetime.now(epias.TR).date()
+    ptf = {(bugun - timedelta(days=i)).isoformat(): [2000.0 + 7 * i] * 24 for i in range(60)}
+    epias._yaz({"ptf": ptf, "on_ptf": {(bugun + timedelta(days=1)).isoformat(): [1000.0] * 24}})
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("epias_ptf");
+        u.degistir((p) => { p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ...v }; }); }"""
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    expect(sayfa.locator("#ptf-hafta tbody td").first).to_have_text("1.000ön fiyat")
+    expect(sayfa.locator("#ptf-hafta")).not_to_contain_text("kesin")
+    expect(sayfa.locator("main")).to_contain_text("itiraz süresi bitene kadar değişebilir")
+
+
+@pytest.mark.parametrize("olay", ["durdur", "gecis"])
+def test_haftalik_hesap_birakilinca_oteki_santrale_gecmez(sayfa, monkeypatch, olay):
+    """İlk santral çözülürken durdurulan veya başka projeye geçilen hesap ikinciyi hiç istemez."""
+    gelen, birak = [], threading.Event()
+
+    def yavas(i):
+        gelen.append(i)
+        birak.wait(20)
+        raise SenaryoHatasi("bu cevap kullanılmamalı")
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "optimizasyon", yavas)
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "iptal", lambda i: birak.set())
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("ptf_ornek"), t = await import("./topoloji.js");
+        u.degistir((p) => { t.bagla(p, 0, null); p.ptf = { ilk_gun: v.ilk_gun, fiyat_tl_mwh: v.fiyat_tl_mwh, sentetik: true }; }); }"""
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.locator("#hafta-calistir").click()
+    expect(sayfa.locator("main")).to_contain_text("(1 / 2)")
+    if olay == "durdur":
+        sayfa.locator("#durdur").click()
+        expect(sayfa.locator("footer")).to_contain_text("Hesap durduruldu")
+    else:  # geri alma da senaryo değişimi gibi eski işi geçersiz kılar
+        sayfa.keyboard.press("Control+z")
+        birak.set()
+    expect(sayfa.locator("main")).not_to_contain_text("(1 / 2)")
+    sayfa.wait_for_timeout(500)
+    assert len(gelen) == 1
+    expect(sayfa.locator("#gunluk")).not_to_contain_text("Haftalık plan hazır")

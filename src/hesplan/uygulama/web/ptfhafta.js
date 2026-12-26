@@ -9,6 +9,7 @@ import { baglar } from "./topoloji.js";
 
 const GUN = 7, KISA = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"], SAATLER = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, "0")}:00`);
 let u, renk = "eminlik", pay = 300, adim = 30, hepsi = true, olcut = "mwh", bakilan = 0, calisan = null;
+const DURUM = { kesin: "kesin", on: "ön fiyat" };
 const tablolar = new Map(), planlar = new Map();
 export const bagla = (uygulama) => { u = uygulama; };
 const yuzde = (x) => `%${sayi(100 * x)}`, gunBasligi = (t) => `${KISA[new Date(t + "T00:00Z").getUTCDay()]} ${t.slice(8)}.${t.slice(5, 7)}`;
@@ -35,19 +36,20 @@ async function tabloAl(p, ilk) {
   return tablolar.get(k) ?? sakla(tablolar, k, await u.istek("ptf_tablosu", { ptf: p, ilk, gun: GUN }));
 }
 function tahminKarti(p, v) {
-  const G = v.gunler, t = v.tahmin, tarih = G.map((g) => g.tarih), hep = G.flatMap((g) => g.fiyat), enAz = Math.min(...hep), enCok = Math.max(...hep), eminlikVar = G.some((g) => g.eminlik), eminlik = (g, s) => g.tahmin ? g.eminlik?.[pay][s] ?? null : 1, renkli = eminlikVar ? renk : "fiyat";
+  const G = v.gunler, t = v.tahmin, tarih = G.map((g) => g.tarih), hep = G.flatMap((g) => g.fiyat), enAz = Math.min(...hep), enCok = Math.max(...hep), eminlikVar = G.some((g) => g.eminlik), eminlik = (g, s) => g.eminlik?.[pay][s] ?? null, renkli = eminlikVar ? renk : "fiyat";
   const hucre = (d, s) => {
     const g = G[d], x = g.fiyat[s], e = eminlik(g, s);
-    return { deger: olcuDeger(x, "TL/MWh"), alt: !g.tahmin ? "kesin" : e === null ? null : yuzde(e), stil: renkli === "fiyat" ? fiyatRengi(x, enAz, enCok) : e === null ? null : eminRengi(e), baslik: `${gunBasligi(g.tarih)} ${SAATLER[s]}: ${birimli(x, "TL/MWh")}` + (g.p10 ? `. Onda sekiz olasılıkla ${birimli(g.p10[s], "TL/MWh")} ile ${birimli(g.p90[s], "TL/MWh")} arası` : g.tahmin ? "" : ", açıklanan fiyat") };
+    return { deger: olcuDeger(x, "TL/MWh"), alt: DURUM[g.durum] ?? (e === null ? null : yuzde(e)), stil: renkli === "fiyat" ? fiyatRengi(x, enAz, enCok) : e === null ? null : eminRengi(e), baslik: `${gunBasligi(g.tarih)} ${SAATLER[s]}: ${birimli(x, "TL/MWh")}` + (g.p10 ? `. Geçmiş denemelere göre onda sekiz ${birimli(g.p10[s], "TL/MWh")} ile ${birimli(g.p90[s], "TL/MWh")} arası` : { kesin: ", açıklanan fiyat", on: ", ilk açıklanan fiyat; itiraz süresi bitene kadar değişebilir" }[g.durum] ?? "") };
   };
-  const dip = [["Ortalama", G.map((g) => olcuDeger(ort(g.fiyat), "TL/MWh"))], ...(eminlikVar ? [["Eminlik", G.map((g) => g.tahmin ? yuzde(ort(g.eminlik[pay])) : "kesin")], ["Denemede yanılma", G.map((g) => g.tahmin ? `± ${olcuDeger(g.yanilma, "TL/MWh")}` : "0")]] : [])];
-  const indir = csv(`ptf-haftalik-${tarih[0]}.csv`, [[`PTF, TL/MWh${p.sentetik ? " (uydurma geçmişten)" : ""}`], ["Saat", ...tarih.map(tarihYaz)], ...SAATLER.map((s, i) => [s, ...G.map((g) => g.fiyat[i])]), ...(eminlikVar ? [[], [`Eminlik: gerçek fiyatın ${pay} TL/MWh veya daha yakın çıkma olasılığı, %`], ...SAATLER.map((s, i) => [s, ...G.map((g) => 100 * eminlik(g, i))])] : [])]);
+  const dip = [["Ortalama", G.map((g) => olcuDeger(ort(g.fiyat), "TL/MWh"))], ...(eminlikVar ? [["Eminlik", G.map((g) => DURUM[g.durum] ?? yuzde(ort(g.eminlik[pay])))], ["Denemede yanılma", G.map((g) => g.eminlik ? `± ${olcuDeger(g.yanilma, "TL/MWh")}` : "")]] : [])];
+  const indir = csv(`ptf-haftalik-${tarih[0]}.csv`, [[`PTF, TL/MWh${p.sentetik ? " (uydurma geçmişten)" : ""}`], ["Saat", ...tarih.map(tarihYaz)], ["Fiyat türü", ...G.map((g) => DURUM[g.durum] ?? "tahmin")], ...SAATLER.map((s, i) => [s, ...G.map((g) => g.fiyat[i])]), ...(eminlikVar ? [[], [`Tahminî eminlik, %: geçmiş denemelerde gerçek fiyatın ${pay} TL/MWh veya daha yakın çıkma payı. Türkiye fiyatlarıyla sınanmadı.`], ...SAATLER.map((s, i) => [s, ...G.map((g) => { const e = eminlik(g, i); return e === null ? DURUM[g.durum] : 100 * e; })])] : [])]);
   const ozel = G.filter((g) => g.tur !== "Normal gün");
   return kart(`Gelecek 7 günün PTF tahmini, ${birimi("TL/MWh")}`,
     h("div", { class: "ust hafta-ayar" }, eminlikVar && h("label", {}, "Renk ", secmeli("Tablonun rengi", [["eminlik", "Ne kadar eminiz?"], ["fiyat", "Ucuz ve pahalı"]], renk, (x) => { renk = x; })), eminlikVar && h("label", {}, "Kabul edilen yanılma ", secmeli("Kabul edilen yanılma", [100, 200, 300, 500].map((x) => [x, `${olcuDeger(x, "TL/MWh")} ${birimi("TL/MWh").split("/")[0]}`]), pay, (x) => { pay = x; })), h("button", { onclick: indir }, "Excel dosyası (CSV)")),
     gunSaat("ptf-hafta", tarih, hucre, dip),
-    renkli === "fiyat" ? not("Mavi ucuz, turuncu pahalı saattir.") : not(`Hücredeki küçük yüzde eminliktir: gerçek fiyatın bu tahmine ${birimli(pay, "TL/MWh")} veya daha yakın çıkma olasılığı. Geçmişteki denemelerden bulunur. Yeşil daha emin, turuncu daha az emin olduğumuz saattir. Hücrenin üstünde durunca olası aralık görünür.`),
+    renkli === "fiyat" ? not("Mavi ucuz, turuncu pahalı saattir.") : not(`Hücredeki küçük yüzde eminliktir: geçmiş denemelere göre gerçek fiyatın bu tahmine ${birimli(pay, "TL/MWh")} veya daha yakın çıkma payı. Yaklaşık bir sayıdır, Türkiye fiyatlarıyla sınanmadı. Yeşil daha emin, turuncu daha az emin olduğumuz saattir. Hücrenin üstünde durunca olası aralık görünür.`),
     !eminlikVar && t && bilgi("Geçmiş kısa olduğu için tahminin ne kadar güvenilir olduğu ölçülemedi."),
+    G.some((g) => g.durum === "on") && bilgi("Yarının fiyatı açıklandı ama kesinleşmedi: itiraz süresi bitene kadar değişebilir. Kesinleşince EPİAŞ'tan yeniden güncelleyin."),
     ozel.length > 0 && bilgi(`Bu hafta: ${ozel.map((g) => `${gunBasligi(g.tarih)} ${g.tur.toLocaleLowerCase("tr")}`).join(", ")}. Tahmin bunu hesaba katar.`),
     v.eski_gun > 0 && bilgi(`Elimizdeki son fiyat ${tarihYaz(v.son_bilinen)} gününün. Aradaki günler de tahmin edildi; fiyatları güncellerseniz tahmin iyileşir.`),
     t && h("details", { id: "ptf-hafta-nasil" }, h("summary", {}, "Bu fiyatlar nasıl hesaplandı?"), h("ol", {},
@@ -65,7 +67,7 @@ function planlanacak() {
   const p = u.proje(), bagli = new Set(baglar(p).flatMap((b) => [b.ust, b.alt])), tek = p.santraller.length === 1, l = (hepsi ? p.santraller.map((_, i) => i) : [u.secili()]).filter((i) => !bagli.has(i));
   return { l, tek, bagli: p.santraller.filter((_, i) => bagli.has(i)).map((s) => s.ad) };
 }
-async function girdiler(ilk) {
+function girdiler(ilk) {
   const { l } = planlanacak();
   return Promise.all(l.map(async (i) => ({ i, ad: u.proje().santraller[i].ad, g: await haftaGirdisi(i, { zaman: `${ilk}T00:00`, adim_dk: adim, gun: GUN }) })));
 }
@@ -73,11 +75,11 @@ const anahtar = (l) => u.projeNo() + JSON.stringify(l);
 const calistir = (ilk) => u.dene(async () => {
   if (calisan) return;
   if (u.hataliMi()) throw new Error("Önce kırmızı kutuları düzeltin.");
-  const l = await girdiler(ilk), k = anahtar(l), sonuc = [];
+  const bekle = u.bekci(), l = await bekle(girdiler(ilk)), k = anahtar(l), sonuc = [];
   try {
     for (const [n, x] of l.entries()) {
-      calisan = `${x.ad} için en kazançlı hafta aranıyor (${n + 1} / ${l.length})`; u.bildir(calisan); if (u.gorunum() === "piyasa") await u.ciz();
-      try { sonuc.push({ ...x, r: await u.istek("optimizasyon", x.g) }); } catch (e) { if (e.gecis || l.length === 1) throw e; sonuc.push({ ...x, hata: e.message }); }
+      calisan = `${x.ad} için en kazançlı hafta aranıyor (${n + 1} / ${l.length})`; u.bildir(calisan); if (u.gorunum() === "piyasa") await bekle(u.ciz());
+      try { sonuc.push({ ...x, r: await bekle(u.istek("optimizasyon", x.g)) }); } catch (e) { if (e.gecis || e.durduruldu || l.length === 1) throw e; sonuc.push({ ...x, hata: e.message }); }
     }
     sakla(planlar, k, sonuc.map(({ i, ad, r, hata }) => ({ i, ad, r, hata }))); bakilan = 0;
     u.bildir("Haftalık plan hazır.");
@@ -97,7 +99,7 @@ function planOzellikleri(x) {
   const r = x.r, o = r.ozet, madde = (ad, deger) => h("li", {}, h("b", {}, ad + ": "), deger);
   return h("div", { id: "plan-ozellik" }, h("h3", {}, "Bu optimizasyonun özellikleri"), h("div", { class: "ikili dar" }, h("ul", {},
     madde("İşletme türü", `${r.mod}. ${MODLAR[Object.keys(MODLAR).find((k) => MODLAR[k][0] === r.mod)]?.[1] ?? ""}`), madde("Zaman adımı", `${r.adim_dk} dakika`), madde("Göl", `${birimli(o.ilk_hacim_hm3, "hm³", 2)} ile başlar, ${birimli(o.hacim_hm3, "hm³", 2)} ile biter`),
-    madde("Ünite açılışı", `${sayi(o.baslatma)} kez, açma kapama gideri ${birimli(o.ac_kapa_gideri_tl, "TL")}`), madde("Savaktan giden", o.savak_hm3 > 1e-6 ? birimli(o.savak_hm3, "hm³", 3) : "yok"), madde("Fiyat", r.fiyat_kaynagi), madde("Gelen su", r.su_kaynagi), o.cozum_farki != null && madde("En iyi gelire uzaklık", `en çok %${sayi(100 * o.cozum_farki, 2)}`)),
+    madde("Ünite açılışı", `${sayi(o.baslatma)} kez, açma kapama gideri ${birimli(o.ac_kapa_gideri_tl, "TL")}`), madde("Savaktan giden", o.savak_hm3 > 1e-6 ? birimli(o.savak_hm3, "hm³", 3) : "yok"), madde("Plan başında üniteler", "Optimizasyon ekranında çalışıyor işaretliyse çalışıyor, değilse duruyor sayıldı; en az süresini doldurduğu varsayıldı"), madde("Fiyat", r.fiyat_kaynagi), madde("Gelen su", r.su_kaynagi), o.cozum_farki != null && madde("En iyi gelire uzaklık", `en çok %${sayi(100 * o.cozum_farki, 2)}`)),
     h("div", {}, r.kurallar.map((k) => h("div", {}, h("b", {}, k.ad), h("ul", { class: "opt-kural" }, k.maddeler.map((m) => h("li", {}, m))))))),
     r.son_uyari && bilgi(r.son_uyari), not("Gelir, tahmin edilen fiyat ve suyla bulundu; gerçek gelir tahminin tutmadığı kadar değişir."));
 }

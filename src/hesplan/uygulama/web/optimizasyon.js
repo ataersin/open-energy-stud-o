@@ -41,13 +41,14 @@ async function gonderilecek(i = u.secili(), ek = {}) {
   try { const s = await saatlikAkis(i); if (s) g.optimizasyon.saatlik = { zaman: s.zaman.map((z) => z.slice(0, 16)), gelen_m3s: s.gelen_m3s }; } catch { /* günlük su yeter */ }
   return g;
 }
-export const haftaGirdisi = gonderilecek;  // Piyasa ekranı aynı kurallarla, kendi günü ve adımıyla çözer
+// Piyasa ekranı aynı kurallarla, kendi günü ve adımıyla çözer. Plan yarın başlar: "kaç saattir" bilgisi o ana taşınamaz
+export const haftaGirdisi = (i, ek) => gonderilecek(i, { ...ek, bugun: girdi(i).optimizasyon.bugun.map(({ sure_saat, ...x }) => x) });
 export const calistir = (tur) => u.dene(async () => {
   if (calisan) return;
   if (u.hataliMi()) throw new Error("Önce kırmızı kutuları düzeltin.");
-  const g = await gonderilecek(), k = anahtar(g), [islem, harita, metin] = tur === "plan" ? ["optimizasyon", sonuclar, "En kazançlı plan aranıyor"] : ["optimizasyon_kiyas", kiyaslar, "Üç işletme türü hesaplanıyor"];
+  const bekle = u.bekci(), g = await bekle(gonderilecek()), k = anahtar(g), [islem, harita, metin] = tur === "plan" ? ["optimizasyon", sonuclar, "En kazançlı plan aranıyor"] : ["optimizasyon_kiyas", kiyaslar, "Üç işletme türü hesaplanıyor"];
   calisan = tur; u.bildir(metin); u.ciz();
-  try { harita.set(k, await u.istek(islem, g)); if (tur === "plan") seciliGun = 0; u.bildir("Optimizasyon hazır."); }
+  try { harita.set(k, await bekle(u.istek(islem, g))); if (tur === "plan") seciliGun = 0; u.bildir("Optimizasyon hazır."); }
   finally { calisan = null; if (u.gorunum() === "optimizasyon") u.ciz(); }
 });
 

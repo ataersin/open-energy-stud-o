@@ -32,7 +32,7 @@ async function guncelle() {
 }
 async function projeyeYaz() {
   const v = await u.istek("epias_ptf");
-  u.degistir((p) => { const { sentetik, ayar, etken, saatlik, ...kalan } = p.ptf ?? {}; p.ptf = { ayar: sentetik || !ayar ? { tavan_tl_mwh: u.acilis().ptf_tavan } : ayar, ...(etken && !sentetik ? { etken } : {}), ...v }; });
+  u.degistir((p) => { const { sentetik, ayar, etken } = p.ptf ?? {}; p.ptf = { ayar: sentetik || !ayar ? { tavan_tl_mwh: u.acilis().ptf_tavan } : ayar, ...(etken && !sentetik ? { etken } : {}), ...v }; });
 }
 
 // Açılış ekranındaki kart: bağlanınca veriler bilgisayara iner, açılan projeye kendiliğinden yazılır
@@ -64,7 +64,7 @@ async function gunler(v) {
   const p = u.proje().ptf?.sentetik ? null : u.proje().ptf ?? null, yarin = { veri: v.yarin.fiyat, durum: v.yarin.durum, bant: null };
   if (p && !yarin.veri) {
     const n = p.fiyat_tl_mwh.length;
-    if (gunEkle(p.ilk_gun, n / 24 - 1) === v.yarin.gun) Object.assign(yarin, { veri: p.fiyat_tl_mwh.slice(-24), durum: "kesin" });
+    if (gunEkle(p.ilk_gun, n / 24 - 1) === v.yarin.gun) Object.assign(yarin, { veri: p.fiyat_tl_mwh.slice(-24), durum: p.on_gun === v.yarin.gun ? "on" : "kesin" });
     else if (gunEkle(p.ilk_gun, n / 24) === v.yarin.gun) {
       const k = JSON.stringify([p.ayar, p.ilk_gun, n, p.fiyat_tl_mwh.at(-1), Object.entries(p.saatlik ?? {}).map(([a, d]) => [a, d.degerler.length, d.degerler.at(-1)])]);
       if (tahmin?.k !== k) tahmin = { k, r: await u.istek("ptf_tahmin", { ptf: p, gun: 1 }).catch((e) => ({ hata: e.message })) };

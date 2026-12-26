@@ -198,7 +198,10 @@ def fiyat_tahmini(
             if ham:
                 yollar.extend(np.vstack([*bilinen, y]) for y in ham)
             bilinen += np.reshape(t, (-1, 24)).tolist()
-        return {"fiyat": bilinen, "kaynak": "geçmişteki gerçek fiyat ve tahmin", "uyari": None}
+        kaynak, on_gun = "geçmişteki gerçek fiyat ve tahmin", _on_gun(ptf)
+        if on_gun and ilk <= on_gun < ilk + timedelta(days=gun):
+            kaynak += f"; {on_gun:%d.%m} fiyatı kesinleşmedi, değişebilir"
+        return {"fiyat": bilinen, "kaynak": kaynak, "uyari": None}
     if bosluk + gun > 366:
         raise SenaryoHatasi("PTF geçmişi çok eski. Daha yeni fiyatları yapıştırın")
     t = fiyat.tahmin_et(g, bosluk + gun, ham)
@@ -207,6 +210,11 @@ def fiyat_tahmini(
     seri = np.reshape(t["tahmin"], (-1, 24))[bosluk:].tolist()
     uyari = f"PTF geçmişi {bosluk} gün önce bitiyor; tahmin zayıflar." if bosluk > 7 else None
     return {"fiyat": seri, "kaynak": t["yontem"], "uyari": uyari}
+
+
+def _on_gun(ptf: dict) -> date | None:
+    """EPİAŞ'ın ilk fiyatını açıkladığı, itiraz süresi bitmemiş gün."""
+    return date.fromisoformat(ptf["on_gun"]) if ptf.get("on_gun") else None
 
 
 def _fiyat_gecmisi(ptf: dict, ilk: date) -> fiyat.Gecmis:
@@ -220,7 +228,7 @@ def _fiyat_gecmisi(ptf: dict, ilk: date) -> fiyat.Gecmis:
 def ptf_tablosu(g: dict) -> dict:
     """Piyasa ekranının tablosu: `ilk` günden başlayan `gun` günün saatlik PTF'si ve eminliği.
 
-    Açıklanmış günlerde gerçek fiyat, öbürlerinde `fiyat_tahmini` ile aynı tahmin vardır: tablodaki
+    `durum`: kesin, on (açıklandı ama itiraz süresi bitmedi) veya tahmin. İlk ikisinde açıklanan fiyat, sonuncuda `fiyat_tahmini` ile aynı tahmin vardır: tablodaki
     fiyat, o günlerin planında kullanılan fiyattır."""
     ilk, gun = date.fromisoformat(g["ilk"]), g["gun"]
     if gun not in range(1, 15):
@@ -240,10 +248,10 @@ def ptf_tablosu(g: dict) -> dict:
         satir = {
             "tarih": d.isoformat(),
             "tur": tatil.ADLAR[tatil.gun_turu(d)],
-            "tahmin": i >= len(bilinen),
+            "durum": "tahmin" if i >= len(bilinen) else "on" if d == _on_gun(g["ptf"]) else "kesin",
         }
         satir |= {"p10": None, "p90": None, "eminlik": None, "yanilma": None}
-        if not satir["tahmin"]:
+        if satir["durum"] != "tahmin":
             gunler.append(satir | {"fiyat": bilinen[i]})
             continue
         k = once + i - len(bilinen)

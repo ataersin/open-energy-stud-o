@@ -320,6 +320,8 @@ def ptf_gecmisi(bugun: date | None = None) -> dict:
         "fiyat_tl_mwh": [x for g in sorted(dizi) for x in dizi[g]],
         "kaynak": "epias",
     }
+    if yarin in dizi and yarin not in veri.get("ptf", {}):
+        sonuc["on_gun"] = yarin  # ilk fiyat: itiraz süresi bitene kadar değişebilir
     if saatlik := _ek_veriler(veri, max(dizi)):
         sonuc["saatlik"] = saatlik
     return sonuc
