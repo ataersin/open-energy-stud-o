@@ -153,7 +153,7 @@ def incele(g: dict) -> dict:
         if not boru:
             return None
         return kayiplar(
-            tam,
+            tam / makine.boru_adedi,
             makine.boru_capi_m,
             makine.boru_boyu_m,
             makine.boru_puruzlulugu_mm,
@@ -162,7 +162,7 @@ def incele(g: dict) -> dict:
         )
 
     temel = boru_akisi(15.0)
-    kayip15 = temel["surtunme_m"] + temel["yerel_m"] if boru else 0.0
+    kayip15 = temel["surtunme_m"] + temel["yerel_m"] + makine.isale_kaybi(tam) if boru else 0.0
     net = dusu - (kayip15 if boru else makine.boru_kaybi_m if makine else 0.0)
     if net <= 0:
         raise SenaryoHatasi("Boru kaybı düşünün tamamını alıyor")

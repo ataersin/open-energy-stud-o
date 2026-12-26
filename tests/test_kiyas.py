@@ -642,13 +642,16 @@ def test_tasarimda_secilen_boyut_tam_taramayla_ayni(tip, maks, monkeypatch):
     r = fizibilite.tasarim(g)
     monkeypatch.setattr(fizibilite, "TAM_ADAY", 1000)
     tam = fizibilite.tasarim(g)
-    ad = ("debi_m3s", "cap_m")
+    ad = ("debi_m3s", "cap_m", "unite_sayisi")
     assert [r["en_iyi"][k] for k in ad] == [tam["en_iyi"][k] for k in ad]
     assert r["en_iyi"]["npv_tl"] == pytest.approx(tam["en_iyi"]["npv_tl"], rel=1e-6)
     assert sum(n["tam"] for n in r["noktalar"]) == 4 and all(n["tam"] for n in tam["noktalar"])
     # Seçilen boyutun yazılan enerjisi, o boyutla ayrıca yapılan fizibiliteninkidir
     s = g["santral"]
-    makine = s["makine"] | {"boru_capi_m": r["en_iyi"]["cap_m"]}
+    makine = s["makine"] | {
+        "boru_capi_m": r["en_iyi"]["cap_m"],
+        "unite_sayisi": r["en_iyi"]["unite_sayisi"],
+    }
     secilen = s | {"turbin_maks_m3s": r["en_iyi"]["debi_m3s"], "makine": makine}
     f = fizibilite.fizibilite(g | {"santral": secilen})
     assert f["enerji_mwh"] == pytest.approx(r["en_iyi"]["enerji_mwh"], rel=1e-6)

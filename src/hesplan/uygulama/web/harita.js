@@ -6,7 +6,7 @@ import { golKarti, dolumGirdisi } from "./gol.js";
 import * as katman from "./katman.js";
 import { ucBoyut } from "./uc_boyut.js";
 import { sayiUyarisi } from "./sayioku.js";
-import { seriIzi } from "./ekranlar.js";
+import { seriIzi, varsayilanYerelK } from "./ekranlar.js";
 import { birimli, birimi, basligi, olcuDeger } from "./olcu.js";
 
 const AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
@@ -364,14 +364,12 @@ const araDeger = (egri, sutun, x, sonuc) => { let o = [egri[0][0] - (egri[1]?.[0
 function boyutlar(d) {
   const maks = d.dere_kotu_m + d.yukseklik_m, enAz = d.dere_kotu_m + d.yukseklik_m * d.en_az_oran, hacim = d.egri.at(-1)[1], enAzHacim = araDeger(d.egri, 0, enAz, 1);
   const orta = araDeger(d.egri, 1, (hacim + enAzHacim) / 2, 0), alt = d.santral?.kot_m ?? d.dere_kotu_m, akis = d.akis ? secilenAkis(d) : null, ort = akis ? akis.reduce((a, b) => a + b, 0) / 12 : null;
-  const dusu = orta - alt, debi = d.turbin_debisi_m3s ?? (ort ? +(2 * ort).toPrecision(3) : null);
+  const dusu = orta - alt, debi = d.turbin_debisi_m3s ?? (ort ? +(1.5 * ort).toPrecision(3) : null);
   return { maks, enAz, hacim, enAzHacim, dusu, akis, ort, debi, mw: debi ? 9.81 * debi * dusu * 0.9 / 1000 : null };
 }
 const baglanti = (d) => (d.hat?.uzaklik_km ?? 0) * (harita().hat_tl_km ?? 0);
 const debiYaz = (q) => olcuDeger(q, "m³/s", q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
 const secilenAkis = (d) => (d.akis_kaynagi === "glofas" && d.glofas ? d.glofas.debi_m3s : d.akis.debi_m3s).map((q) => q * (d.akis_katsayisi ?? 1));
-// Boru çapı, m: hız 4 m/s'yi, sürtünme kaybı (f = 0,016) düşünün %6'sını geçmez
-const boruCapi = (q, boy, dusu) => Math.ceil(10 * Math.max(0.2, Math.sqrt(q / Math.PI), (8 * 0.016 * boy * q * q / (Math.PI ** 2 * 9.81 * 0.06 * dusu)) ** 0.2)) / 10;
 const tipSec = (dusu) => dusu > 300 ? "pelton" : dusu > 35 ? "francis" : "kaplan";
 // Yükseklik düzeltmesi yalnız 50 km'lik hücre verisi içindir; elle yazılan yağışta kullanıcı seçer
 const hucreMi = (i) => i.hucre ?? i.kaynak !== "elle";
@@ -439,19 +437,24 @@ async function modeleAktar(bekle) {
   const kayiplar = await bekle(Promise.all(liste.map(({ d, b }) => { const g = dolumGirdisi(d, b); return g ? u.istek("gol_dolum", g).then((r) => r.net_kayip_m3s) : Array(12).fill(0); })));
   // Göllerin buharlaşma kaybı gelen sudan düşülür; alt baraja üsttekilerin kaybı da yansır
   const net = liste.map(({ b }, i) => b.akis.map((x, k) => Math.max(0, x - kayiplar.slice(0, i + 1).reduce((t, v) => t + v[k], 0))));
+  const yolBoyu = ({ d, b }) => Math.round(d.santral ? Math.max(d.santral.boru_m, b.maks - d.santral.kot_m) : 1.3 * d.yukseklik_m), f = p.fizibilite ?? {}, sade = (m) => Object.fromEntries(Object.entries(m).filter(([k, x]) => x !== null && k !== "boru_kaybi_m"));
+  const makineler = liste.map((x) => ({ turbin_tipi: tipSec(x.b.dusu), unite_sayisi: 2, en_az_calisma_saat: 3, en_az_durus_saat: 1, boru_boyu_m: yolBoyu(x), yerel_kayip_k: varsayilanYerelK() }));
+  const borular = await bekle(Promise.all(liste.map(({ b }, i) => u.istek("boru_onerisi", {
+    santral: { net_dusu_m: b.dusu, verim: 0.9, turbin_maks_m3s: b.debi, makine: makineler[i] }, rezervuar: { min_hm3: b.enAzHacim, maks_hm3: b.hacim }, akis_m3s: net[i], can_suyu_orani: 0.1, kur_tl_usd: f.kur_tl_usd ?? 51.4, birim: f.birim, ekonomi: f.ekonomi,
+    ptf: p.ptf ?? null, ortalama_fiyat_tl_mwh: f.ortalama_fiyat_tl_mwh ?? (p.ptf ? null : p.fiyat_tl_mwh.reduce((a, x) => a + x, 0) / p.fiyat_tl_mwh.length) }))));
   if (JSON.stringify(harita().barajlar) !== girdi) throw new Error("Haritadaki değerler bu sırada değişti. Yeniden aktarın.");
   const n = p.fiyat_tl_mwh.length, dt = p.adim_saat, r3 = (x) => +x.toPrecision(5), seri = (akis) => aylikSeri(p, akis);
   u.degistir((q) => {
     let onceki = 0;
     q.santraller = liste.map(({ d, b }, i) => {
-      const ara = net[i].map((x, k) => Math.max(0, x - (i ? net[i - 1][k] : 0))), can = net[i].map((x) => Math.min(0.1 * b.ort, 0.9 * x)), boru = d.santral ? Math.max(d.santral.boru_m, b.maks - d.santral.kot_m) : 1.3 * d.yukseklik_m;
+      const ara = net[i].map((x, k) => Math.max(0, x - (i ? net[i - 1][k] : 0))), can = net[i].map((x) => Math.min(0.1 * b.ort, 0.9 * x));
       // Kısa dönemde baraj, akışın ortalamanın altında kalan kısmını depodan karşılar; dolu depo en az 120 gün yeter
       const giris = seri(ara), T = n * dt * 0.0036, bas0 = (b.enAzHacim + b.hacim) / 2, gelen = giris.reduce((x, y) => x + y, 0) / n, ortAra = ara.reduce((x, y) => x + y, 0) / 12;
       const cekis = n * dt > 7000 ? 0 : Math.min(Math.max(0, ortAra - gelen) * T, (bas0 - b.enAzHacim) * n * dt / 2880);
       const s = {
         ad: d.ad,
         santral: { net_dusu_m: r3(b.dusu), verim: 0.9, turbin_maks_m3s: b.debi, ...(d.hat ? { iletim_kaybi_orani: +Math.min(0.5, d.hat.kayip_orani).toPrecision(3) } : {}),
-          makine: { turbin_tipi: tipSec(b.dusu), unite_sayisi: 2, en_az_calisma_saat: 3, en_az_durus_saat: 1, start_gideri_tl: +gider[i].tl.toPrecision(2), boru_capi_m: boruCapi(b.debi, boru, b.dusu), boru_boyu_m: Math.round(boru) } },
+          makine: { ...makineler[i], start_gideri_tl: +gider[i].tl.toPrecision(2), ...sade(borular[i].secilen.makine) } },
         rezervuar: { min_hm3: r3(b.enAzHacim), maks_hm3: r3(b.hacim), baslangic_hm3: r3(bas0), son_min_hm3: r3(bas0 - Math.max(0, cekis)) },
         giris_m3s: giris, can_suyu_m3s: seri(can),
       };
@@ -460,13 +463,14 @@ async function modeleAktar(bekle) {
       return s;
     });
     q.tesisler = liste.map(({ d, b }, i) => ({
+      boru_onerisi: { debi_m3s: b.debi, dusu_m: q.santraller[i].santral.net_dusu_m, boy_m: makineler[i].boru_boyu_m, cap_m: borular[i].secilen.cap_m, adet: borular[i].secilen.boru_adedi, aralik_m: borular[i].secilen.aralik_m },
       ...(q.tesisler?.[i] ? { izin: q.tesisler[i].izin } : { izin: {} }), akis_m3s: net[i].map(r3), akis_izi: { kaynak: d.akis_kaynagi === "glofas" && d.glofas ? "glofas" : d.akis.havza ? "dsi" : "turc", yagis: d.iklim?.kaynak === "elle" ? "elle" : "nasa", katsayi: d.akis_katsayisi ?? 1, akis_m3s: net[i].map(r3) },
       ...(kayiplar[i].some(Boolean) ? { gol_kaybi_m3s: kayiplar[i].map((x) => +x.toPrecision(3)) } : {}),
       ...(d.glofas?.hucre ? { glofas_hucresi: { enlem: d.glofas.hucre.enlem, boylam: d.glofas.hucre.boylam, konum: { enlem: d.enlem, boylam: d.boylam }, dayanak_m3s: d.glofas.dayanak_m3s ?? null, akis_m3s: net[i].reduce((x, y) => x + y, 0) / 12 } } : {}), seri_izi: seriIzi(q.santraller[i]), can_orani: 0.1, yagis_mm: d.iklim?.yagis_mm ?? null, ...(d.iklim ? { hava_c: d.iklim.sicaklik } : {}), konum: { enlem: d.enlem, boylam: d.boylam }, ...(d.ortalama_kot_m != null && !d.alan_eksik ? { havza_kot_m: Math.round(d.ortalama_kot_m) } : {}),
       ...(d.akis_kaynagi === "glofas" && d.glofas?.sureklilik_m3s ? { sureklilik_m3s: d.glofas.sureklilik_m3s.map((x) => x * (d.akis_katsayisi ?? 1)) } : {}),
       ...(d.glofas?.gunluk_degisim ? { gunluk_degisim: d.glofas.gunluk_degisim } : {}),
       baraj: { tip: d.kret_m && d.kret_m < 4 * d.yukseklik_m ? "beton" : "dolgu", yukseklik_m: d.yukseklik_m, tepe_boyu_m: Math.round(d.kret_m), en_az_oran: d.en_az_oran, ek_dusu_m: r3(d.dere_kotu_m - (d.santral?.kot_m ?? d.dere_kotu_m)), egri: d.egri, dere_kotu_m: d.dere_kotu_m },
-      hat: d.hat ? { kv: d.hat.kv, km: r3(d.hat.uzaklik_km) } : { kv: b.mw > 40 ? 154 : 34.5, km: 10 },
+      hat: d.hat ? { kv: d.hat.kv, km: r3(d.hat.uzaklik_km) } : { kv: b.mw > 40 ? 154 : 34.5, km: 10, km_tahmin: 10 },
     }));
     q.harita.aktarildi = true; delete q.taslak;
     const tl = liste.reduce((t, { d }) => t + baglanti(d), 0);
@@ -556,7 +560,7 @@ function barajPaneli(d) {
   if (d.akis) parca.push(h("section", { class: "kart" }, h("h2", {}, "Türbin büyüklüğü"),
     h("p", { class: "not" }, "Türbinden aynı anda en çok geçebilecek su. Büyürse güç artar ama yatırım da artar."),
     u.sayiAlani({ ad: "Türbin debisi", birim: "m³/s", alt: 0.001, bos: true, deger: b.debi, yaz: (x) => { if (x === null) delete d.turbin_debisi_m3s; else d.turbin_debisi_m3s = x; setTimeout(panelCiz, 0); } }),
-    h("p", { class: "not" }, `Başlangıç değeri ortalama akışın iki katıdır. Bu debiyle yaklaşık ${birimli(b.mw, "MW", b.mw < 1 ? 3 : 1)}.`), b.mw < 0.1 && h("p", { class: "bilgi" }, "Bu dere bir HES için çok küçük. Aşağıda, daha kalın çizilen bir akarsuyu deneyin veya düşüyü artırmak için santrali daha aşağıya koyun.")),
+    h("p", { class: "not" }, `Başlangıç değeri ortalama akışın 1,5 katıdır. Bu debiyle yaklaşık ${birimli(b.mw, "MW", b.mw < 1 ? 3 : 1)}.`), b.mw < 0.1 && h("p", { class: "bilgi" }, "Bu dere bir HES için çok küçük. Aşağıda, daha kalın çizilen bir akarsuyu deneyin veya düşüyü artırmak için santrali daha aşağıya koyun.")),
   h("section", { class: "kart" }, h("h2", {}, "Şebekeye bağlantı"),
     h("p", { class: "not" }, "Üretilen elektrik en yakın iletim hattına ulaştırılır. Hat uzadıkça hem yolda kaybolan elektrik hem yatırım artar. Bilmiyorsanız atlayın; 10 km varsayılır."),
     h("div", { class: "ust" }, h("button", { disabled: kapali, onclick: hatBul }, "En yakın iletim hattını bul"),

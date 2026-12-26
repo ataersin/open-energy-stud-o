@@ -2,14 +2,14 @@
 // Kurallar: docs/kararlar/0037-adim-adim-veri-girisi.md
 import { h, sayi } from "./grafik.js";
 import { BICIM, santralKur, yol } from "./baslangic.js";
-import { akisiYaz, baslik, bilgi, boruOner, boyutla, bulunan, dayanak, debiYaz, DEGER, guc, gucAl, hatKaybiOner, IZINLER, kart, not, olcu, olcekle, ort, ortaSeviye, REJIM, tesis, turetildi, yazildi } from "./ekranlar.js";
+import { akisiYaz, baslik, bilgi, boruOner, boyutla, debiOner, eskiBoruOnerisi, bulunan, dayanak, debiYaz, DEGER, guc, gucAl, hatKaybiOner, IZINLER, kart, not, olcu, olcekle, ort, ortaSeviye, REJIM, tesis, turetildi, yazildi } from "./ekranlar.js";
 import { kaynagi } from "./uniteler.js";
 import { birimli, birimIkili, birimi, olcuDeger } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 const santral = (i = u.secili()) => u.proje().santraller[i], r4 = (x) => +x.toPrecision(4);
-const TIP = { pelton: "Pelton", francis: "Francis", kaplan: "Kaplan", ozel: "özel eğri" };
+const TIP = { pelton: "Pelton", francis: "Francis", kaplan: "Kaplan", uskur: "Uskur", capraz: "Çapraz akışlı", ozel: "özel eğri" };
 
 // ---- Sıra ve durum ----
 const DIZI = ["temel", "hidroloji", "baraj", "suyolu", "turbin", "sebeke", "piyasa", "izin"];
@@ -54,19 +54,20 @@ export function oneriler(ekran, i = u.secili()) {
     if (r.maks_hm3 - r.min_hm3 < 1e-6) ekle("Kullanılabilir göl hacmi yok: santral geleni hemen çevirir, pahalı saati bekleyemez.");
     if (t.baraj.egri == null && !t.konum) ekle("Göl hacmi V biçimli vadi kabulüyle bulunur. Yer haritadan seçilirse gerçek arazi kullanılır.");
   } else if (ekran === "suyolu") {
-    const cap = m?.boru_capi_m, v = cap && q / (Math.PI / 4 * cap ** 2);
-    if (!cap && m?.boru_kaybi_m == null) ekle(yeni ? "Boru ölçüsü yok, hesapta boru kaybı sayılmıyor." : "Boru ölçüsü yok. Yazdığınız düşü net ise (kayıp düşülmüş) boş kalabilir.", { eksik: yeni, oto: yeni, ad: "Çap ve boyu öner", is: () => boruOner() });
-    if (v > 8) ekle(`Borudaki su ${sayi(v, 1)} m/s ile çok hızlı: kayıp ve su darbesi büyür.`, { ad: "Çapı öner", is: () => boruOner() });
-    if (v < 1.5) ekle(`Borudaki su ${sayi(v, 1)} m/s ile yavaş: boru gereğinden pahalı olabilir.`, { ad: "Çapı öner", is: () => boruOner() });
+    const cap = m?.boru_capi_m, v = cap && q / (m.boru_adedi ?? 1) / (Math.PI / 4 * cap ** 2), eski = eskiBoruOnerisi(i), oneri = t.boru_onerisi?.cap_m === cap;
+    if (!cap && m?.boru_kaybi_m == null) ekle(yeni ? "Boru ölçüsü yok, hesapta boru kaybı sayılmıyor." : "Boru ölçüsü yok. Yazdığınız düşü net ise (kayıp düşülmüş) boş kalabilir.", { eksik: yeni, oto: yeni, ad: "Çap ve boyu öner", is: () => boruOner(i) });
+    if (v > 8) ekle(`Borudaki su ${sayi(v, 1)} m/s ile çok hızlı: kayıp ve su darbesi büyür.`, { ad: "Çapı öner", is: () => boruOner(i) });
+    if (eski) ekle(`Boru, türbin debisi ${birimli(eski.debi_m3s, "m³/s", 1)}, düşü ${sayi(eski.dusu_m, 1)} m ve boy ${sayi(eski.boy_m)} m iken önerildi. Bu değerler sonradan değişti.`, { ad: "Öneriyi yenile", is: () => boruOner(i) });
+    else if (v < 1 && !oneri) ekle(`Borudaki su ${sayi(v, 1)} m/s ile yavaş: boru gereğinden pahalı olabilir.`, { ad: "Çapı öner", is: () => boruOner(i) });
   } else if (ekran === "turbin") {
     if (!m) ekle("Türbin seçilmedi. Hesap sabit verimle yapılır, ünite açma kapama kuralı yoktur.", { eksik: true, oto: true, ad: "Türbini öner", is: () => turbinOner(i) });
     if (m && !m.uniteler && !m.start_gideri_tl) ekle("Ünite açma kapama gideri sıfır: plan üniteleri gereğinden sık açar.", { eksik: true, oto: true, ad: "Gideri tahmin et", is: () => giderOner(i) });
-    if (yeni && !m?.uniteler && (q > 4 * o || q < o)) ekle(`Türbin debisi ortalama akışın ${sayi(q / o, 1)} katı. ${q > o ? "Türbin yılın çoğunda boş kalır." : "Suyun çoğu savaktan akar."} Yeni santralde 1,5-3 kat alışılmıştır.`, { ad: "İki katına getir", is: () => u.degistir(() => { st.turbin_maks_m3s = r4(2 * o); turetildi(i, "debi_m3s", "Ortalama akışın iki katı.", dayanak(i, "akis_m3s"), true); }) });
+    if (yeni && !m?.uniteler && (q > 3 * o || q < 0.7 * o)) ekle(`Türbin debisi ortalama akışın ${sayi(q / o, 1)} katı. ${q > o ? "Türbin yılın çoğunda boş kalır." : "Suyun çoğu savaktan akar."} Yeni santralde 1-2 kat alışılmıştır.`, { ad: "Kârlı debiyi bul", is: async () => { const r = await debiOner(i); if (r.debi_m3s === null) u.bildir("Denenen hiçbir debi bu fiyat ve maliyetle kâra geçmedi. Debi değiştirilmedi."); } });
   } else if (ekran === "sebeke") {
     const mw = guc(s), kv = mw > 40 ? 154 : 34.5;
     if (st.iletim_kaybi_orani == null) ekle("İletim kaybı yazılmadı, sıfır sayılıyor.", { eksik: true, oto: true, ad: "Kaybı hesapla", is: () => hatKaybiOner(i) });
     if (t.hat.kv < 100 !== kv < 100) ekle(`${birimli(mw, "MW", 0)} için genellikle ${sayi(kv, kv % 1 ? 1 : 0)} kV kullanılır.`, { ad: "Gerilimi değiştir", is: async () => { u.degistir(() => { t.hat.kv = kv; }); await hatKaybiOner(i); } });
-    if (t.hat.km === 10) ekle("Hat uzunluğu 10 km varsayıldı. Harita en yakın iletim hattını bulur.", { ad: "Haritayı aç", is: () => u.git("harita") });
+    if (t.hat.km_tahmin && t.hat.km === t.hat.km_tahmin) ekle(`Hat uzunluğu ${sayi(t.hat.km)} km varsayıldı. Harita en yakın iletim hattını bulur.`, { ad: "Haritayı aç", is: () => u.git("harita") });
   } else if (ekran === "piyasa" && (!u.proje().ptf || u.proje().ptf.sentetik)) ekle("Fiyatlar örnektir. Gerçek PTF için EPİAŞ hesabınızla bağlanın veya fiyat listesini yapıştırın.", { eksik: true });
   return L;
 }
@@ -125,7 +126,7 @@ export function ozetSatirlari() {
     temel: `${birimli(guc(s), "MW", guc(s) < 10 ? 2 : 1)}, düşü ${sayi(st.net_dusu_m, 1)} m`,
     hidroloji: `Ortalama ${debiYaz(o)} ${birimi("m³/s")}, yılda ${birimli(o * 31.536, "hm³", o < 1 ? 1 : 0)}`,
     baraj: `${sayi(t.baraj.yukseklik_m, 0)} m ${t.baraj.tip === "beton" ? "beton" : "dolgu"} gövde, dolu göl ${birimli(r.maks_hm3, "hm³", r.maks_hm3 < 10 ? 2 : 0)}`,
-    suyolu: m?.boru_capi_m ? `${sayi(m.boru_capi_m, 2)} m çap, ${sayi(m.boru_boyu_m, 0)} m boy` : m?.boru_kaybi_m != null ? `Kayıp ${sayi(m.boru_kaybi_m, 1)} m` : "Yazılmadı",
+    suyolu: m?.boru_capi_m ? `${m.boru_adedi > 1 ? `${m.boru_adedi} boru, ` : ""}${sayi(m.boru_capi_m, 2)} m çap, ${sayi(m.boru_boyu_m, 0)} m boy` : m?.boru_kaybi_m != null ? `Kayıp ${sayi(m.boru_kaybi_m, 1)} m` : "Yazılmadı",
     turbin: m ? `${m.uniteler ? `${m.uniteler.length} farklı ünite` : `${m.unite_sayisi ?? 1} ünite, ${TIP[m.turbin_tipi] ?? m.turbin_tipi}`}, türbin debisi ${birimli(st.turbin_maks_m3s, "m³/s", 1)}` : `Tip seçilmedi, türbin debisi ${birimli(st.turbin_maks_m3s, "m³/s", 1)}`,
     sebeke: `${sayi(t.hat.kv, t.hat.kv % 1 ? 1 : 0)} kV, ${sayi(t.hat.km, 1)} km${st.iletim_kaybi_orani == null ? "" : `, kayıp %${sayi(100 * st.iletim_kaybi_orani, 1)}`}`,
     piyasa: p.ptf && !p.ptf.sentetik ? `${sayi(p.ptf.fiyat_tl_mwh.length / 24)} günlük fiyat geçmişi` : "Örnek fiyat",
@@ -193,20 +194,32 @@ async function modeliKur(t, v, bekle) {
     if (p.ad === "Yeni proje") p.ad = t.ad;
   });
   u.sifirla();
-  if (yeni) await bekle(boruOner());
-  if (yeni && t.mw && !t.debi_m3s) await gucuTuttur(0, t.mw, bekle);
+  let debiNotu = "";
+  if (yeni) {
+    await bekle(boruOner(0));
+    if (t.mw && !t.debi_m3s) for (let n = 0; n < 3; n++) {  // debi değişince boru, boru değişince debi yenilenir
+      if (!await gucuTuttur(0, t.mw, bekle) || !eskiBoruOnerisi(0)) break;
+      await bekle(boruOner(0));
+    }
+    if (!t.mw && !t.debi_m3s) {
+      u.bildir("Kârlı türbin debisi aranıyor");
+      const r = await bekle(debiOner(0)), fiyat = birimli(r.ortalama_fiyat_tl_mwh, "TL/MWh");
+      debiNotu = r.debi_m3s === null ? ` Denenen hiçbir türbin debisi ${fiyat} fiyatla kâra geçmedi; ortalama akışın 1,5 katı bırakıldı.` : ` Türbin debisi ${fiyat} fiyatla en kârlı değere, ortalama akışın ${sayi(r.kat, 2)} katına getirildi.`;
+    }
+  }
   await hatKaybiOner(u.secili());
   await u.ciz();
-  u.bildir(`${t.ad} kuruldu. Menüde "Kontrol edin" yazan ekranlara sırayla bakın.${uyari}`, !!uyari);
+  u.bildir(`${t.ad} kuruldu. Menüde "Kontrol edin" yazan ekranlara sırayla bakın.${debiNotu}${uyari}`, !!uyari);
 }
-// İstenen güç, boru kaybı ve kuyruksuyundan sonra da çıksın diye türbin debisini düzeltir
+// İstenen güç, boru kaybı ve kuyruksuyundan sonra da çıksın diye türbin debisini düzeltir. Bu sırada değer yazıldıysa false
 async function gucuTuttur(i, hedef, bekle) {
   for (let n = 0; n < 2; n++) {
     const s = santral(i), kayit = tesis(i).tahmin?.debi_m3s, girdi = JSON.stringify(s.santral), mw = await bekle(gucAl(s));
     // Güç eski girdiyle hesaplandı: bu sırada santralin herhangi bir değeri yazıldıysa debiye dokunulmaz
-    if (santral(i) !== s || JSON.stringify(s.santral) !== girdi || !kayit || tesis(i).tahmin?.debi_m3s !== kayit) break;
+    if (santral(i) !== s || JSON.stringify(s.santral) !== girdi || !kayit || tesis(i).tahmin?.debi_m3s !== kayit) return false;
     if (mw > 0) kayit.deger = s.santral.turbin_maks_m3s = r4(s.santral.turbin_maks_m3s * hedef / mw);
   }
+  return true;
 }
 
 // Kurulmuş modelde aynı alanlar doğrudan modeli değiştirir

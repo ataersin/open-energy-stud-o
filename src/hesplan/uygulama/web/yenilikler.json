@@ -1,7 +1,10 @@
 [
   {
-    "baslik": "27 Aralık 2026: karne ve Bugün ekranı",
+    "baslik": "27 Aralık 2026: karne, Bugün ekranı ve boru önerisi",
     "maddeler": [
+      "Boru önerisi: borunun gideri ile yılda kaybolan elektriğin değerini dengeleyen çap, uygun aralığı, yan yana boru ve tünel seçenekleri",
+      "Yeni projede türbin debisi kâra göre seçilir; hiçbir boyut kâr etmiyorsa uygulama bunu açıkça söyler",
+      "Türbin ve santral maliyeti gücün, düşünün ve ünite sayısının büyüklüğüne göre değişir; küçük santral artık olduğundan ucuz görünmez",
       "Haftalık planın karnesi: plan saklanır, hafta bitince gerçek fiyatla karşılaştırılır, kaçan gelir TL olarak yazılır",
       "Bugün ekranı: günün ve yarının planı ile bekleyen işler tek sayfada",
       "Gerçek fiyat yoksa Kârlılık ekranı sonucun örnek fiyata dayandığını baştan söyler ve beklenen fiyatı sorar"

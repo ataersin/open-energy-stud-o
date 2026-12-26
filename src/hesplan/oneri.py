@@ -7,18 +7,19 @@ Her sonuç nereden geldiğini söyler: "siz" (yazıldı), "hesap" (yazılanlarda
 import math
 
 from hesplan.denetim import SenaryoHatasi, _sayi
+from hesplan.turbin_secimi import TEPE_VERIM, TIP_SIRASI, aday
 
 VERIM = 0.9  # türbin, jeneratör ve trafo birlikte, tam yükte
-YENI_DEBI_KATI = 2.0  # yeni santralde türbin debisi / ortalama akış
+YENI_DEBI_KATI = 1.5  # yeni santralde türbin debisi / ortalama akış
 MEVCUT_DEBI_KATI = 2.5  # çalışan santralde: yılın %40'ında tam güç
 DUSU_VARSAYIMI_M = 100.0  # düşüyü gösteren hiçbir bilgi yoksa
 DUSU_ORANI = 0.8  # net düşü / baraj yüksekliği
 DEPO_GUN = 10  # göl hacmi yazılmadıysa: ortalama akışın bu kadar günlük suyu
 DEPO_USSU = 2.5  # V vadide hacim, derinliğin bu üssüyle artar
 SAPTIRMA_DUSUSU_M = 120.0  # bundan yüksek düşüde baraj değil, küçük bağlama ve uzun boru varsayılır
-KUCUK_SAPTIRMA_DUSUSU_M = 30.0  # küçük santralde yüksek gövde pahalıdır, sınır daha düşüktür
-KUCUK_SANTRAL_MW = 50.0
-BAGLAMA_M = 20.0
+# Küçük santralde yüksek gövde pahalıdır: sınır 50 MW'ta 120 m, 10 MW'ta 30 m olacak biçimde güçle azalır
+SAPTIRMA_MW, SAPTIRMA_USSU, EN_AZ_SAPTIRMA_M = 50.0, math.log(4) / math.log(5), 5.0
+BAGLAMA_M = (3.0, 20.0)  # en alçak ve en yüksek bağlama
 BAGLAMA_GUN = 1  # bağlama gölü yalnız gün içini dengeler
 ILK_AKIS_MM = 230.0  # Türkiye ortalaması düzeyinde yıllık akış yüksekliği, kabul
 TUTARLILIK = 0.15  # güç, düşü ve debi birlikte yazılınca kabul edilen fark
@@ -44,6 +45,26 @@ def start_gideri_tl(unite_mw: float, kur_tl_usd: float) -> float:
         if not x > 0:
             raise SenaryoHatasi(f"{ad} pozitif olmalı: {x}")
     return (150 + 10 * unite_mw) * kur_tl_usd
+
+
+def saptirma_siniri_m(mw: float) -> float:
+    """Bundan yüksek düşüyü baraj değil, bağlama ve boru sağlar sayılır."""
+    sinir = SAPTIRMA_DUSUSU_M * (mw / SAPTIRMA_MW) ** SAPTIRMA_USSU
+    return min(SAPTIRMA_DUSUSU_M, max(EN_AZ_SAPTIRMA_M, sinir))
+
+
+def baglama_m(debi_m3s: float) -> float:
+    """Suyu boruya çeviren bağlamanın kabul edilen yüksekliği: küçük dere için alçak."""
+    return min(BAGLAMA_M[1], max(BAGLAMA_M[0], 2.5 * debi_m3s**0.4))
+
+
+def turbin_tipi(debi_m3s: float, dusu_m: float, unite: int) -> str:
+    """Düşünün alışılmış tipi; ünite debisi o tipe uymuyorsa uyanların en verimlisi."""
+    ilk = "pelton" if dusu_m > 300 else "francis" if dusu_m > 35 else "kaplan"
+    if not aday(ilk, debi_m3s / unite, dusu_m)["neden"]:
+        return ilk
+    uygun = [t for t in TIP_SIRASI if not aday(t, debi_m3s / unite, dusu_m)["neden"]]
+    return max(uygun, key=TEPE_VERIM.__getitem__, default=ilk)
 
 
 def _yaz(x: float) -> str:
@@ -142,15 +163,19 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
     dusu = d("dusu_m")
     depo_gun = DEPO_GUN
     if "baraj_m" not in v:
-        sinir = KUCUK_SAPTIRMA_DUSUSU_M if d("mw") < KUCUK_SANTRAL_MW else SAPTIRMA_DUSUSU_M
+        sinir = saptirma_siniri_m(d("mw"))
         if dusu > sinir and "hacim_hm3" not in v and "alan_km2" not in v:
+            # Sınırdan iki katına kadar barajdan bağlamaya kademeli geçilir: 1 m düşü farkı projeyi değiştirmesin
+            pay = min(1.0, dusu / sinir - 1)
             koy(
                 "baraj_m",
-                BAGLAMA_M,
+                (1 - pay) * dusu / DUSU_ORANI + pay * baglama_m(d("debi_m3s")),
                 "tahmin",
-                "Bu büyüklükte düşü genellikle küçük bir bağlama ve uzun boruyla elde edilir.",
+                "Bu büyüklükte düşü genellikle küçük bir bağlama ve uzun boruyla elde edilir."
+                if pay == 1
+                else "Düşünün bir kısmını baraj, kalanını boru sağlar kabul edildi.",
             )
-            depo_gun = BAGLAMA_GUN
+            depo_gun = DEPO_GUN ** (1 - pay) * BAGLAMA_GUN**pay
         else:
             koy(
                 "baraj_m",
@@ -171,7 +196,7 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
                 "hacim_hm3",
                 d("akis_m3s") * 0.0864 * depo_gun,
                 "tahmin",
-                f"Ortalama akışın {depo_gun} günlük suyu kabul edildi.",
+                f"Ortalama akışın {_yaz(depo_gun).removesuffix(',0')} günlük suyu kabul edildi.",
             )
     if "alan_km2" not in v:
         koy(
@@ -197,7 +222,7 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
         "alanlar": {ad: v[ad] for ad in ALANLAR},
         "uyarilar": uyarilar,
         "unite_sayisi": unite,
-        "turbin_tipi": "pelton" if dusu > 300 else "francis" if dusu > 35 else "kaplan",
+        "turbin_tipi": turbin_tipi(d("debi_m3s"), dusu, unite),
         "start_gideri_tl": float(f"{start_gideri_tl(mw / unite, kur_tl_usd):.2g}"),
     }
 
