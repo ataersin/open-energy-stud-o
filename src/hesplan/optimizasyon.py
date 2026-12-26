@@ -234,9 +234,12 @@ class _Is:
     adim_dk: int
     bas: datetime
     bilgi: dict
+    can_hedefi_m3s: float | None = None  # az suda azaltılmamış can suyu
 
 
-def _hazirla(g: dict) -> _Is:
+def _hazirla(g: dict, ustten: bool = False) -> _Is:
+    """`ustten`: ortak planda üstteki santralden su alır. Dönem sonu hedefine ulaşılıp ulaşılamayacağı kendi
+    akışından bilinemez; ortak çözüme bırakılır."""
     o = g["optimizasyon"]
     dk = o.get("adim_dk", 60)
     if dk not in EN_COK_GUN:
@@ -294,6 +297,8 @@ def _hazirla(g: dict) -> _Is:
     for q, c in zip(giris, can, strict=True):  # gün ortasından başlayınca gelen su da azdır
         v = min(rez["maks_hm3"], v + (q - c) * HM3_CARPANI * saat)
     elle = g.get("son_hacim_hm3")
+    if ustten and elle is not None:
+        v = rez["maks_hm3"]
     if elle is not None and elle > v + 1e-6:  # kullanıcının şartı sessizce gevşetilmez
         raise SenaryoHatasi(
             f"Plan bitince gölde {_sayi_tr(elle, 4)} hm³ kalamaz: hiç üretim yapılmasa da en çok "
@@ -329,6 +334,7 @@ def _hazirla(g: dict) -> _Is:
             "birlikte": birlikte,
             "son_uyari": son_uyari,
         },
+        can_m3s,
     )
 
 
@@ -600,7 +606,8 @@ def _ortak_hazirla(g: dict) -> tuple[list[_Is], Kaskat]:
     girdiler, baglar = g["santraller"], g["baglantilar"]
     if len(girdiler) < 2:
         raise SenaryoHatasi("Ortak plan için en az iki santral gerekir")
-    isler = [_hazirla(x) for x in girdiler]
+    altlar = {b["alt"] for b in baglar}
+    isler = [_hazirla(x, i in altlar) for i, x in enumerate(girdiler)]
     ilk = isler[0]
     if any((x.bas, x.adim_dk) != (ilk.bas, ilk.adim_dk) for x in isler):
         raise SenaryoHatasi("Ortak planda bütün santraller aynı saatten aynı adımla başlamalı")
@@ -618,6 +625,13 @@ def _ortak_hazirla(g: dict) -> tuple[list[_Is], Kaskat]:
             continue
         s, rez = isler[i].senaryo, isler[i].senaryo.rezervuar
         ara = np.maximum(0.0, dogal[i] - sum(dogal[k] for k in ustler))
+        can = s.can_suyu_m3s
+        if (can_hedefi := isler[i].can_hedefi_m3s) is not None:
+            # Santral olmasaydı buraya varacak su: ara havza ve üstten yol süresi kadar önce geçen doğal akış
+            varan = ara
+            for b in (b for b in yollar if b.alt == i):
+                varan = varan + np.r_[b.gecmis_birakilan_m3s, dogal[b.ust]][: len(varan)]
+            can = tuple(np.minimum(can_hedefi, varan).tolist())
         bilgi = isler[i].bilgi
         if (
             girdiler[i].get("son_hacim_hm3") is None
@@ -629,6 +643,7 @@ def _ortak_hazirla(g: dict) -> tuple[list[_Is], Kaskat]:
             senaryo=replace(
                 s,
                 giris_m3s=tuple(ara.tolist()),
+                can_suyu_m3s=can,
                 rezervuar=rez,
             ),
             bilgi=bilgi

@@ -13,8 +13,11 @@ Her santral kendi ünite kurallarını, göl sınırlarını, arızalarını ve 
 - Yol süresi en yakın zaman adımına yuvarlanır: 1 saatlik adımda 40 dakika 1 saat, 20 dakika 0 saat olur.
 - Plan başında yolda olan su, üstteki santralin ilk adımdaki doğal akışı kadar kabul edilir. Gerçekte bir önceki günün planına bağlıdır.
 - Plan bitince yolda kalan suyun değeri gelire yazılmaz. Sonucu bozabileceği için yolda kalan hacim çıktıda durur.
-- Alttaki santralin can suyu azaltılmaz. Suyun gelişi yetmiyorsa kendi gölünden verir veya üstteki suyu zamanında bırakır;
+- Alttaki santralin can suyu hedefi, baraj olmasa oraya varacak sudan çoksa o kadardır: ara havza ile üstten yol süresi kadar
+  önce geçen doğal akış. Bu, tek santralde "can suyu gelen doğal akıştan çok olamaz" kuralının gecikmeli hâlidir. Başka
+  azaltma yoktur. Suyun gelişi yetmiyorsa kendi gölünden verir veya üstteki suyu zamanında bırakır;
   o da yetmiyorsa plan yerine hangi adımda ne kadar eksik olduğu yazılır.
+- Elle yazılan dönem sonu hacmi korunur; ulaşılıp ulaşılamayacağına üstten gelen suyla birlikte ortak çözüm karar verir.
 - Dönem sonu göl hacmi elle yazılmadıysa alttaki santralde "başladığından az olmasın" kuralı geçerlidir; üstteki göl dolarken
   alttakini de doldurma şartı çözümsüzlük çıkarabilir.
 

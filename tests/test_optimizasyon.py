@@ -561,7 +561,7 @@ def ortak_isler(monkeypatch, senaryolar):
         for s in senaryolar
     ]
     sira = iter(isler)
-    monkeypatch.setattr(optimizasyon, "_hazirla", lambda g: next(sira))
+    monkeypatch.setattr(optimizasyon, "_hazirla", lambda *_: next(sira))
     return [{"ad": s.ad, "son_hacim_hm3": 1.0, "optimizasyon": {}} for s in senaryolar]
 
 
@@ -683,7 +683,7 @@ def _iki_saatlik_su(monkeypatch, mod):
     santraller = ortak_isler(monkeypatch, [ust, alt])
     hazir = optimizasyon._hazirla
     monkeypatch.setattr(
-        optimizasyon, "_hazirla", lambda g: replace(hazir(g), mod=optimizasyon.MODLAR[mod])
+        optimizasyon, "_hazirla", lambda *a: replace(hazir(*a), mod=optimizasyon.MODLAR[mod])
     )
     return {"santraller": santraller, "baglantilar": [{"ust": 0, "alt": 1, "ulasim_saat": 0}]}
 
@@ -751,3 +751,46 @@ def test_cozucu_sure_bitince_olanaksiz_demez(monkeypatch):
     monkeypatch.setattr(u, "milp", lambda *a, **k: SimpleNamespace(status=1, x=None, message=""))
     with pytest.raises(SureBitti):
         optimizasyon.calistir(girdi())
+
+
+def test_ortak_planda_can_suyu_gecikmeli_dogal_akisa_gore():
+    """Akış ikinci saatte 12'den 1 m3/s'ye iner, yol 2 saat: alta 12, 12, 12, 1... varır; hedef 3 m3/s."""
+    zaman = [f"2026-12-27T{h:02}:00" for h in range(24)]
+    saatlik = {"zaman": zaman, "gelen_m3s": [12.0] + [1.0] * 23}
+    o = {"zaman": "2026-12-27T00:00", "adim_dk": 60, "gun": 1, "sakla": True, "saatlik": saatlik}
+    ust = GIRDI | {"ad": "Üst", "son_hacim_hm3": 4.5, "optimizasyon": o}
+    alt = ust | {"ad": "Alt", "can_suyu_orani": 0.25}
+    r = optimizasyon.ortak(
+        {"santraller": [ust, alt], "baglantilar": [{"ust": 0, "alt": 1, "ulasim_saat": 2}]}
+    )
+    a, b = r["santraller"]
+    assert a["karne_kaydi"]["can_suyu_m3s"] == pytest.approx([1.2] + [1.0] * 23)
+    assert b["karne_kaydi"]["can_suyu_m3s"] == pytest.approx([3.0] * 3 + [1.0] * 21)
+
+
+def _hedefli_iki_gol(alt_hedef):
+    """İkisine de 1 m3/s doğal akış, ara havza ve can suyu yok. Üst 6 hm3 (en az 5), alt 5 hm3 ile başlar."""
+    o = {"zaman": "2026-12-27T00:00", "adim_dk": 60, "gun": 1}
+    taban = GIRDI | {"akis_m3s": [1.0] * 12, "can_suyu_orani": 0, "optimizasyon": o}
+    ust = taban | {"ad": "Üst", "baslangic_hm3": 6, "rezervuar": {"min_hm3": 5, "maks_hm3": 9}}
+    alt = taban | {"ad": "Alt", "son_hacim_hm3": alt_hedef}
+    alt["rezervuar"] = {"min_hm3": 2, "maks_hm3": 9}
+    baglantilar = [{"ust": 0, "alt": 1, "ulasim_saat": 0}]
+    return {"santraller": [ust, alt], "baglantilar": baglantilar}
+
+
+def test_alttakinin_hedefi_ustten_gelen_suyla_tutulur():
+    g = _hedefli_iki_gol(5.2)
+    # Tek başına en çok 5 + 1 x 86400 / 10^6 = 5,0864 hm3 olabilirdi
+    with pytest.raises(SenaryoHatasi, match="5,0864"):
+        optimizasyon.calistir(g["santraller"][1])
+    a, b = (x["adimlar"] for x in optimizasyon.ortak(g)["santraller"])
+    assert a[-1]["hacim_hm3"] >= 5 - 1e-6 and b[-1]["hacim_hm3"] >= 5.2 - 1e-6
+    cikan = 0.0036 * sum(x["turbin_m3s"] + x["savak_m3s"] for x in b)
+    assert a[-1]["hacim_hm3"] + b[-1]["hacim_hm3"] == pytest.approx(11.0864 - cikan, abs=1e-6)
+
+
+def test_alttakinin_tutulamayan_hedefi_eksigiyle_yazilir():
+    # Üstteki en çok 6 + 0,0864 - 5 = 1,0864 hm3 bırakır: alt en çok 6,0864, hedef 6,2 hm3
+    with pytest.raises(PlanBulunamadi, match="Son hacim hedefi 0.1136 hm3 eksik"):
+        optimizasyon.ortak(_hedefli_iki_gol(6.2))
