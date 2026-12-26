@@ -83,7 +83,7 @@ const calistir = (ilk) => u.dene(async () => {
       try { const { karne_kaydi, ...r } = await bekle(u.istek("optimizasyon", { ...x.g, optimizasyon: { ...x.g.optimizasyon, sakla: true } })); sonuc.push({ ...x, r, karne_kaydi }); } catch (e) { if (e.gecis || e.durduruldu || l.length === 1) throw e; sonuc.push({ ...x, hata: e.message }); }
     }
     sakla(planlar, k, sonuc.map(({ i, ad, r, hata }) => ({ i, ad, r, hata }))); bakilan = 0;
-    if (!u.proje().ptf.sentetik) for (const x of sonuc) if (x.karne_kaydi) karneyeSakla(x.ad, x.karne_kaydi);
+    if (!u.proje().ptf.sentetik) for (const x of sonuc) if (x.karne_kaydi) karneyeSakla(x.i, x.karne_kaydi);
     u.bildir("Haftalık plan hazır.");
   } finally { calisan = null; if (u.gorunum() === "piyasa") await u.ciz(); }
 });

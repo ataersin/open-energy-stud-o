@@ -1,7 +1,7 @@
 // Bugün: işletmecinin gün başında bakacağı tek sayfa. Yalnız okur; plan yapmaz, santrale komut göndermez.
 import { baslik, kart, not, olcu, seviye } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
-import { bitenHaftalar } from "./haftakarne.js";
+import { bitenHaftalar, santralHaftalari } from "./haftakarne.js";
 import { basligi, birimIkili, olcuDeger } from "./olcu.js";
 import { gunEkle, tarihYaz } from "./ptf.js";
 import { gopDurumu, gunBul, trSaati } from "./ptfgun.js";
@@ -12,9 +12,9 @@ const iki = (x) => String(x).padStart(2, "0"), topla = (d) => d.reduce((a, b) =>
 
 // Günün planı: onaylanan günlük plan, yoksa saklanan haftalık planların en yenisi
 export function gunPlani(i, gun) {
-  const p = u.proje(), ad = p.santraller[i].ad, g = p.tesisler?.[i]?.isletme?.gunluk?.find((x) => x.tarih === gun && x.plan_mw);
+  const p = u.proje(), g = p.tesisler?.[i]?.isletme?.gunluk?.find((x) => x.tarih === gun && x.plan_mw);
   if (g) return { kaynak: "onaylanan günlük plan", mw: g.plan_mw, fiyat: g.plan_fiyat, hacim: g.son_hacim_hm3, sira: null };
-  const hafta = (p.haftalar ?? []).filter((x) => x.ad === ad && x.kayit.guc_mw).map((x) => ({ ...x, sira: Math.round((Date.parse(gun) - Date.parse(x.kayit.bas.slice(0, 10))) / 864e5) })).filter((x) => x.sira >= 0 && x.sira < 7).toSorted((a, b) => a.yapildi < b.yapildi ? 1 : -1)[0];
+  const hafta = santralHaftalari(i).filter((x) => x.kayit.guc_mw).map((x) => ({ ...x, sira: Math.round((Date.parse(gun) - Date.parse(x.kayit.bas.slice(0, 10))) / 864e5) })).filter((x) => x.sira >= 0 && x.sira < 7).toSorted((a, b) => a.yapildi < b.yapildi ? 1 : -1)[0];
   if (!hafta) return null;
   const k = hafta.kayit, n = 60 / k.adim_dk, bas = 24 * n * hafta.sira, saatlik = (d) => Array.from({ length: 24 }, (_, s) => topla(d.slice(bas + n * s, bas + n * s + n)) / n);
   return { kaynak: `${tarihYaz(k.bas)} haftasının planı`, mw: saatlik(k.guc_mw), adimlar: k.guc_mw.slice(bas, bas + 24 * n), fiyat: saatlik(k.fiyat_tl_mwh), hacim: k.hacim_hm3[bas + 24 * n - 1], sira: hafta.sira };

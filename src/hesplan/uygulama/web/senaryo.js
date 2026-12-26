@@ -79,6 +79,7 @@ async function sil(s) {
   p.senaryolar.filter((x) => x.ust === s.id).forEach((x) => { x.ust = s.ust; });  // alttakiler bir üste bağlanır
   p.senaryolar = p.senaryolar.filter((x) => x !== s);
   p.calismalar = p.calismalar.filter((c) => c.senaryo !== s.id);
+  if (p.haftalar) p.haftalar = p.haftalar.filter((x) => x.senaryo !== s.id);
   u.degisti(); u.ciz();
 }
 

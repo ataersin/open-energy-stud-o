@@ -1,6 +1,7 @@
 """Haftalık karne (docs/kararlar/0060). Beklenen gelirler santralin sabit gücünden elle hesaplanır."""
 
 import json
+from dataclasses import replace
 from datetime import datetime
 
 import numpy as np
@@ -169,17 +170,38 @@ def test_karsi_plan_bulunamazsa_kacan_gelir_bilinmez(fiyatlar, monkeypatch):
 
 
 def test_en_iyi_plan_gercek_gideri_kullanir():
-    """Koruyucu tür gideri iki kat sayar. 4 saat x 4,4145 MW x 100 TL = 1.765,8 TL, gider 1.000 TL: iki kat
-    giderle çalışmamak seçilir, gerçek giderle 765,8 TL kazanılır."""
-    fiyat = np.zeros((GUN, 24))
-    fiyat[2, 10:14] = 100.0
-    g = girdi(gider=1000.0, ptf=ptf(np.zeros((GUN, 24))), mod="koruyucu")
+    """Koruyucu tür gideri iki kat sayar. Tahmin 5. günün 4 saatine 1.000 TL der; gerçekte orası 0, 3. günün
+    4 saati 100 TL'dir. 4 x 4,4145 x 100 - 1.000 = 765,8 TL; iki kat giderle bu blok çalışmaya değmezdi."""
+    tahmin, gercek = np.zeros((GUN, 24)), np.zeros((GUN, 24))
+    tahmin[4, 10:14], gercek[2, 10:14] = 1000.0, 100.0
+    g = girdi(gider=1000.0, ptf=ptf(tahmin), mod="koruyucu")
     g["son_hacim_hm3"] = 5.0 - 4 * SU_SAAT
     kayit = optimizasyon.calistir(g)["karne_kaydi"]
-    kayit["rezervuar"]["son_min_hm3"] = 5.0 - 4 * SU_SAAT
-    r = hafta_karnesi.karne({"kayit": kayit, "ptf": fiyat.tolist()})["gelir"]
-    assert r["plan_tl"] == pytest.approx(0, abs=1e-6)
+    assert kayit["hacim_hm3"][-1] == pytest.approx(5.0 - 4 * SU_SAAT)
+    r = hafta_karnesi.karne({"kayit": kayit, "ptf": gercek.tolist()})["gelir"]
+    assert r["plan_tl"] == pytest.approx(-1000)
     assert r["en_iyi_tl"] == pytest.approx(4 * MW * 100 - 1000, rel=1e-6)
+    assert r["fazla_su_hm3"] == pytest.approx(0, abs=1e-9)
+
+
+def test_kopya_en_iyiyse_onun_suyu_yazilir(fiyatlar, monkeypatch):
+    """Fiyat hep eksi. Kopya hiç çalışmaz (0 TL, 0,36 hm3 fazla su); gerçek fiyatın çözümü yarıda kalmış
+    sayılır ve kullanıcının planını döndürür."""
+    kayit = optimizasyon.calistir(girdi(ptf=ptf(fiyatlar[0])))["karne_kaydi"]
+    asil, sira = optimizasyon._coz, []
+
+    def coz(i):
+        sira.append(1)
+        kotu = fiyatlar[0] if len(sira) == 2 else np.full((GUN, 24), -1.0)
+        s = replace(i.senaryo, fiyat_tl_mwh=tuple(np.ravel(kotu).tolist()))
+        return asil(replace(i, senaryo=s))
+
+    monkeypatch.setattr(optimizasyon, "_coz", coz)
+    eksi = [[-100.0] * 24] * GUN
+    r = hafta_karnesi.karne({"kayit": kayit, "ptf": eksi, "onceki_ptf": eksi})["gelir"]
+    assert (r["en_iyi"], r["aralik"]) == ("kopya", None)
+    assert r["kacan_tl"] == pytest.approx(100 * MW * SAAT)
+    assert r["fazla_su_hm3"] == pytest.approx(SAAT * SU_SAAT, rel=1e-4)
 
 
 def test_eksi_fiyatta_en_iyi_planin_fazla_suyu_soylenir(fiyatlar):

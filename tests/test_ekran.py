@@ -3669,7 +3669,7 @@ def test_haftalik_planin_karnesi(sayfa):
       yaz(once); await u.ciz();
       const g = await o.haftaGirdisi(0, { zaman: ilk + "T00:00", adim_dk: 60, gun: 7 });
       const r = await u.istek("optimizasyon", { ...g, optimizasyon: { ...g.optimizasyon, sakla: true } });
-      k.sakla(u.proje().santraller[0].ad, r.karne_kaydi); yaz(hepsi); return r.ozet.gelir_tl;
+      k.sakla(0, r.karne_kaydi); yaz(hepsi); return r.ozet.gelir_tl;
     }"""
     bas = (ilk - timedelta(days=60)).isoformat()
     ekrana_git(sayfa, "piyasa", "piyasa")
@@ -3700,6 +3700,25 @@ def test_haftalik_planin_karnesi(sayfa):
     expect(gelir).to_have_count(0)
 
 
+def test_haftalik_plan_senaryosuna_ve_santraline_baglidir(sayfa):
+    """Aynı hafta iki senaryoda ayrı planlanır; her senaryoda kendi planı görünür, ad değişince plan kaybolmaz."""
+    ekrana_git(sayfa, "isletme", "bugun")
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), bugun = u.acilis().bugun;
+        const kayit = (mw) => ({ bas: bugun + "T00:00", adim_dk: 60, guc_mw: Array(168).fill(mw), fiyat_tl_mwh: Array(168).fill(2000), hacim_hm3: Array(168).fill(5) });
+        const gun = () => b.gunPlani(0, bugun)?.mw[0] ?? null, p = u.proje(), baz = p.senaryo, r = [];
+        k.sakla(0, kayit(10));
+        p.senaryolar.push({ id: "b", ad: "B", ust: baz, zaman: "", aciklama: "", girdi: JSON.parse(JSON.stringify(Object.fromEntries(["santraller", "tesisler", "fiyat_tl_mwh", "baslangic", "adim_saat"].map((x) => [x, p[x]])))) });
+        u.senaryoyaGec("b"); r.push(gun()); k.sakla(0, kayit(20)); r.push(gun());
+        u.senaryoyaGec(baz); r.push(gun(), u.proje().haftalar.length);
+        const eski = u.proje().santraller[0].ad; u.degistir((p) => { p.santraller[0].ad = "Yeni ad"; }); r.push(gun());
+        u.degistir((p) => { p.tesisler[0].kimlik = "baska"; p.santraller[0].ad = eski; }); r.push(gun());
+        return r; }"""
+    )
+    # Baz 10 MW, B 20 MW; son satırda aynı adlı ama başka bir santral var: plan ona bağlanmaz
+    assert r == [None, 20, 10, 2, 10, None]
+
+
 def test_yarim_saatlik_plan_ve_bitmeyen_hafta(sayfa):
     """Bugün ekranı yarım saatlik planı kendi adımıyla yazar; fiyatı tam ama süren haftada karne çıkmaz."""
     ekrana_git(sayfa, "isletme", "bugun")
@@ -3708,7 +3727,7 @@ def test_yarim_saatlik_plan_ve_bitmeyen_hafta(sayfa):
         """async (ilk) => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), s = await import("./senaryo.js");
         const guc = Array(336).fill(0); guc[5 * 48 + 17] = 10; guc[5 * 48 + 18] = 10;
         u.degistir((p) => { p.santraller.length = 1; p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ilk_gun: ilk + "T00:00+03:00", fiyat_tl_mwh: Array(168).fill(2000) }; });
-        k.sakla(u.proje().santraller[0].ad, { bas: ilk + "T00:00", adim_dk: 30, guc_mw: guc, fiyat_tl_mwh: Array(336).fill(2000), hacim_hm3: Array(336).fill(5) });
+        k.sakla(0, { bas: ilk + "T00:00", adim_dk: 30, guc_mw: guc, fiyat_tl_mwh: Array(336).fill(2000), hacim_hm3: Array(336).fill(5) });
         const plan = b.gunPlani(0, u.acilis().bugun);
         return [b.araliklar(plan.adimlar), plan.mw.reduce((x, y) => x + y), k.bitenHaftalar().length, "haftalar" in s.ustGirdi(u.proje())]; }""",
         ilk,

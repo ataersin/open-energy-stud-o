@@ -129,24 +129,27 @@ def karne(g: dict, simdi: datetime | None = None) -> dict:
 
     mod = optimizasyon.MODLAR[k["mod"]]
     planin = degeri(plan)
-    kopya = None
+    kopya = kopya_son = None
     if g.get("onceki_ptf"):
         _denetle_gun("Önceki haftanın PTF'si", g["onceki_ptf"], n)
         if None not in g["onceki_ptf"]:
             try:
-                kopya = degeri(planla(_saatlik_fiyat(g["onceki_ptf"], k), mod)[0])
+                p, kopya_son, _ = planla(_saatlik_fiyat(g["onceki_ptf"], k), mod)
+                kopya = degeri(p)
             except PlanBulunamadi:
-                kopya = None
-    en_iyi = aralik = fazla_su = None
+                pass
+    en_iyi_ad = en_iyi = aralik = fazla_su = None
     try:
         # Türün açılış sınırı kalır, ama gider katı fiyatı bilmeyene göredir: burada gerçek gider kullanılır
         p, son_hacim, aralik = planla(gercek.fiyat_tl_mwh, replace(mod, gider_kati=1))
-        bulunan = degeri(p)
-        # Çözücü süre sınırında durabilir: bilinen en iyi plandan kötüsü "en iyi" sayılmaz
-        en_iyi = max(x for x in (bulunan, planin, kopya) if x is not None)
-        if en_iyi == bulunan:
-            fazla_su = max(0.0, son_hacim - beklenen.hacim_hm3[-1])
-        else:
+        # Çözücü süre sınırında durabilir: bilinen en iyi plandan kötüsü "en iyi" sayılmaz. Eşitlikte önce
+        # kullanıcının planı, sonra kopya seçilir.
+        plan_son = beklenen.hacim_hm3[-1]
+        adaylar = [("plan", planin, plan_son), ("kopya", kopya, kopya_son)]
+        adaylar.append(("bilinen", degeri(p), son_hacim))
+        en_iyi_ad, en_iyi, son = max((a for a in adaylar if a[1] is not None), key=lambda a: a[1])
+        fazla_su = max(0.0, son - plan_son)
+        if en_iyi_ad != "bilinen":
             aralik = None  # sınır, gösterilen plan için değildir
     except PlanBulunamadi:
         pass  # karşı plan yoksa kaçan gelir bilinmez; sıfır yazılmaz
@@ -155,6 +158,7 @@ def karne(g: dict, simdi: datetime | None = None) -> dict:
         "beklenen_tl": beklenen.gelir_tl,
         "plan_tl": planin,
         "en_iyi_tl": en_iyi,
+        "en_iyi": en_iyi_ad,  # plan, kopya veya bilinen (gerçek fiyatla çözülen)
         "kacan_tl": None if en_iyi is None else en_iyi - planin,
         "yakalanan": planin / en_iyi if en_iyi and en_iyi > 0 else None,
         "aralik": aralik,  # kanıtlı üst sınırın en iyiye uzaklığı, oran; kanıt yoksa None
