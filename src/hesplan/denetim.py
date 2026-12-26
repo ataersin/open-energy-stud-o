@@ -26,3 +26,7 @@ def _alanlar(veri, yer: str, zorunlu: set[str], istege_bagli: set[str] = frozens
 
 class PlanBulunamadi(Exception):
     """Planlayıcının modeli bu sınırlarla çözülemiyor."""
+
+
+class SureBitti(PlanBulunamadi):
+    """Çözücü süre sınırında hiç plan bulamadı; plan olmadığı kanıtlanmadı."""

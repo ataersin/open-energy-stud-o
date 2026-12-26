@@ -3,12 +3,14 @@
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise, product
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from hesplan import optimizasyon
-from hesplan.denetim import SenaryoHatasi
+from hesplan.denetim import PlanBulunamadi, SenaryoHatasi, SureBitti
+from hesplan.kaskat import Kaskat
 from hesplan.makine import Makine, santral_gucu_mw
 from hesplan.planlayici import CozumYok, planla
 from hesplan.senaryo import Rezervuar, Santral, Senaryo
@@ -650,3 +652,102 @@ def test_ortak_plan_tek_santralle_veya_farkli_saatle_kurulmaz():
     ]
     with pytest.raises(SenaryoHatasi, match="aynı saatten"):
         optimizasyon.ortak({"santraller": iki, "baglantilar": []})
+
+
+def test_ortak_planda_alttakinin_can_suyu_azaltilmaz():
+    """İkisinin doğal akışı 12 m3/s, ara havza yok. Üst can suyu 1,2, alt 3 m3/s, yol 2 saat."""
+    o = {"zaman": "2026-12-27T00:00", "adim_dk": 60, "gun": 1, "sakla": True}
+    ust = GIRDI | {"ad": "Üst", "optimizasyon": o}
+    alt = GIRDI | {"ad": "Alt", "can_suyu_orani": 0.25, "optimizasyon": o}
+    r = optimizasyon.ortak(
+        {"santraller": [ust, alt], "baglantilar": [{"ust": 0, "alt": 1, "ulasim_saat": 2}]}
+    )
+    a, b = r["santraller"]
+    assert b["karne_kaydi"]["can_suyu_m3s"] == pytest.approx([3.0] * 24)
+    cikan = [x["turbin_m3s"] + x["savak_m3s"] + 1.2 for x in a["adimlar"]]
+    gelen = [12, 12, *cikan[:-2]]
+    assert b["ustten_m3s"] == pytest.approx(gelen, abs=1e-6)
+    # Su dengesi: göl 5 hm3 ile başlar; can suyu yatağa ayrıca bırakılır
+    kalan = 5 + 0.0036 * sum(
+        q - x["turbin_m3s"] - x["savak_m3s"] - 3 for q, x in zip(gelen, b["adimlar"], strict=True)
+    )
+    assert b["adimlar"][-1]["hacim_hm3"] == pytest.approx(kalan, abs=1e-6)
+
+
+def _iki_saatlik_su(monkeypatch, mod):
+    """Üstte iki saatlik su var. Fiyat 3000, 2000, 2500; ünite 4,4145 MW, açılış 1500 TL."""
+    fiyat, hm3 = [3000, 2000, 2500], 0.0036
+    bas = {"baslangicta_calisiyor": False, "bastaki_sure_saat": 9.0}
+    ust = senaryo((unite("Ü", 10, start_gideri_tl=1500, **bas),), fiyat, son=5 - 20 * hm3)
+    alt = replace(senaryo((unite("L", 10, start_gideri_tl=1e6, **bas),), fiyat, son=1.0), ad="alt")
+    santraller = ortak_isler(monkeypatch, [ust, alt])
+    hazir = optimizasyon._hazirla
+    monkeypatch.setattr(
+        optimizasyon, "_hazirla", lambda g: replace(hazir(g), mod=optimizasyon.MODLAR[mod])
+    )
+    return {"santraller": santraller, "baglantilar": [{"ust": 0, "alt": 1, "ulasim_saat": 0}]}
+
+
+# Ayrı iki saat: 4,4145 x 5500 - 2 x 1500 = 21.279,75. Art arda iki saat: 4,4145 x 5000 - 1500 = 20.572,50
+AYRI_SAATLER, ART_ARDA = 21279.75, 20572.5
+
+
+@pytest.mark.parametrize(("mod", "beklenen"), [("koruyucu", ART_ARDA), ("dengeli", AYRI_SAATLER)])
+def test_ortak_ve_ayri_plan_ayni_olcuyle_kiyaslanir(monkeypatch, mod, beklenen):
+    """Koruyucu türde ikinci açılış 3000 sayılır, kazancı 2207 TL'dir: geliri yüksek plan yine seçilmez."""
+    g = _iki_saatlik_su(monkeypatch, mod)
+
+    def gercek_giderle(isler, kaskat):
+        return optimizasyon.yurut(
+            kaskat,
+            lambda k, s: optimizasyon.planla_kaskat(Kaskat(s.ad, (s,))).santraller[0].plan,
+        )
+
+    monkeypatch.setattr(optimizasyon, "_tek_tek_coz", gercek_giderle)
+    r = optimizasyon.ortak(g)
+    assert r["ayri_tl"] == pytest.approx(AYRI_SAATLER)
+    assert r["gelir_tl"] == pytest.approx(beklenen)
+    if mod == "koruyucu":
+        assert not r["ayri_secildi"]
+
+
+def test_ortak_cozucunun_suresi_biterse_tek_tek_plan_kullanilir(monkeypatch):
+    g = _iki_saatlik_su(monkeypatch, "dengeli")
+    asil = optimizasyon.planla_kaskat
+
+    def suresi_biten(k, en_cok=1):
+        if len(k.santraller) > en_cok:
+            raise SureBitti("Süre içinde plan bulunamadı")
+        return asil(k)
+
+    monkeypatch.setattr(optimizasyon, "planla_kaskat", suresi_biten)
+    r = optimizasyon.ortak(g)
+    assert r["ayri_secildi"] and r["cozum_farki"] is None
+    assert r["gelir_tl"] == r["ayri_tl"] == pytest.approx(AYRI_SAATLER)
+    # İkisinin de süresi biterse neden süredir, kurallar değil
+    g = _iki_saatlik_su(monkeypatch, "dengeli")
+    monkeypatch.setattr(optimizasyon, "planla_kaskat", lambda k: suresi_biten(k, 0))
+    with pytest.raises(SureBitti, match="Süre içinde"):
+        optimizasyon.ortak(g)
+
+
+def test_ortak_planda_su_gercekten_yetmezse_eksik_yazilir(monkeypatch):
+    # Hiç su gelmiyor, alttaki göl en düşük seviyede ve can suyu 3 m3/s
+    fiyat = [1000.0] * 3
+    ust, alt = senaryo((unite("Ü"),), fiyat, son=5.0), senaryo((unite("L"),), fiyat, son=1.0)
+    ust = replace(ust, rezervuar=Rezervuar(5.0, 9.0, 5.0, 5.0))
+    alt = replace(alt, ad="alt", rezervuar=Rezervuar(1, 9, 1, 1), can_suyu_m3s=(3.0,) * 3)
+    g = ortak_isler(monkeypatch, [ust, alt])
+    with pytest.raises(PlanBulunamadi, match="alt: .*Can suyu 3 adımda yetmiyor.*3.000 m3/s"):
+        optimizasyon.ortak(
+            {"santraller": g, "baglantilar": [{"ust": 0, "alt": 1, "ulasim_saat": 0}]}
+        )
+
+
+def test_cozucu_sure_bitince_olanaksiz_demez(monkeypatch):
+    from hesplan import unite as u
+
+    monkeypatch.setattr(u, "SURE_SINIRI_S", 0.0)
+    monkeypatch.setattr(u, "milp", lambda *a, **k: SimpleNamespace(status=1, x=None, message=""))
+    with pytest.raises(SureBitti):
+        optimizasyon.calistir(girdi())

@@ -117,8 +117,8 @@ function planOzellikleri(x) {
     r.son_uyari && bilgi(r.son_uyari), not("Gelir, tahmin edilen fiyat ve suyla bulundu; gerçek gelir tahminin tutmadığı kadar değişir."));
 }
 // Ortak plan ne kazandırdı? Karşılaştırma: her santral yalnız kendi gelirini yükseltir
-function ortakNotu({ adlar, gelir_tl: a, ayri_tl: b, ayri_secildi: ayri, cozum_farki: fark }) {
-  const metin = b === null ? "Santraller tek tek planlansaydı alttaki, üstten gelen suyla kurallarına uyamıyordu." : ayri ? "Süre içinde tek tek planlamadan daha iyi bir ortak plan bulunamadı; tek tek plan kullanıldı. 1 saatlik adımla yeniden deneyebilirsiniz." : a - b < 1 ? "Santraller tek tek planlansaydı gelir aynı olurdu." : `Santraller tek tek planlansaydı gelir ${birimli(a - b, "TL")} (%${sayi(100 * (a - b) / Math.abs(b), 2)}) az olurdu.`;
+function ortakNotu({ adlar, gelir_tl: a, ayri_tl: b, ayri_secildi: ayri, ayri_sure_bitti: sure, cozum_farki: fark }) {
+  const metin = sure ? "Karşılaştırma için tek tek plan süre içinde bulunamadı." : b === null ? "Santraller tek tek planlansaydı alttaki, üstten gelen suyla kurallarına uyamıyordu." : ayri ? "Süre içinde tek tek planlamadan daha iyi bir ortak plan bulunamadı; tek tek plan kullanıldı. 1 saatlik adımla yeniden deneyebilirsiniz." : b - a >= 1 ? `Santraller tek tek planlansaydı gelir ${birimli(b - a, "TL")} fazla olurdu, ama üniteler daha çok açılıp kapanırdı; seçtiğiniz işletme türü bunu istemiyor.` : a - b < 1 ? "Santraller tek tek planlansaydı gelir aynı olurdu." : `Santraller tek tek planlansaydı gelir ${birimli(a - b, "TL")} (%${sayi(100 * (a - b) / Math.abs(b), 2)}) az olurdu.`;
   return h("p", { class: "bilgi", "data-ortak": "" }, h("b", {}, `${adlar} birlikte planlandı: ${birimli(a, "TL")}. `), metin, fark === null ? "" : ` Bundan iyisi varsa en çok %${sayi(100 * fark, 2)} fazladır.`);
 }
 function planSonucu(l) {

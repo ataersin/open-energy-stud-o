@@ -13,7 +13,8 @@ Her santral kendi ünite kurallarını, göl sınırlarını, arızalarını ve 
 - Yol süresi en yakın zaman adımına yuvarlanır: 1 saatlik adımda 40 dakika 1 saat, 20 dakika 0 saat olur.
 - Plan başında yolda olan su, üstteki santralin ilk adımdaki doğal akışı kadar kabul edilir. Gerçekte bir önceki günün planına bağlıdır.
 - Plan bitince yolda kalan suyun değeri gelire yazılmaz. Sonucu bozabileceği için yolda kalan hacim çıktıda durur.
-- Alttaki santral, kendisine gelebilecek sudan çok can suyu bırakmak zorunda tutulmaz.
+- Alttaki santralin can suyu azaltılmaz. Suyun gelişi yetmiyorsa kendi gölünden verir veya üstteki suyu zamanında bırakır;
+  o da yetmiyorsa plan yerine hangi adımda ne kadar eksik olduğu yazılır.
 - Dönem sonu göl hacmi elle yazılmadıysa alttaki santralde "başladığından az olmasın" kuralı geçerlidir; üstteki göl dolarken
   alttakini de doldurma şartı çözümsüzlük çıkarabilir.
 
@@ -21,7 +22,10 @@ Her santral kendi ünite kurallarını, göl sınırlarını, arızalarını ve 
 
 Aynı girdiyle santraller bir de yukarıdan aşağıya tek tek planlanır: her biri yalnız kendi gelirini yükseltir, alttaki üstten
 geleni bilir. Ekran iki toplamın farkını yazar. Çözücü süre sınırında durabilir; tek tek plan daha iyiyse o kullanılır ve
-ekranda söylenir. Kanıtlı üst sınır varsa uzaklık da yazılır.
+ekranda söylenir. "Daha iyi", çözücünün de kullandığı ölçüdür: koruyucu türde açma kapama gideri iki kat sayılır. Ekrandaki
+gelirler gerçek giderledir; bu yüzden seçilmeyen planın geliri daha yüksek olabilir ve bu da yazılır. Ortak çözücü süre içinde
+hiç plan bulamazsa tek tek plan kullanılır; o da yoksa hata, kuralların değil sürenin yetmediğini söyler. Kuralların
+olanaksız olduğu kanıtlandıysa tek tek plana geçilmez. Kanıtlı üst sınır varsa uzaklık da yazılır.
 
 ## Süre
 

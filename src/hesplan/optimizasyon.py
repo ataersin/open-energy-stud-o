@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from hesplan import iptal, isletme
-from hesplan.denetim import SenaryoHatasi, _sayi
+from hesplan.denetim import SenaryoHatasi, SureBitti, _sayi
 from hesplan.kaskat import Baglanti, Kaskat, yurut
 from hesplan.makine import Makine
 from hesplan.planlayici import CozumYok, PlanBulunamadi, planla_kaskat
@@ -605,7 +605,6 @@ def _ortak_hazirla(g: dict) -> tuple[list[_Is], Kaskat]:
     if any((x.bas, x.adim_dk) != (ilk.bas, ilk.adim_dk) for x in isler):
         raise SenaryoHatasi("Ortak planda bütün santraller aynı saatten aynı adımla başlamalı")
     dogal = [np.array(x.senaryo.giris_m3s) for x in isler]
-    can = [np.array(x.senaryo.can_suyu_m3s) for x in isler]
     yollar = []
     for b in baglar:
         gecikme = round(b["ulasim_saat"] * 60 / ilk.adim_dk)  # en yakın adıma yuvarlanır
@@ -619,7 +618,6 @@ def _ortak_hazirla(g: dict) -> tuple[list[_Is], Kaskat]:
             continue
         s, rez = isler[i].senaryo, isler[i].senaryo.rezervuar
         ara = np.maximum(0.0, dogal[i] - sum(dogal[k] for k in ustler))
-        can[i] = np.minimum(can[i], ara + sum(can[k] for k in ustler))
         bilgi = isler[i].bilgi
         if (
             girdiler[i].get("son_hacim_hm3") is None
@@ -631,7 +629,6 @@ def _ortak_hazirla(g: dict) -> tuple[list[_Is], Kaskat]:
             senaryo=replace(
                 s,
                 giris_m3s=tuple(ara.tolist()),
-                can_suyu_m3s=tuple(can[i].tolist()),
                 rezervuar=rez,
             ),
             bilgi=bilgi
@@ -642,7 +639,7 @@ def _ortak_hazirla(g: dict) -> tuple[list[_Is], Kaskat]:
 
 def _tek_tek_coz(isler: list[_Is], kaskat: Kaskat):
     """Karşılaştırma: her santral, altındakini düşünmeden yalnız kendi gelirini yükseltir. Üstten gelen suya
-    göre plan çıkmazsa None."""
+    göre plan çıkmazsa None; süre yetmediyse `SureBitti`."""
 
     def sec(k, senaryo):
         iptal.denetle()
@@ -651,21 +648,43 @@ def _tek_tek_coz(isler: list[_Is], kaskat: Kaskat):
 
     try:
         r = yurut(kaskat, sec)
+    except SureBitti:
+        raise
     except PlanBulunamadi:
         return None
     return None if any(s.ihlaller for s in r.santraller) else r
+
+
+def _karar_puani(isler: list[_Is], r) -> float:
+    """Planların karşılaştırıldığı gelir: her santralin açma kapama gideri kendi işletme türünün katıyla."""
+    return math.fsum(
+        s.gelir_tl - (x.mod.gider_kati - 1) * s.start_gideri_tl
+        for x, s in zip(isler, r.santraller, strict=True)
+    )
 
 
 def ortak(g: dict) -> dict:
     """Aynı akarsudaki santrallerin birlikte planı. `santraller`: her biri `calistir`in girdisi;
     `baglantilar`: ust, alt (sıraları) ve ulasim_saat. Kurallar: docs/kararlar/0062-ortak-haftalik-plan.md"""
     isler, kaskat = _ortak_hazirla(g)
-    plan = _planla(replace(kaskat, santraller=tuple(_karar(x) for x in isler)))
-    r = yurut(kaskat, lambda k, _: plan.santraller[k].plan)  # gerçek giderlerle
-    ayri = _tek_tek_coz(isler, kaskat)
+    plan = r = ayri = sure = None
+    try:
+        plan = _planla(replace(kaskat, santraller=tuple(_karar(x) for x in isler)))
+        r = yurut(kaskat, lambda k, _: plan.santraller[k].plan)  # gerçek giderlerle
+    except SureBitti as e:  # olanaksız olduğu kanıtlanmadı: tek tek plan varsa kullanılabilir
+        sure = e
+    ayri_sure = False
+    try:
+        ayri = _tek_tek_coz(isler, kaskat)
+    except SureBitti:
+        ayri_sure = True
+    if r is None and ayri is None:
+        raise sure
     ayri_tl = None if ayri is None else ayri.gelir_tl
-    # Çözücü süre sınırında durabilir: tek tek planlama daha iyiyse o kullanılır
-    ayri_secildi = ayri is not None and ayri_tl > r.gelir_tl
+    # Çözücü süre sınırında durabilir: tek tek planlama, işletme türlerinin ölçüsüyle daha iyiyse o kullanılır
+    ayri_secildi = r is None or (
+        ayri is not None and _karar_puani(isler, ayri) > _karar_puani(isler, r)
+    )
     if ayri_secildi:
         r = ayri
     if ihlal := next((s.ihlaller[0] for s in r.santraller if s.ihlaller), None):
@@ -675,7 +694,7 @@ def ortak(g: dict) -> dict:
         for x in isler
     ) and all(x.mod.gider_kati == 1 for x in isler)
     fark = None
-    if kanitli and plan.ust_sinir_tl is not None and r.gelir_tl > 0:
+    if kanitli and plan and plan.ust_sinir_tl is not None and r.gelir_tl > 0:
         fark = max(0.0, plan.ust_sinir_tl - r.gelir_tl) / r.gelir_tl
     santraller = []
     for x, s, gelen, girdi in zip(
@@ -690,6 +709,7 @@ def ortak(g: dict) -> dict:
         "gelir_tl": r.gelir_tl,
         "ayri_tl": ayri_tl,
         "ayri_secildi": ayri_secildi,
+        "ayri_sure_bitti": ayri_sure,
         "cozum_farki": fark,
         "yolda_ilk_hm3": list(r.yolda_ilk_hm3),
         "yolda_son_hm3": list(r.yolda_son_hm3),
