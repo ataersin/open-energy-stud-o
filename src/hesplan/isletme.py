@@ -22,6 +22,7 @@ EN_COK_KAT = 10.0  # aşırı yağışta hızlı akış payının üst sınırı
 # akarsunun 57'sinde mevsim normalinden kötü çıktı (0041)
 YALNIZ_YAGIS_PAYI = 1 / 3
 UFUKLAR = (1, 3, 7, 30)
+OLCUM_ETKISI_GUN = 60  # bundan uzak ölçümün etkisi binde ikinin altındadır, kullanılmaz
 
 
 def gelen_su(
@@ -69,17 +70,17 @@ def gelen_su(
     return _olcumle(q, bugunku_akis_m3s)
 
 
-def _olcumle(q: list[float], olculen: float | None) -> list[float]:
-    """Tahmini bugünkü ölçümden başlatır; fark on günde yavaşça kaybolur."""
+def _olcumle(q: list[float], olculen: float | None, sira: int = 0) -> list[float]:
+    """Tahmini `sira`ncı günün ölçümüne oturtur; fark o günden uzaklaştıkça on günde yavaşça kaybolur."""
     if olculen is None:
         return q
     _sayi("Bugünkü akış", olculen)
     if olculen < 0:
         raise SenaryoHatasi("Bugünkü akış negatif olamaz")
-    if q[0] <= 0:
+    if q[sira] <= 0:
         return q
-    fark = olculen / q[0] - 1
-    return [x * (1 + fark * math.exp(-i / 10)) for i, x in enumerate(q)]
+    fark = olculen / q[sira] - 1
+    return [x * (1 + fark * math.exp(-abs(i - sira) / 10)) for i, x in enumerate(q)]
 
 
 def su_tahmini(g: dict, gunler: list[date]) -> dict:
@@ -90,7 +91,17 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
     `yagis_modeli` varsa yağmur ve kar modelinin oranıdır (0041); yoksa son günlerin yağışından
     bulunan sapmanın üçte biridir. Ölçüme göre ayarlanmış akış modeli varsa (0035) onun günlerinde yalnız o kullanılır. Yağışın az ve çok
     hali hava modellerinin arasındaki farktır. Hiç tahmin olmayan gün normaldir, aralığı yoktur; son
-    yağışların etkisi o günlere azalarak taşınır. `kaynak`, her gün gerçekten kullanılan tahminlerdir."""
+    yağışların etkisi o günlere azalarak taşınır. `kaynak`, her gün gerçekten kullanılan tahminlerdir.
+    `bugunku_akis_m3s` ölçümünün günü `olcum_tarihi`dir; yoksa `gunler`in ilk günüdür."""
+    istenen, olcum_sirasi = gunler, 0
+    if g.get("bugunku_akis_m3s") is not None and g.get("olcum_tarihi"):
+        olcum = date.fromisoformat(g["olcum_tarihi"])
+        if max((gunler[0] - olcum).days, (olcum - gunler[-1]).days) > OLCUM_ETKISI_GUN:
+            g = g | {"bugunku_akis_m3s": None}
+        else:  # ölçüm günü istenen günlerin dışındaysa aradaki günler de hesaplanır
+            ilk, son = min(olcum, gunler[0]), max(olcum, gunler[-1])
+            gunler = [ilk + timedelta(days=i) for i in range((son - ilk).days + 1)]
+            olcum_sirasi = (olcum - ilk).days
     akis, normal_yagis = g["akis_m3s"], g.get("yagis_normal_mm")
     hava, nehir, olculen = g.get("hava"), g.get("nehir"), g.get("bugunku_akis_m3s")
     if not (normal_yagis and sum(normal_yagis) > 0):
@@ -142,7 +153,10 @@ def su_tahmini(g: dict, gunler: list[date]) -> dict:
             if (i := sira.get(d.isoformat())) is not None:
                 orta[n], uc["az"][n], uc["cok"][n] = (model[k][i] for k in ("orta", "az", "cok"))
                 kaynaklar[n] = ["ayarlanmış akış modeli"]
-    orta, az, cok = (_olcumle(q, olculen) for q in (orta, uc["az"], uc["cok"]))
+    orta, az, cok = (_olcumle(q, olculen, olcum_sirasi) for q in (orta, uc["az"], uc["cok"]))
+    if len(gunler) != len(istenen):
+        sec = [(d - gunler[0]).days for d in istenen]
+        orta, az, cok, kaynaklar = ([x[i] for i in sec] for x in (orta, az, cok, kaynaklar))
     sayilar = Counter(" ve ".join(k) or "mevsim normali" for k in kaynaklar)
     kaynak = ", ".join(k if len(sayilar) == 1 else f"{k} ({x} gün)" for k, x in sayilar.items())
     return {

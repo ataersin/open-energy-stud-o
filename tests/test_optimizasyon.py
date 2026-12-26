@@ -63,11 +63,13 @@ def uygun_mu(dizi, k, adim, gun_siniri):
             kapali = [t for t in k["kapali"] if bas <= t < bitis]
             # Kapalı saatten sonra duruş süresi yeniden başlar
             parca = [bas - 1, *kapali, bitis]
+            # Ünite hemen açılıyorsa plandan önceki duruş planın ihlali değildir
             bosluk = [
                 (b - a - 1) * adim + (sure if no == 0 and i == 0 else 0)
                 for i, (a, b) in enumerate(pairwise(parca))
+                if b - a > 1
             ]
-            if max(bosluk) > k["cok_durus"] + 1e-9:
+            if max(bosluk, default=0) > k["cok_durus"] + 1e-9:
                 return False
         en_az = k["az_calisma" if acik else "az_durus"]
         zorunlu = acik and bitis in k["kapali"]  # arıza en az süreyi beklemez
@@ -105,6 +107,11 @@ def test_kurallarla_en_iyi_plan_butun_olasiliklarin_en_iyisidir(tohum):
             "dur": float(r.integers(0, 1000)),
             "q": q,
         }
+        # Sınırlar adımın katı olmayabilir, adımdan kısa da olabilir
+        if r.random() < 0.3:
+            k["cok_calisma"] = max(az_c, adim * float(r.choice([0.25, 0.5, 1.5, 2.7])))
+        if r.random() < 0.15:
+            k["cok_durus"] = max(az_d, adim * float(r.choice([0.5, 2.5, 4.4])))
         kurallar.append(k)
         uniteler.append(
             unite(
@@ -413,3 +420,74 @@ def test_yasak_bolge_calisma_araligiyla_kesisir():
         coz(10, 11)
     assert min(coz(10, 15)) >= 12 - 1e-6
     assert all(6 - 1e-6 <= q <= 8 + 1e-6 or 12 - 1e-6 <= q <= 14 + 1e-6 for q in coz(6, 14))
+
+
+@pytest.mark.parametrize(("adim", "acik"), [(1.0, 0), (0.25, 1)])
+def test_adimdan_kisa_calisma_suresi(adim, acik):
+    """En çok 15 dakika çalışabilen ünite 60 dakikalık adımda açılmaz, 15 dakikalıkta bir adım çalışır."""
+    fiyat = [3000] + [-50] * 3
+    plan = planla(senaryo((unite(en_cok_calisma_saat=0.25),), fiyat, adim))
+    assert not plan.ihlaller
+    assert sum(q > 0 for d in plan.unite_debisi_m3s for q in d) == acik
+
+
+@pytest.mark.parametrize(("adim", "acik"), [(1.0, 4), (0.25, 2)])
+def test_adimdan_kisa_durus_suresi(adim, acik):
+    """En çok 15 dakika durabilen ünite 60 dakikalık adımda hiç duramaz, 15 dakikalıkta bir atlayarak durur."""
+    plan = planla(senaryo((unite(en_cok_durus_saat=0.25),), [-100] * 4, adim))
+    assert not plan.ihlaller
+    assert sum(q > 0 for d in plan.unite_debisi_m3s for q in d) == acik
+
+
+def test_adimdan_kisa_sure_ekranda_soylenir():
+    g = girdi(adim_dk=60, kurallar=[{"en_cok_calisma_saat": 0.25, "en_az_calisma_saat": 0}])
+    maddeler = optimizasyon.kurallar(g)["uniteler"][0]["maddeler"]
+    assert any("60 dakikalık adımdan kısa: ünite çalışamaz" in m for m in maddeler)
+
+
+def test_elle_yazilan_son_hacim_gevsetilmez():
+    """23:00-24:00 arası 1 m3/s: göl 4 hm3'ten en çok 4,0036 hm3'e çıkar; 5 hm3 için 0,9964 eksiktir."""
+    g = girdi(zaman="2026-12-27T23:00", adim_dk=60)
+    g |= {"baslangic_hm3": 4.0, "akis_m3s": [1.0] * 12, "can_suyu_orani": 0.0}
+    g["rezervuar"] = g["rezervuar"] | {"min_hm3": 2.0, "maks_hm3": 8.0}
+    for is_ in (optimizasyon.kurallar, optimizasyon.calistir):
+        with pytest.raises(SenaryoHatasi, match=r"5,0000.*4,0036 hm³ olur, 0,9964 hm³ eksik"):
+            is_(g | {"son_hacim_hm3": 5.0})
+    # Ulaşılabilir hedef aynen uygulanır
+    r = optimizasyon.calistir(g | {"son_hacim_hm3": 4.003})
+    assert r["adimlar"][-1]["hacim_hm3"] >= 4.003 - 1e-6
+
+
+def test_mevsimden_gelen_son_hacim_inerse_soylenir(monkeypatch):
+    g = girdi(zaman="2026-12-27T23:00", adim_dk=60)
+    g |= {"baslangic_hm3": 4.0, "akis_m3s": [1.0] * 12, "can_suyu_orani": 0.0}
+    g["rezervuar"] = g["rezervuar"] | {"min_hm3": 2.0, "maks_hm3": 8.0}
+    assert optimizasyon.kurallar(g | {"son_hacim_hm3": 4.0})["son_uyari"] is None
+    monkeypatch.setattr(optimizasyon.isletme, "_son_hacim", lambda *a: 4.05)
+    uyari = optimizasyon.kurallar(g | {"son_hacim_hm3": None})["son_uyari"]
+    assert "4,0500" in uyari and "4,0036" in uyari
+
+
+def test_saatlik_ve_gunluk_su_ayni_olcume_baglanir():
+    """Normal 10, bugünkü ölçüm 20 m3/s, geçmiş 7 ve gelecek 2 gün yağışsız: bugün 20, günde 1.728.000 m3."""
+    from hesplan.uygulama.sunucu import ISLEMLER
+
+    zaman = [
+        (datetime(2026, 12, 20) + timedelta(hours=h)).isoformat("T", "minutes") for h in range(216)
+    ]
+    su = {"akis_m3s": [10.0] * 12, "bugunku_akis_m3s": 20.0, "olcum_tarihi": "2026-12-27"}
+    hava = {"zaman": zaman, "yagis_mm": [0.0] * 216, "sicaklik": [8.0] * 216}
+    s = ISLEMLER["saatlik_akis"]({"su": su, "hava": hava, "alan_km2": 100.0})
+    gun = {
+        g: [q for z, q in zip(s["zaman"], s["gelen_m3s"], strict=True) if z[:10] == g]
+        for g in ("2026-12-27", "2026-12-28")
+    }
+    assert sum(gun["2026-12-27"]) * 3600 == pytest.approx(1_728_000, rel=1e-9)
+    yarin = 10 * (1 + np.exp(-0.1))
+    assert np.mean(gun["2026-12-28"]) == pytest.approx(yarin)
+    # Plan ertesi gün başlasa da ölçüm kendi gününde kalır
+    gunler = [datetime(2026, 12, 28).date()]
+    assert optimizasyon.isletme.su_tahmini(su, gunler)["orta"] == pytest.approx([yarin])
+    # Çok eski ölçüm kullanılmaz
+    eski = su | {"olcum_tarihi": "2026-06-01"}
+    assert optimizasyon.isletme.su_tahmini(eski, gunler)["orta"] == pytest.approx([10.0])

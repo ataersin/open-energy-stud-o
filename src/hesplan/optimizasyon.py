@@ -293,7 +293,19 @@ def _hazirla(g: dict) -> _Is:
     v = rez["baslangic_hm3"]
     for q, c in zip(giris, can, strict=True):  # gün ortasından başlayınca gelen su da azdır
         v = min(rez["maks_hm3"], v + (q - c) * HM3_CARPANI * saat)
+    elle = g.get("son_hacim_hm3")
+    if elle is not None and elle > v + 1e-6:  # kullanıcının şartı sessizce gevşetilmez
+        raise SenaryoHatasi(
+            f"Plan bitince gölde {_sayi_tr(elle, 4)} hm³ kalamaz: hiç üretim yapılmasa da en çok "
+            f"{_sayi_tr(v, 4)} hm³ olur, {_sayi_tr(elle - v, 4)} hm³ eksik kalır. Hedefi düşürün"
+        )
     hedef = max(rez["min_hm3"], min(son_hm3, v - 1e-9))
+    son_uyari = None
+    if elle is None and son_hm3 - hedef > 1e-6:
+        son_uyari = (
+            f"Mevsime göre plan sonunda gölde {_sayi_tr(son_hm3, 4)} hm³ kalmalıydı; gelen su yetmediği "
+            f"için {_sayi_tr(hedef, 4)} hm³ hedeflendi."
+        )
     senaryo = Senaryo(
         g.get("ad") or "Santral",
         bas,
@@ -315,6 +327,7 @@ def _hazirla(g: dict) -> _Is:
             "su_kaynagi": su["kaynak"] + (", saatlik yağışla dağıtılmış" if olcek else ""),
             "yuvarlandi": bas != istenen,
             "birlikte": birlikte,
+            "son_uyari": son_uyari,
         },
     )
 
@@ -329,6 +342,7 @@ def _sayi_tr(x: float, basamak: int = 0) -> str:
 
 def kurallar_metni(i: _Is) -> list[dict]:
     """Plana giren kurallar, ünite ünite; ekranda çalıştırmadan önce de görünür."""
+    adim = i.adim_dk / 60
     sonuc = []
     for u in i.senaryo.santral.makine.uniteler:
         if u.durum != "hazir":
@@ -343,8 +357,16 @@ def kurallar_metni(i: _Is) -> list[dict]:
         ]
         if u.en_cok_calisma_saat is not None:
             m.append(f"Aralıksız en çok {_saat(u.en_cok_calisma_saat)} çalışır.")
+            if u.en_cok_calisma_saat < adim:
+                m.append(
+                    f"Bu süre {i.adim_dk} dakikalık adımdan kısa: ünite çalışamaz, adımı küçültün."
+                )
         if u.en_cok_durus_saat is not None:
             m.append(f"Aralıksız en çok {_saat(u.en_cok_durus_saat)} durur.")
+            if u.en_cok_durus_saat < adim:
+                m.append(
+                    f"Bu süre {i.adim_dk} dakikalık adımdan kısa: ünite hiç duramaz, adımı küçültün."
+                )
         kayip = []
         if u.start_gideri_tl or u.durdurma_gideri_tl:
             kayip.append(

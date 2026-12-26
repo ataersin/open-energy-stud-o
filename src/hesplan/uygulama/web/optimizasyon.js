@@ -28,7 +28,8 @@ function girdi() {
   const a = ayar(), dolu = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
   return { ...planGirdisi(), optimizasyon: { zaman, adim_dk: a.adim_dk, gun: a.gun, mod: a.mod, baslatma: a.baslatma?.[a.mod] ?? null, en_cok_unite: a.en_cok_unite ?? null, kurallar: a.kurallar.map(dolu), bugun: a.bugun.map(dolu) } };
 }
-const anahtar = (g = girdi()) => u.projeNo() + JSON.stringify([g, planAyari().hava_saatlik?.gun]);
+// Saatlik gelen su da anahtardadır: yağış veya toplanma süresi değişince eski plan gösterilmez
+const anahtar = (g) => u.projeNo() + JSON.stringify(g);
 async function uniteleriAl() {
   const s = hesapGirdisi().santral, k = JSON.stringify(s);
   if (!uniteBilgisi.has(k)) { const r = await u.istek("optimizasyon_uniteler", { santral: s }); if (uniteBilgisi.size > 30) uniteBilgisi.clear(); uniteBilgisi.set(k, r.uniteler); }
@@ -43,14 +44,14 @@ async function gonderilecek() {
 export const calistir = (tur) => u.dene(async () => {
   if (calisan) return;
   if (u.hataliMi()) throw new Error("Önce kırmızı kutuları düzeltin.");
-  const k = anahtar(), [islem, harita, metin] = tur === "plan" ? ["optimizasyon", sonuclar, "En kazançlı plan aranıyor"] : ["optimizasyon_kiyas", kiyaslar, "Üç işletme türü hesaplanıyor"];
+  const g = await gonderilecek(), k = anahtar(g), [islem, harita, metin] = tur === "plan" ? ["optimizasyon", sonuclar, "En kazançlı plan aranıyor"] : ["optimizasyon_kiyas", kiyaslar, "Üç işletme türü hesaplanıyor"];
   calisan = tur; u.bildir(metin); u.ciz();
-  try { harita.set(k, await u.istek(islem, await gonderilecek())); if (tur === "plan") seciliGun = 0; u.bildir("Optimizasyon hazır."); }
+  try { harita.set(k, await u.istek(islem, g)); if (tur === "plan") seciliGun = 0; u.bildir("Optimizasyon hazır."); }
   finally { calisan = null; if (u.gorunum() === "optimizasyon") u.ciz(); }
 });
 
 export async function ekran() {
-  const a = ayar(), l = await uniteleriAl(), k = anahtar(), r = sonuclar.get(k), kiyas = kiyaslar.get(k);
+  const a = ayar(), l = await uniteleriAl(), k = anahtar(await gonderilecek()), r = sonuclar.get(k), kiyas = kiyaslar.get(k);
   return [baslik("optimizasyon", "Optimizasyon", h("button", { disabled: !!calisan, onclick: calistir("kiyas") }, calisan === "kiyas" ? "Karşılaştırılıyor…" : "Üç türü karşılaştır"), h("button", { class: "ana", id: "opt-calistir", disabled: !!calisan, onclick: calistir("plan") }, calisan === "plan" ? "Aranıyor…" : "En iyi planı bul")),
     not("Tahmin edilen fiyat ve gelen suyla, hangi ünitenin saat kaçta başlayıp duracağını ve ne kadar su geçireceğini bulur. Aşağıda bugünün durumunu ve işletme türünü seçin, sonra En iyi planı bul düğmesine basın."),
     calisan ? h("p", { class: "bilgi suruyor" }, "Hesaplanıyor. Zor durumlarda bir dakikayı bulabilir.") : !r && sonuclar.size > 0 && bilgi("Girdiler değişti. Planı yeniden bulun."),
@@ -92,7 +93,7 @@ function turKarti(a) {
 async function kuralOzeti() {
   let r;
   try { r = await u.istek("optimizasyon_kurallari", girdi()); } catch (e) { return bilgi(e.message); }
-  return acilir("opt-ozet", "Bu plana girecek kurallar", true, h("p", {}, `Plan ${gunAdi(r.bas)} ${saatAdi(r.bas)} ile başlar, ${r.adim_sayisi} adım sürer.${r.yuvarlandi ? " Başlangıç, seçtiğiniz zaman adımına yuvarlandı." : ""}`),
+  return acilir("opt-ozet", "Bu plana girecek kurallar", true, h("p", {}, `Plan ${gunAdi(r.bas)} ${saatAdi(r.bas)} ile başlar, ${r.adim_sayisi} adım sürer.${r.yuvarlandi ? " Başlangıç, seçtiğiniz zaman adımına yuvarlandı." : ""}`), r.son_uyari && bilgi(r.son_uyari),
     h("div", { class: "ikili dar" }, r.uniteler.map((x) => h("div", {}, h("b", {}, x.ad), h("ul", { class: "opt-kural" }, x.maddeler.map((m) => h("li", {}, m)))))), r.birlikte && h("p", {}, r.birlikte === 1 ? "Aynı anda tek ünite çalışır." : `Aynı anda en çok ${r.birlikte} ünite çalışır.`));
 }
 

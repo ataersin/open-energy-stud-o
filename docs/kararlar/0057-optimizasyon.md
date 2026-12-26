@@ -18,7 +18,7 @@ Santralle kaydedilir ve yalnız bu ekranda uygulanır. Eş üniteler hesaptan ö
 |---|---|
 | En az, en çok debi (veya MW) | Ünite açıkken bu aralıkta kalır; verim eğrisi değişmez |
 | En az çalışma, en az duruş | Açılan ünite bu süre dolmadan durmaz, duran açılmaz |
-| En çok aralıksız çalışma, duruş | Süre dolunca durur veya açılır. Plandan önceki süre de sayılır |
+| En çok aralıksız çalışma, duruş | Süre dolunca durur veya açılır. Plandan önceki süre de sayılır. Zaman adımından kısa sınırda ünite o adımlarda hiç çalışamaz (veya duramaz); ekranda söylenir |
 | Günde en çok açılış | Takvim gününe göre, ünite başına |
 | Açılış ve durdurma gideri | Gelirden düşer |
 | Açılışta boşa giden su | Açılış adımında elektrik üretmeden akar (savakla birlikte sayılır) |
@@ -55,3 +55,8 @@ türde kısaltılmaz, kayıtlı en çok süre uzatılmaz. Gelir her türde gerç
 - Bir ünitenin en az yükünün altında kısa süreli geçişi ve yüklenme hızı bu ekranda yalnız açılış suyu olarak sayılır.
 - Düşü tasarımdan ayrılınca verimin değişmesi (eş ünite ayarı) burada kullanılmaz.
 - Program santrale komut göndermez.
+
+## Plan sonu hacmi
+
+Elle yazılan hacim serttir: gelen su yetmiyorsa plan verilmez, ulaşılabilen hacim ve eksik yazılır. Mevsimden bulunan
+hedef, gelen suyun yettiği kadar düşürülür ve iki sayı da ekranda gösterilir.

@@ -3451,3 +3451,32 @@ def test_optimizasyon_ariza_ve_turle_calisir(sayfa):
     expect(sayfa.locator("#ok1-Aralıksız-en-çok-çalışma")).to_have_value("5")
     # Çalıştır düğmesi bu ekranda optimizasyonu yeniden çözer
     expect(sayfa.locator("#hesap-sec")).to_have_value("optimizasyon")
+
+
+def test_saatlik_yagis_degisince_eski_plan_gosterilmez(sayfa):
+    """Aynı günün saatlik yağışı veya toplanma süresi değişirse plan yeniden istenir."""
+    ekrana_git(sayfa, "plan", "optimizasyon")
+    kur = """async ([mm, tc]) => {
+      const u = (await import("./uygulama.js")).ortak, plan = await import("./takvim.js"), alan = await import("./taskin.js");
+      u.degistir(() => {
+        const a = plan.varsayilan(), gun = u.acilis().bugun, bas = Date.parse(gun + "T00:00Z") - 864e5;
+        const zaman = Array.from({ length: 96 }, (_, i) => new Date(bas + i * 36e5).toISOString().slice(0, 16));
+        a.bugunku_akis = 20;
+        a.hava_saatlik = { gun, zaman, yagis_mm: zaman.map((_, i) => i === 50 ? mm : 0), sicaklik: zaman.map(() => 12) };
+        alan.yagisAlani().toplanma_saat = tc;
+      });
+      u.ciz();
+    }"""
+    sayfa.evaluate(kur, [5, 2])
+    sayfa.get_by_role("button", name="Yarın 00:00 (teklif için)").click()
+    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
+    sayfa.get_by_role("group", name="Kaç gün?").get_by_role("button", name="1", exact=True).click()
+    eski = sayfa.get_by_text("Girdiler değişti. Planı yeniden bulun.")
+    program = sayfa.locator("#opt-program")
+    for yeni in ([20, 2], [20, 12]):  # önce yağış, sonra yalnız toplanma süresi değişir
+        sayfa.locator("#opt-calistir").click()
+        expect(program).to_be_visible(timeout=60_000)
+        expect(eski).to_have_count(0)
+        sayfa.evaluate(kur, yeni)
+        expect(eski).to_be_visible()
+        expect(program).to_have_count(0)

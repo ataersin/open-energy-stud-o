@@ -26,3 +26,6 @@ büyükse göl yükselmeyi sürdürür. Ekran bu eğriyi çizer ve seçilen değ
 Yağmurun bütün alana eşit düştüğü ve yukarıdaki barajların suyu tutmadığı varsayılır. Saatlik dağılım ölçümle doğrulanmadı.
 Denetim: birim hidrografın toplamı, gün ortalamalarının korunması ve elle hesaplanan tek yağmur
 (`tests/test_saatlik_akis.py`).
+
+Elle yazılan akış ölçümü, üretim planının ilk gününe aittir (`olcum_tarihi`). Günlük ve saatlik su aynı günden bağlanır;
+etkisi o günden uzaklaştıkça on günde kaybolur, 60 günden uzaksa kullanılmaz.

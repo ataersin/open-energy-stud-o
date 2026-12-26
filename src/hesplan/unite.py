@@ -695,7 +695,8 @@ class _Model(_KaskatModeli):
         ):
             if saat is None:
                 continue
-            pencere = max(1, int(saat / dt + 1e-9))
+            # Adımdan kısa süre 0 adımdır: ünite hiç çalışamaz (veya hiç duramaz)
+            pencere = int(saat / dt + 1e-9)
             t = np.arange(n)
             if basta:
                 t = t[t >= int(np.floor((saat - gecen) / dt + 1e-9))]
