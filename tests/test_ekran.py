@@ -3597,6 +3597,32 @@ def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa, tmp_path):
     yukle(24)
     expect(ilk.nth(1).locator("td").first).to_have_text("1.300kesin")
     expect(sayfa.locator("main")).not_to_contain_text("itiraz süresi bitene kadar değişebilir")
+    # Aynı sayfadaki gün kartı da ön fiyatı değil, projedeki kesin fiyatı gösterir
+    gunler = sayfa.locator("#ptf-gunler")
+    gunler.locator("summary").first.click()
+    expect(gunler).to_contain_text("Yarın açıklandı")
+    expect(gunler).not_to_contain_text("itiraz süresi bitmedi")
+    expect(gunler.locator(".gun-ozet", has_text="Yarın,")).to_contain_text("1.300")
+
+
+def test_piyasa_projedeki_eski_on_fiyat_bildirilir(sayfa):
+    """EPİAŞ kaydı kesinleşmiş, projede ön fiyat kalmış: fark yazılır, düğmeyle giderilir."""
+    bugun = datetime.now(epias.TR).date()
+    yarin = (bugun + timedelta(days=1)).isoformat()
+    ptf = {(bugun - timedelta(days=i)).isoformat(): [2000.0 + 7 * i] * 24 for i in range(60)}
+    epias._yaz({"ptf": ptf, "on_ptf": {yarin: [1000.0] * 24}})
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("epias_ptf");
+        u.degistir((p) => { p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ...v }; }); }"""
+    )
+    epias._yaz({"ptf": ptf | {yarin: [1300.0] * 24}})
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    ilk = sayfa.locator("#ptf-hafta tbody td").first
+    expect(ilk).to_have_text("1.000ön fiyat")
+    expect(sayfa.locator("#ptf-eski")).to_contain_text("yarının kesin fiyatı var")
+    sayfa.get_by_role("button", name="EPİAŞ fiyatını projeye al").click()
+    expect(ilk).to_have_text("1.300kesin")
+    expect(sayfa.locator("#ptf-eski")).to_have_count(0)
 
 
 @pytest.mark.parametrize("olay", ["durdur", "gecis"])

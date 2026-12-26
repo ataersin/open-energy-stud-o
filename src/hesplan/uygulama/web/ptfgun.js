@@ -31,7 +31,7 @@ export function saatKarti(simdi = trSaati()) {
 }
 
 // ---- Dün, bugün, yarın ----
-const gunBul = (p, g) => { if (!p) return null; const i = Math.round((Date.parse(g) - Date.parse(p.ilk_gun.slice(0, 10))) / 864e5), d = p.fiyat_tl_mwh; return i >= 0 && 24 * i + 24 <= d.length ? d.slice(24 * i, 24 * i + 24) : null; };
+export const gunBul = (p, g) => { if (!p) return null; const i = Math.round((Date.parse(g) - Date.parse(p.ilk_gun.slice(0, 10))) / 864e5), d = p.fiyat_tl_mwh; return i >= 0 && 24 * i + 24 <= d.length ? d.slice(24 * i, 24 * i + 24) : null; };
 // v: epias_goster; p: uydurma olmayan geçmiş veya null; yarin: { veri, durum, bant }
 export function gunKarti(v, p, yarin, dugmeler) {
   const bak = (g) => { const i = v.gunler.indexOf(g), d = i < 0 ? null : v.seriler.ptf.slice(24 * i, 24 * i + 24); return tam(d) ? d : gunBul(p, g); };

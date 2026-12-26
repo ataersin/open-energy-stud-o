@@ -9,6 +9,8 @@ ve SMF altta özetlenir.
 
 - Üstte günler, solda saatler; ilk gün yarındır. Yarının PTF'si açıklandıysa o sütunda tahmin değil açıklanan
   fiyat vardır. İtiraz süresi bitmemişse "ön fiyat" yazar, eminlik verilmez; planın fiyat kaynağında da belirtilir.
+- Yarının fiyatı hem projede hem EPİAŞ kaydında olabilir: kesin fiyat ön fiyata, ön fiyat tahmine üstündür; eşitlikte
+  projedeki geçerlidir. Projedeki geride kalmışsa ekran bunu yazar ve EPİAŞ fiyatını almayı önerir.
 - Fiyatlar, planların kullandığı tahminin aynısıdır (0055). Yük, rüzgâr ve güneş tahmini yalnız bilindiği günlere girer;
   bugün bu yalnız yarındır. Sonraki günler fiyat geçmişinden bulunur.
 
