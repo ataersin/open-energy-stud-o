@@ -21,6 +21,7 @@ from hesplan import (
     dinamik,
     finansman,
     fiyat,
+    fiyat_riski,
     fizibilite,
     formuller,
     gol,
@@ -31,22 +32,37 @@ from hesplan import (
     isletme,
     kot,
     masa,
+    mevsim_tahmini,
     oneri,
     risk,
     su_degeri,
     su_ozellikleri,
     tarama,
     taskin,
+    turbin_secimi,
     uzlastirma,
     yagis_akis,
     yagmur_kar,
 )
-from hesplan.iptal import Iptal, izle
+from hesplan.denetim import _sayi
+from hesplan.iptal import Iptal, Is, izle
 from hesplan.makine import TIPLER
 from hesplan.planlayici import CozumYok
 from hesplan.senaryo import SenaryoHatasi
 from hesplan.su_yolu import MALZEMELER, YEREL
-from hesplan.uygulama import cevrim_ici, depo, epias, gecmis, model, olcum, senaryolar
+from hesplan.uygulama import (
+    belge,
+    cevrim_ici,
+    depo,
+    epias,
+    gecmis,
+    guncelleme,
+    model,
+    olcum,
+    senaryolar,
+    tercihler,
+    veri_dosyasi,
+)
 
 gunluk = logging.getLogger(__name__)
 TURKIYE = timezone(timedelta(hours=3))
@@ -55,6 +71,26 @@ DOSYALAR = {
     "/uygulama.js": "text/javascript",
     "/sayioku.js": "text/javascript",
     "/kabuk.js": "text/javascript",
+    "/komutlar.js": "text/javascript",
+    "/sekmeler.js": "text/javascript",
+    "/grafikarac.js": "text/javascript",
+    "/izgara.js": "text/javascript",
+    "/rapor.js": "text/javascript",
+    "/cizelge.js": "text/javascript",
+    "/verial.js": "text/javascript",
+    "/alanbilgi.js": "text/javascript",
+    "/denetci.js": "text/javascript",
+    "/kilavuz.js": "text/javascript",
+    "/katman.js": "text/javascript",
+    "/olcu.js": "text/javascript",
+    "/dil.js": "text/javascript",
+    "/en.json": "application/json",
+    "/kosular.js": "text/javascript",
+    "/yenilikler.js": "text/javascript",
+    "/yenilikler.json": "application/json",
+    "/gunluk.js": "text/javascript",
+    "/simge.svg": "image/svg+xml",
+    "/tema.css": "text/css",
     "/gol.js": "text/javascript",
     "/gecmis.js": "text/javascript",
     "/ag.js": "text/javascript",
@@ -81,6 +117,7 @@ DOSYALAR = {
     "/neden.js": "text/javascript",
     "/suyolu.js": "text/javascript",
     "/dinamik.js": "text/javascript",
+    "/turbinsecim.js": "text/javascript",
     "/masa.js": "text/javascript",
     "/gip.js": "text/javascript",
     "/kotlar.js": "text/javascript",
@@ -90,6 +127,8 @@ DOSYALAR = {
     "/denge.js": "text/javascript",
     "/sudegeri.js": "text/javascript",
     "/yagmur.js": "text/javascript",
+    "/mevsim.js": "text/javascript",
+    "/fiyatriski.js": "text/javascript",
     "/yagisakis.js": "text/javascript",
     "/finans.js": "text/javascript",
     "/suozellik.js": "text/javascript",
@@ -174,9 +213,9 @@ def _disa_aktar(istek):
 _isler: dict[str, threading.Event] = {}
 
 
-def _isaret(kimlik: str) -> threading.Event:
+def _isaret(kimlik: str) -> Is:
     """İptal isteği hesaptan önce gelse de kaybolmasın diye işareti ilk gelen oluşturur."""
-    return _isler.setdefault(kimlik, threading.Event())
+    return _isler.setdefault(kimlik, Is())
 
 
 def _durdurulabilir(islem):
@@ -195,6 +234,12 @@ def _durdurulabilir(islem):
     return calis
 
 
+def _is_durumu(istek):
+    """Süren hesapta biten ve denenecek seçenek sayısı; sayılamayan hesapta toplam boştur."""
+    isi = _isler.get(istek["is"])
+    return {"biten": isi.biten if isi else 0, "toplam": isi.toplam if isi else None}
+
+
 def _belge_yaz(istek):
     """Ekranda hazırlanan raporu veya tabloyu projenin rapor klasörüne yazar."""
     yol = depo.belge_yaz(istek["proje_adi"], istek["ad"], istek["metin"])
@@ -206,9 +251,57 @@ def _belge_yaz(istek):
     return {"dosya": str(yol)}
 
 
+def _coz(metin: str) -> bytes:
+    try:
+        return base64.b64decode(metin, validate=True)
+    except ValueError:
+        raise SenaryoHatasi("Dosya okunamadı") from None
+
+
+def _goster(istek: dict, klasor) -> None:
+    if istek.get("goster"):
+        try:
+            depo.klasoru_goster(klasor)
+        except OSError:
+            gunluk.exception("Klasör gösterilemedi")
+
+
+def _belge(istek: dict) -> dict:
+    """Ekranlardan toplanan raporu veya tabloyu PDF ve Excel olarak yazar."""
+    ad = depo.dosya_adi(istek["ad"] + (f" - {istek['senaryo']}" if istek.get("senaryo") else ""))
+    klasor = depo.rapor_klasoru(istek["proje_adi"])
+    yollar = belge.yaz(istek["belge"], istek["bicimler"], klasor, ad)
+    _goster(istek, klasor)
+    return {"dosyalar": [str(y) for y in yollar]}
+
+
+def _cizim_yaz(istek: dict) -> dict:
+    yol = depo.cizim_yaz(istek["proje_adi"], istek["ad"], istek["uzanti"], _coz(istek["veri"]))
+    _goster(istek, yol.parent)
+    return {"dosya": str(yol)}
+
+
 def _akis(i):
     sicaklik = havza.sicaklik_tasi(i["sicaklik"], i["olcum_kotu"], i["hedef_kot"])
-    return havza.aylik_akis(i["yagis_mm"], sicaklik, i["enlem"], i["alan_km2"], i.get("boylam"))
+    noktalar = i.get("havza_noktalari")
+    if noktalar is not None:
+        if not isinstance(noktalar, list) or len(noktalar) > havza_verimi.EN_COK_NOKTA:
+            raise SenaryoHatasi("Yağış alanının noktaları okunamadı")
+        for n in noktalar:
+            if not isinstance(n, list) or len(n) != 2:
+                raise SenaryoHatasi("Yağış alanının noktaları okunamadı")
+            for x in n:
+                _sayi("Yağış alanının noktası", x)
+    return havza.aylik_akis(
+        i["yagis_mm"],
+        sicaklik,
+        i["enlem"],
+        i["alan_km2"],
+        i.get("boylam"),
+        noktalar,
+        i["hedef_kot"],
+        i.get("hucre_yagisi") is not False,
+    )
 
 
 def _havza_akisi(i: dict) -> float:
@@ -246,6 +339,19 @@ def _son_yillarin_havasi(enlem: float, boylam: float, bugun: date) -> dict:
     return cevrim_ici.gunluk_hava(enlem, boylam, ilk, bugun.isoformat())
 
 
+def _mevsim_tahmini(i: dict) -> dict:
+    """Kayıt verilmezse GloFAS'ın geçmişi alınır; projenin aylık akışına oranla kullanılır."""
+    if i.get("kayit"):
+        k = {"ilk": i["kayit"]["ilk"], "debi_m3s": i["kayit"]["debi_m3s"], "hucre": None}
+    else:
+        dun = date.fromisoformat(isletme.bugun()) - timedelta(days=1)
+        k = cevrim_ici.uzun_debi(i["enlem"], i["boylam"], i.get("beklenen_m3s"), dun)
+    return mevsim_tahmini.tahmin(date.fromisoformat(k["ilk"]), k["debi_m3s"]) | {
+        "hucre": k["hucre"],
+        "kayit_ilk": k["ilk"],
+    }
+
+
 def _yagmur_kar(i: dict) -> dict:
     hava = _son_yillarin_havasi(i["enlem"], i["boylam"], datetime.now(TURKIYE).date())
     return yagmur_kar.tahmin(i | {"gecmis": hava})
@@ -269,6 +375,7 @@ ISLEMLER = {
         "son": depo.otomatik_ac(),
         "bugun": isletme.bugun(),
         "motor": senaryolar.MOTOR,
+        "yapi": guncelleme.yapi(),
         "ozet_surumu": senaryolar.OZET_SURUMU,
         "tarama": tarama.PARAMETRELER,
         "formuller": formuller.kayitlar(),
@@ -279,7 +386,7 @@ ISLEMLER = {
         "finans": asdict(finansman.Kosullar()),
         "yekdem": finansman.YEKDEM,
         "kurallar": uzlastirma.kural_listesi(),
-        "turbinler": [[ad, *aralik] for ad, _, aralik in TIPLER.values() if aralik],
+        "turbinler": [[ad, *aralik, k] for k, (ad, _, aralik) in TIPLER.items() if aralik],
     },
     "projeler": lambda i: depo.listele(),
     "ornek": lambda i: depo.ornek_ac(i["kod"]),
@@ -291,6 +398,7 @@ ISLEMLER = {
     "yedekle": _yedekle,
     "yedek_geri_al": lambda i: gecmis.geri_al(i.get("dosya_adi"), i.get("veri_b64")),
     "denetle": lambda i: depo.denetle(i["proje"]),
+    "paylas": lambda i: depo.paylas(i["proje"], i["sonuclar"] is True, i["fiyatlar"] is True),
     "kaydet": lambda i: depo.kaydet(i["proje"], i.get("uzerine_yaz") is True, i.get("iz")),
     "otomatik": lambda i: depo.otomatik_kaydet(i["proje"]),
     "calistir": _durdurulabilir(lambda i: model.simulasyon(i["proje"], i.get("kaynaklar", []))),
@@ -300,6 +408,13 @@ ISLEMLER = {
     "tarama_kunyesi": lambda i: senaryolar.deneme_kunyesi(i["model"]),
     "tarama_dagilim": lambda i: tarama.dagilim(i["degerler"]),
     "iptal": lambda i: _isaret(i["is"]).set(),
+    "is_durumu": _is_durumu,
+    "guncelleme_bak": lambda i: guncelleme.bak(),
+    "guncelleme_indir": lambda i: guncelleme.indir(),
+    "guncelleme_durum": lambda i: guncelleme.durum(),
+    "guncelleme_kur": lambda i: guncelleme.kur(),
+    "tercihler": lambda i: tercihler.oku(),
+    "tercih_yaz": lambda i: tercihler.yaz(i["ad"], i["deger"]),
     "senaryo_farki": lambda i: senaryolar.farklar(i["once"], i["sonra"]),
     "ekonomi": lambda i: model.ekonomi_hesapla(i["proje"]),
     "makine": lambda i: model.makine_bilgisi(i["santral"]),
@@ -325,6 +440,10 @@ ISLEMLER = {
     "model_debisi": lambda i: cevrim_ici.model_debisi(
         i["enlem"], i["boylam"], i.get("beklenen_m3s")
     ),
+    "mevsim_tahmini": _mevsim_tahmini,
+    "yillik_taskinlar": lambda i: cevrim_ici.yillik_taskinlar(
+        i["enlem"], i["boylam"], i.get("beklenen_m3s")
+    ),
     "tamamla": lambda i: oneri.tamamla(i["yazilan"], i["yeni"] is True, i["kur_tl_usd"]),
     "start_gideri": lambda i: {"tl": oneri.start_gideri_tl(i["unite_mw"], i["kur_tl_usd"])},
     "ilk_yukseklik": lambda i: {
@@ -343,7 +462,7 @@ ISLEMLER = {
         i["enlem"], i["boylam"], i.get("beklenen_m3s"), i.get("hucre")
     ),
     "barajlar": lambda i: cevrim_ici.barajlar(i.get("kayitli") is True),
-    "fizibilite": fizibilite.fizibilite,
+    "fizibilite": _durdurulabilir(fizibilite.fizibilite),
     "finansman": finansman.santral_finansmani,
     "boru_egrisi": fizibilite.boru_egrisi,
     "su_ozellikleri": su_ozellikleri.incele,
@@ -364,9 +483,14 @@ ISLEMLER = {
     "gerceklesen": masa.gerceklesen,
     "bakim": masa.bakim,
     "belge_yaz": _belge_yaz,
+    "belge": _belge,
+    "cizim_yaz": _cizim_yaz,
+    "tablo_oku": lambda i: {"sayfalar": veri_dosyasi.oku(i["ad"], _coz(i["veri"]))},
     "dinamik": dinamik.dinamik,
     "turbin_ici": dinamik.turbin_ici,
-    "tasarim": fizibilite.tasarim,
+    "turbin_secimi": turbin_secimi.karsilastir,
+    "verim_tepesi": turbin_secimi.tepe,
+    "tasarim": _durdurulabilir(fizibilite.tasarim),
     "gecmis": lambda i: cevrim_ici.gecmis(i["enlem"], i["boylam"]),
     "risk": risk.risk,
     "dolma": risk.dolma,
@@ -377,7 +501,8 @@ ISLEMLER = {
     "akis_ayarla": yagis_akis.ayarla,
     "akis_duzeltme": _akis_duzeltme,
     "akis_tahmin": _akis_tahmin,
-    "takvim": lambda i: isletme.takvim(i, model.calistir),
+    "takvim": _durdurulabilir(lambda i: isletme.takvim(i, model.calistir)),
+    "fiyat_riski": _durdurulabilir(lambda i: fiyat_riski.fiyat_riski(i, model.calistir)),
     "csv": lambda i: model.csv_al(i["metin"]),
     "zamanlar": lambda i: model.zamanlar(i["baslangic"], i["adim_saat"], i["adet"]),
     "disa_aktar": _disa_aktar,
@@ -429,7 +554,7 @@ class _Istek(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
         )
         self.end_headers()
         self.wfile.write(govde)

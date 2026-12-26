@@ -1,5 +1,6 @@
 // Barajın yandan kesiti. Düşey ölçek gerçektir; yatay uzaklıklar şematiktir.
 import { h, s, sayi } from "./grafik.js";
+import { birimli } from "./olcu.js";
 
 let kimlik = 0;
 // d: {tip, yukseklik_m, ek_dusu_m, en_az_m, seviye_m, dusu_m, boru_boyu_m, boru_capi_m, mw, kv, km, debi (0-1), savak (bool), unite, yazi}
@@ -21,7 +22,7 @@ export function kesit(ilk) {
     const direk = (x, z, b) => s("g", { stroke: "#4b5a61", "stroke-width": 1.6, fill: "none" }, s("path", { d: `M${x - 9} ${z}L${x} ${z - b}L${x + 9} ${z}M${x - 6} ${z - b * 0.35}L${x + 5} ${z - b * 0.6}M${x + 6} ${z - b * 0.35}L${x - 5} ${z - b * 0.6}M${x - 15} ${z - b * 0.82}H${x + 15}M${x - 11} ${z - b * 0.66}H${x + 11}` }));
     const g = (ad, a, b) => s("linearGradient", { id: `${ad}-${no}`, x1: 0, y1: 0, x2: 0, y2: 1 }, s("stop", { offset: 0, "stop-color": a }), s("stop", { offset: 1, "stop-color": b }));
     const dol = (ad) => `url(#${ad}-${no})`;
-    svg.replaceChildren(
+    svg.replaceChildren(...[
       s("defs", {}, g("gok", "#d3e8f1", "#f4f8f6"), g("su", "#4fa9cb", "#125a7d"), g("kaya", "#a39a83", "#6f6856"), g("govde", beton ? "#e3e6e5" : "#c3ab7e", beton ? "#a9b1b1" : "#977f56"),
         s("pattern", { id: `tas-${no}`, width: 26, height: 18, patternUnits: "userSpaceOnUse" }, s("path", { d: "M3 5l4-2 3 3-3 2zM15 12l5-1 2 3-5 1z", fill: "#00000012" }))),
       s("rect", { width: 960, height: 380, fill: dol("gok") }),
@@ -67,9 +68,10 @@ export function kesit(ilk) {
         s("text", { x: 936, y: Math.max(su + 22, (su + kuyruk) / 2 - 30), "text-anchor": "end", class: "buyuk" }, `Düşü ${sayi(d.dusu_m, d.dusu_m < 20 ? 1 : 0)} m`),
         etiket((sol + sag) / 2, Math.min(372, dere + 28), `${beton ? "Beton" : "Dolgu"} gövde, ${sayi(H, H < 10 ? 1 : 0)} m`, "middle"),
         d.boru_boyu_m && etiket((sag + sx) / 2, Math.min(372, zemin + 32), `Boru ${sayi(d.boru_boyu_m)} m${d.boru_capi_m ? `, çap ${sayi(d.boru_capi_m, 1)} m` : ""}`, "middle"),
-        s("text", { x: sx + 32, y: by - 66, "text-anchor": "middle", class: "buyuk" }, d.yazi?.[0] ?? (d.mw < 1 ? `${sayi(1000 * d.mw)} kW` : `${sayi(d.mw, d.mw < 10 ? 1 : 0)} MW`)),
+        s("text", { x: sx + 32, y: by - 66, "text-anchor": "middle", class: "buyuk" }, d.yazi?.[0] ?? (d.mw < 1 ? `${sayi(1000 * d.mw)} kW` : `${birimli(d.mw, "MW", d.mw < 10 ? 1 : 0)}`)),
         etiket(952, zemin + 32 > 372 ? 372 : zemin + 32, d.kv ? `${sayi(d.kv, d.kv % 1 ? 1 : 0)} kV hat, ${sayi(d.km ?? 0)} km` : "", "end"),
-        d.yazi?.[1] && etiket(bas - 26, su - 8, d.yazi[1], "end")));
+        d.yazi?.[1] && etiket(bas - 26, su - 8, d.yazi[1], "end")),
+    ].flat(Infinity).filter(Boolean));
   };
   ciz(ilk);
   return { el: h("div", { class: "kesit-kap" }, svg), guncelle: ciz };

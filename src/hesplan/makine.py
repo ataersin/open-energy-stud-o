@@ -20,7 +20,7 @@ from hesplan.uniteler import (
     toplam_debi_m3s,
     uniteleri_denetle,
 )
-from hesplan.verim import TIPLER, egri_denetle, goreli_verim
+from hesplan.verim import DUSU_ETKISI, TIPLER, dusulu_verim, egri_denetle, goreli_verim
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,7 @@ class Makine:
         None  # farklı üniteler; varsa yukarıdaki ünite alanlarının yerine
     )
     dere: Dere | None = None  # santral çıkışı; varsa kuyruksuyunun yükselmesi düşüden iner
+    dusuye_gore_verim: bool = False  # düşü tasarımdan ayrılınca verim değişsin (eş üniteler)
     rampa_m3s_saat: float | None = (
         None  # çalışan ünitelerin en az debisinin üstündeki suyun saatte en çok değişimi
     )
@@ -75,6 +76,8 @@ class Makine:
             _sayi("rampa_m3s_saat", self.rampa_m3s_saat)
             if self.rampa_m3s_saat <= 0:
                 raise SenaryoHatasi(f"rampa_m3s_saat pozitif olmalı: {self.rampa_m3s_saat}")
+        if not isinstance(self.dusuye_gore_verim, bool):
+            raise SenaryoHatasi("dusuye_gore_verim doğru veya yanlış olmalı")
         if self.turbin_tipi not in TIPLER:
             raise SenaryoHatasi(
                 f"turbin_tipi şunlardan biri olmalı: {', '.join(TIPLER)}. "
@@ -161,12 +164,20 @@ class Makine:
             en_az = unite * self.en_az_debi_orani * tam_debi_m3s / self.unite_sayisi
         return turbin_m3s - en_az
 
-    def goreli_verim(self, oran: float, dusu_m: float) -> float:
-        """Ünite debisinin tam debiye oranı için verimin en yüksek verime oranı."""
+    def goreli_verim(self, oran: float, dusu_m: float, gercek_m: float | None = None) -> float:
+        """Ünite debisinin tam debiye oranı için verimin en yüksek verime oranı. dusu_m tasarım düşüsü,
+        gercek_m o andaki düşüdür (ikisi de boru kaybından önce); yalnız dusuye_gore_verim açıksa kullanılır."""
         oran = min(1.0, oran)
         # Aşınmış kanat kısmi yükte daha çok kaybettirir: %25 yükte tam yüktekinin iki katı
         asinma = self.asinma_kaybi_orani * (1 + (1 - oran) / 0.75)
+        if self.dusuye_gore_verim and gercek_m is not None:
+            return dusulu_verim(self, oran, gercek_m, dusu_m) * (1 - asinma)
         return goreli_verim(self, oran, dusu_m) * (1 - asinma)
+
+    def dusu_carpani(self, dusu, tasarim_m: float):
+        """Düşü tasarımdan ayrılınca en yüksek verimin çarpanı. dusu: sayı veya dizi."""
+        k = DUSU_ETKISI.get(self.turbin_tipi, 0) if self.dusuye_gore_verim else 0
+        return 1 - k * ((tasarim_m / dusu) ** 0.5 - 1) ** 2
 
     def adim_sayisi(self, saat: float, adim_saat: float) -> int:
         """En az sürenin adım karşılığı; adıma sığmazsa yukarı yuvarlanır."""
@@ -291,5 +302,5 @@ def dusu_ve_verim(
     tam = santral.turbin_maks_m3s
     dusu = brut - (makine.dusu_kaybi(debi_m3s, tam) if debi_m3s > 0 else 0.0)
     oran = debi_m3s / unite / (tam / makine.unite_sayisi)
-    verim = santral.satis_verimi * makine.goreli_verim(oran, santral.net_dusu_m)
+    verim = santral.satis_verimi * makine.goreli_verim(oran, santral.net_dusu_m, brut)
     return dusu, min(1.0, verim * makine.su_agirligi_orani)

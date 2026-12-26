@@ -1,10 +1,11 @@
 // Haritadaki barajın gölü: nasıl bulunduğu, ara seviyeler, dolma süresi ve buharlaşma. Kurallar: docs/kararlar/0043-gol.md
 import { h, sayi, egri, RENK, aylar } from "./grafik.js";
+import { birimli } from "./olcu.js";
 
 const AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const YIL = [["kurak", "Kurak yıllar (%30 az su)", RENK.turuncu], ["olagan", "Olağan yıllar", RENK.mavi], ["sulu", "Sulu yıllar (%30 çok su)", RENK.koyu]];
 const not = (m) => h("p", { class: "not" }, m);
-const hacimYaz = (v) => `${sayi(v, v < 1 ? 2 : v < 100 ? 1 : 0)} hm³`, alanYaz = (a) => `${sayi(a, a < 10 ? 2 : 1)} km²`;
+const hacimYaz = (v) => `${birimli(v, "hm³", v < 1 ? 2 : v < 100 ? 1 : 0)}`, alanYaz = (a) => `${sayi(a, a < 10 ? 2 : 1)} km²`;
 const sureYaz = (ay) => ay == null ? "10 yılda dolmuyor" : ay < 1 ? `${sayi(Math.max(1, ay * 30))} gün` : ay < 24 ? `${sayi(ay, ay < 10 ? 1 : 0)} ay` : `${sayi(ay / 12, 1)} yıl`;
 
 // Dolma ve buharlaşma hesabının girdisi; akış veya yağış yoksa null

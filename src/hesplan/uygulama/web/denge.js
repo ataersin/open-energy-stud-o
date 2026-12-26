@@ -1,6 +1,7 @@
 // Denge bacası ekranı ve su darbesinin hareketli çizimi. Kurallar: docs/kararlar/0023-denge-bacasi.md
 import { egri, h, RENK, sayi } from "./grafik.js";
 import { baslik, bilgi, boruOner, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
+import { birimli } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -55,7 +56,7 @@ function bacaCizimi(r, brut) {
       const L = 14 * q / qm, x = 185 + i * 48; if (Math.abs(L) < 1) continue; const s = Math.sign(L);
       k.strokeStyle = "#fff"; k.lineWidth = 2; k.beginPath(); k.moveTo(x - L, ty + 9); k.lineTo(x + L, ty + 9); k.moveTo(x + L - 5 * s, ty + 5); k.lineTo(x + L, ty + 9); k.lineTo(x + L - 5 * s, ty + 13); k.stroke();
     }
-    yaz(k, "Göl", 12, y(0) + 20, "left", true); yaz(k, "Denge bacası", bx + bw + 10, y(ust) + 12, "left", true); yaz(k, `Seviye ${z >= 0 ? "+" : ""}${sayi(z, 1)} m`, bx + bw + 10, y(ust) + 30); yaz(k, `Tünel ${sayi(q, 1)} m³/s${q < -0.05 ? ", göle geri akıyor" : ""}`, 330, ty + 38, "center"); yaz(k, "Santral", 815, BOY - 50, "center");
+    yaz(k, "Göl", 12, y(0) + 20, "left", true); yaz(k, "Denge bacası", bx + bw + 10, y(ust) + 12, "left", true); yaz(k, `Seviye ${z >= 0 ? "+" : ""}${sayi(z, 1)} m`, bx + bw + 10, y(ust) + 30); yaz(k, `Tünel ${birimli(q, "m³/s", 1)}${q < -0.05 ? ", göle geri akıyor" : ""}`, 330, ty + 38, "center"); yaz(k, "Santral", 815, BOY - 50, "center");
   });
 }
 

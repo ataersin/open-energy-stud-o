@@ -9,4 +9,5 @@ build/
 *.spec
 src/hesplan/uygulama/web/barajlar.json
 src/hesplan/yapi.txt
+src/hesplan/surum.json
 src/hesplan/uygulama/web/akarsular.json

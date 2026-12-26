@@ -10,9 +10,9 @@ from datetime import timedelta
 
 import numpy as np
 from scipy import sparse
-from scipy.optimize import linprog
 
-from hesplan import fiyat, su_yolu
+from hesplan import fiyat, iptal, su_yolu
+from hesplan.cozucu import linprog
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.ekonomi import Proje, degerlendir, karlilik
 from hesplan.gunluk_akis import AY, AY_SON, ay_ici_degisim, gunlere_dagit, yil_paylari
@@ -75,6 +75,9 @@ def _aydan_gune(a: np.ndarray) -> np.ndarray:
     return y * np.divide(a, toplam, out=np.zeros(12), where=toplam > 0)[AY]
 
 
+HAFTA_SONU_EN_AZ_GUN = 56  # daha kısa geçmişte hafta sonu farkı güvenilmez
+
+
 def yil_fiyati(ptf: dict | None, ortalama_tl_mwh: float | None) -> tuple[np.ndarray, str]:
     """Ocaktan başlayan 365 x 24 fiyat ve kaynağı."""
     ornek = not ptf
@@ -84,6 +87,9 @@ def yil_fiyati(ptf: dict | None, ortalama_tl_mwh: float | None) -> tuple[np.ndar
         ptf = fiyat.sentetik_gecmis()
     g = fiyat.gecmis_kur(ptf)
     ay_saat, hepsi = np.zeros((12, 24)), np.asarray(g.fiyat)
+    oran = None if ornek else _gun_tipi_orani(g)
+    if oran is not None:  # ayın düzeyi, içindeki hafta sonu sayısından etkilenmesin
+        hepsi = hepsi / oran[0][oran[1]]
     ilk = g.son.date() - timedelta(days=len(hepsi))  # g.son, son günün ertesi
     aylar = np.array([(ilk + timedelta(days=i)).month - 1 for i in range(len(hepsi))])
     for ay in range(12):
@@ -101,7 +107,24 @@ def yil_fiyati(ptf: dict | None, ortalama_tl_mwh: float | None) -> tuple[np.ndar
             ay_saat = ay_saat * ortalama_tl_mwh / ort
         kaynak += ", yazılan ortalamaya ölçeklenmiş"
     # Aydan aya sıçramasın: her saatin fiyatı ay ortaları arasında yumuşak geçer
-    return np.column_stack([_aydan_gune(ay_saat[:, s]) for s in range(24)]), kaynak
+    yil = np.column_stack([_aydan_gune(ay_saat[:, s]) for s in range(24)])
+    if oran is None:
+        return yil, kaynak
+    haftanin_gunu = (3 + np.arange(365)) % 7  # 2026 gibi perşembe başlar
+    yil *= oran[0][np.maximum(0, haftanin_gunu - 4)]
+    return yil, kaynak + "; hafta içi, cumartesi ve pazar farkıyla"
+
+
+def _gun_tipi_orani(g: fiyat.Gecmis) -> tuple[np.ndarray, np.ndarray] | None:
+    """Hafta içi, cumartesi ve pazar saatlerinin (3 x 24) ortalama haftaya oranı ve günlerin tipi."""
+    tip = fiyat._gun_tipi(g.ilk_gun, len(g.fiyat))
+    if len(tip) < HAFTA_SONU_EN_AZ_GUN or any((tip == k).sum() < 4 for k in range(3)):
+        return None
+    tipik = np.array([g.fiyat[tip == k].mean(axis=0) for k in range(3)])
+    hafta = (5 * tipik[0] + tipik[1] + tipik[2]) / 7
+    # Sıfıra yakın saatte oran anlamsız büyür; orada bütün günler aynı sayılır
+    var = hafta > 0.1 * max(float(hafta.mean()), 1e-9)
+    return np.where(var, np.clip(tipik / np.where(var, hafta, 1), 0.1, 3), 1.0), tip
 
 
 def govde_hacmi_m3(
@@ -257,6 +280,7 @@ def _yil_plani(
         ust = np.clip(tavan - taban, 0, genislik).ravel()
         ust_savak = np.full(n, np.inf if savak_maks is None else savak_maks)
         for yontem in ("highs-ds", "highs-ipm"):  # çok büyük gölde ilki sayısal zorluğa takılabilir
+            iptal.denetle()
             r = linprog(
                 -np.r_[(egim * fiyat).ravel(), np.zeros(n), hacim_degeri],
                 A_eq=esitlik,
@@ -840,7 +864,9 @@ def tasarim(g: dict) -> dict:
             p = normal if kat == 1 and h is egri_dusu else plan(kat, h)
             return [float(x.sum()) for x in _aylik(p, egri.uret(p))]
 
-        return normal | {"carpan": _yil_carpani(yillar, uretim)}
+        carpan = _yil_carpani(yillar, uretim)
+        iptal.ilerle()
+        return normal | {"carpan": carpan}
 
     def npv(debi, cap, plan, o2, g2):
         egri = _guc(o2, debi, cap, g2)
@@ -869,12 +895,15 @@ def tasarim(g: dict) -> dict:
     ort = float(akis.mean())
     if g.get("yer"):  # yalnız yere göre öneri: yükseklik ve güç birlikte
         debiler = sorted({_yuvarla(ort * x) for x in (0.7, 1, 1.6, 2.5)})
+        iptal.basla(len(debiler) * (5 if (g.get("baraj") or {}).get("egri") else 7))
         return {"yer": _yer_tara(g, o, planla, npv, debiler), "ortalama_m3s": ort}
     debiler = {_yuvarla(ort * x) for x in (0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4)}
     debiler = sorted({d for d in debiler if abs(d / o["debi"] - 1) > 0.05} | {o["debi"]})
     # Kayıp her debide şimdiki boruda olduğu kadar alınır; güç sonra gerçek çapla hesaplanır
     kayip, dusu = _kayip(o, o["debi"], o["cap"]), g.get("dusu_egrisi")
     planlar = {}
+    kesin_yil = len(yillar) > 1  # kurak ve sulu yıl da adayın kendi eğrisi ve düşüsüyle çözülür
+    iptal.basla(len(debiler) + TAM_ADAY + kesin_yil + 8 * bool((g.get("baraj") or {}).get("egri")))
     for d in debiler:
         # Borudaki hız değişmesin diye çap debinin kareköküyle büyür
         cap = o["cap"] and o["cap"] * math.sqrt(d / o["debi"])
@@ -903,7 +932,6 @@ def tasarim(g: dict) -> dict:
         ]
     if not noktalar:
         raise SenaryoHatasi("Denenen hiçbir boyutta üretim çıkmadı")
-    kesin_yil = len(yillar) > 1  # kurak ve sulu yıl da adayın kendi eğrisi ve düşüsüyle çözülür
 
     def tam_coz(d, c):
         plan = planla(d, _guc(o, d, c, g), _kayip(o, d, c), g["rezervuar"], dusu, tam=True)

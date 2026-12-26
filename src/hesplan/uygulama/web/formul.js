@@ -9,7 +9,7 @@ export function bagla(uygulama) { u = uygulama; }
 
 const TUR = { olcum: "Ölçüm", tahmin: "Tahmin", varsayim: "Varsayım", sentetik: "Sentetik", girdi: "Girdi", hesap: "Hesap", sabit: "Sabit" };
 const deger = (x) => x == null ? "kullanılmadı" : x === 0 ? "0" : Math.abs(x) < 1e-3 ? x.toPrecision(3).replace(".", ",") : sayi(x, Math.max(0, 5 - String(Math.trunc(Math.abs(x))).length)).replace(/(,\d*?)0+$/, "$1").replace(/,$/, "");
-const simge = (x) => x.split(/_(\p{L}+)/u).map((p, j) => j % 2 ? h("sub", {}, p) : p);  // Q_g: alt simge
+export const simge = (x) => x.split(/_(\p{L}+)/u).map((p, j) => j % 2 ? h("sub", {}, p) : p);  // Q_g: alt simge
 const enKazancli = (g) => g.reduce((a, x, k) => x > g[a] ? k : a, 0);
 const kaynakTuru = (tur, kaynaklar) => tur === "fiyat" ? kaynaklar.find((k) => ["Fiyat", "PTF"].includes(k[1]))?.[0] ?? "girdi" : tur === "su" ? kaynaklar.find((k) => k[1].startsWith("Gelen su"))?.[0] ?? "girdi" : tur;
 

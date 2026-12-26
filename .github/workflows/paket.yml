@@ -27,10 +27,14 @@ jobs:
         run: uv run --no-project --with pyarrow==27.* --with shapely==2.* python -X utf8 paket/baraj_listesi.py
       - name: Hesap kodunun parmak izini yaz
         run: uv run python -X utf8 -c "import pathlib; from hesplan.uygulama.senaryolar import MOTOR; pathlib.Path('src/hesplan/yapi.txt').write_text(MOTOR['parmak_izi'], encoding='utf-8')"
+      - name: Sürüm bilgisini yaz
+        run: >-
+          uv run python -X utf8 -c "import json, os, pathlib, datetime; pathlib.Path('src/hesplan/surum.json').write_text(json.dumps({'yapi': os.environ['GITHUB_SHA'], 'no': int(os.environ['GITHUB_RUN_NUMBER']), 'tarih': datetime.date.today().isoformat()}), encoding='utf-8')"
       - name: Uygulamayı paketle
         run: >
           uv run --with pyinstaller==6.* pyinstaller --noconfirm --windowed --name HES-Planlayici
           --icon paket/simge.ico --collect-data hesplan --copy-metadata hesplan
+          --collect-data reportlab --hidden-import openpyxl
           --add-data "ornekler;hesplan/ornekler" paket/baslat.py
       - name: Kurulum dosyasını yap
         shell: pwsh
@@ -84,12 +88,24 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: src/hesplan/uygulama/web
       - uses: actions/download-artifact@v4
         with:
           path: dosyalar
           merge-multiple: true
+      - name: Sürüm notunu yaz
+        run: |
+          python3 - <<'SON' > notlar.md
+          import json
+          ilk = json.load(open("src/hesplan/uygulama/web/yenilikler.json", encoding="utf-8"))[0]
+          print(f"## {ilk['baslik']}\n")
+          print("\n".join(f"- {x}" for x in ilk["maddeler"]))
+          print("\nİndirmek için HES-Planlayici-Kurulum.exe dosyasına tıklayın. Dosya imzalı değildir. Araştırma ve eğitim içindir.")
+          SON
       - run: |
           gh release delete deneme --yes --cleanup-tag || true
           gh release create deneme dosyalar/HES-Planlayici-Kurulum.exe dosyalar/ekran.png \
             --prerelease --target "$GITHUB_SHA" --title "Deneme sürümü" \
-            --notes "Geliştirme dalının son hâli. İndirmek için HES-Planlayici-Kurulum.exe dosyasına tıklayın. Dosya imzalı değildir. Araştırma ve eğitim içindir."
+            --notes-file notlar.md

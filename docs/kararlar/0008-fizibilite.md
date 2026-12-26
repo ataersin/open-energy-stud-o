@@ -13,7 +13,9 @@ Menü, bir şirketin yaptığı işlerin sırasını izler: saha, tesis, karar, 
   verimi ve boru kaybı her debide ayrıdır. Türbin seçilmemişse güç = 9,81 x debi x (düşü - tam debide boru
   kaybı) x verim x (1 - iletim kaybı) / 1000 MW.
 - Fiyat: PTF geçmişinin ay ve saat ortalamaları. Geçmiş yoksa uydurma bir gün içi biçim, kullanıcının
-  yazdığı ortalamaya ölçeklenir. Plan fiyatı ve suyu önceden bildiği için gelir bir oranla (başta %85) düşürülür.
+  yazdığı ortalamaya ölçeklenir. En az 56 günlük geçmiş varsa hafta içi, cumartesi (arife) ve pazar (tatil) saatlerinin
+  oranı da uygulanır (2026-12-25); bir ayın düzeyi içindeki tatil ve hafta sonu sayısından etkilenmez, yıl perşembe başlar, resmî tatiller yıla konmaz. Oran bütün
+  yıl aynıdır. Gölü olan santral suyu pahalı günlere kaydırabildiği için geliri artar, gölsüzünki hemen hemen aynı kalır. Plan fiyatı ve suyu önceden bildiği için gelir bir oranla (başta %85) düşürülür.
 - Can suyu: ortalama akışın %10'u; akış azsa gelenin tamamı. Türbinden geçip geçmediği ve savak kapasitesi
   saatlik plandaki gibi uygulanır; savak yetmiyorsa sayı verilmez, nedeni yazılır.
 

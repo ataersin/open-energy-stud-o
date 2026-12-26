@@ -16,7 +16,7 @@ SURUM = 2
 OZET_SURUMU = 1  # özetin kapsamı değişirse artar; başka sürümdeki kayıt yeniden çözülmelidir
 BAZ = "baz"
 # Etkin senaryonun girdisi olmayan, bütün projeye ait alanlar
-ORTAK_ALANLAR = {"surum", "ad", "yol", "calismalar", "senaryolar", "senaryo"}
+ORTAK_ALANLAR = {"surum", "ad", "yol", "calismalar", "senaryolar", "senaryo", "kosular"}
 MODEL_ALANLARI = ("ad", "baslangic", "adim_saat", "fiyat_tl_mwh", "santraller")
 HESAP_DISI = {"cli.py", "rapor.py", "kaskat_rapor.py", "ekonomi_rapor.py", "__init__.py"}
 

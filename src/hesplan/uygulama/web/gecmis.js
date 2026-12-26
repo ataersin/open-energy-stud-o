@@ -3,11 +3,12 @@
 import { baslik, kart, not } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 import { farkMetni } from "./senaryo.js";
+import { birimli } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
 const zamanYaz = (no) => `${no.slice(8, 10)}.${no.slice(5, 7)}.${no.slice(0, 4)} ${no.slice(11, 13)}:${no.slice(14, 16)}`;
-const ozetYaz = (o) => o ? `${o.santral} santral, göl ${sayi(o.hacim_hm3, 1)} hm³, türbin ${sayi(o.turbin_m3s, 1)} m³/s, ${o.senaryo} senaryo, ${o.simulasyon} simülasyon` : "okunamıyor";
+const ozetYaz = (o) => o ? `${o.santral} santral, göl ${birimli(o.hacim_hm3, "hm³", 1)}, türbin ${birimli(o.turbin_m3s, "m³/s", 1)}, ${o.senaryo} senaryo, ${o.simulasyon} simülasyon` : "okunamıyor";
 const boyutYaz = (b) => b < 1e6 ? `${sayi(Math.max(1, b / 1000), 0)} KB` : `${sayi(b / 1e6, 1)} MB`;
 const DURUM = { geldi: "geri geldi", ayni: "zaten aynısı var, dokunulmadı", okunamadi: "yedekte okunamadı, atlandı" };
 

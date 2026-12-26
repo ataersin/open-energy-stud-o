@@ -88,3 +88,9 @@ def test_hatali_girdi():
         t.deneme(girdi(cn=120))
     with pytest.raises(SenaryoHatasi, match="Hava payı"):
         t.deneme(girdi(hava_payi_m=4))
+
+
+def test_hic_emmeyen_arazide_yagisin_hepsi_akar():
+    """CN = 100: 100 km2'ye düşen 100 mm yağış 10 hm3'tür; taban akışı sıfır."""
+    assert t.akisa_gecen([0, 25, 100], 100).tolist() == [0, 25, 100]
+    assert t.deneme(girdi(cn=100, taban_m3s=0))["gelen_hm3"] == pytest.approx(10, rel=0.005)

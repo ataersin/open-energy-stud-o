@@ -15,6 +15,8 @@ TIPLER = {
     "ozel": ("Kendi eğrim", 0.40, None),
     "sabit": ("Sabit verim", 0.0, None),
 }
+# Düşü tasarımdan ayrılınca verim kaybı: k (sqrt(Hd/H) - 1)^2. Kaynaklar: docs/kararlar/0051
+DUSU_ETKISI = {"francis": 3.6, "kaplan": 1.9, "uskur": 1.9, "pelton": 1.0, "capraz": 1.0}
 
 
 def egri_denetle(egri) -> tuple[tuple[float, float], ...]:
@@ -63,6 +65,18 @@ def goreli_verim(makine, x: float, dusu_m: float) -> float:
     else:  # çapraz akışlı; bağıntı mutlak verim verir, en yükseği 0,79
         eta = (0.79 - 0.15 * (1 - x) - 1.37 * (1 - x) ** 14) / 0.79
     return max(0.0, eta)
+
+
+def dusulu_verim(makine, x: float, dusu_m: float, tasarim_m: float) -> float:
+    """Tasarımdan farklı düşüde göreli verim. Devir sabit olduğundan en verimli debi düşünün
+    kareköküyle kayar, tepe de alçalır. Eğrisi elle yazılan veya sabit verimli türbinde etki yoktur."""
+    k = DUSU_ETKISI.get(makine.turbin_tipi)
+    if k is None or dusu_m <= 0:
+        return goreli_verim(makine, x, tasarim_m)
+    r = math.sqrt(tasarim_m / dusu_m)
+    acik = max(1.0, x * r)  # düşük düşüde kanat tam açıkken geçebilenden fazlası güç vermez
+    tepe = max(0.0, 1 - k * (r - 1) ** 2)
+    return goreli_verim(makine, min(1.0, x * r), tasarim_m) * tepe / acik
 
 
 def ara_deger(noktalar, x: float) -> float:

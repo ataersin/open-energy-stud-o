@@ -1,0 +1,58 @@
+[
+  {
+    "baslik": "25 Aralık 2026: türbin, taşkın ve risk",
+    "maddeler": [
+      "Türbin seçimi: düşü ve debiye uyan tiplerin haritası, yıllık üretimlerinin karşılaştırması ve verim tepesi",
+      "Taşkın ve savak: Q100 ve Q1000 yağıştan veya ölçülmüş yıllık en büyük debilerden; dört dağılım ve %90 aralık yan yana",
+      "Kapaklı savak, açılmayan kapak, dipsavak ve taşkın başında boş göl payı",
+      "Mevsim su tahmini: gelecek altı ayın gelen suyu, aralığı ve geçmişte ölçülen becerisiyle",
+      "Fiyat riski: fiyat tahmini tutmazsa planın geliri, fiyatı bilmemenin bedeli ve hangi saatlerin sağlam olduğu",
+      "Kârlılık ve suyun değeri: hafta sonu fiyat farkı yıllık hesaba girdi; gölü olan santral suyu pahalı günlere kaydırır"
+    ]
+  },
+  {
+    "baslik": "25 Aralık 2026: denetim, kılavuz, birim ve dil",
+    "maddeler": [
+      "Model denetimi: eksik, çelişen veya alışılmadık girdiler tek listede; her satır ilgili ekrana götürür",
+      "Kılavuz ve formüller (F1); her girişin yanında ne olduğunu ve alışılmış aralığını anlatan \"?\"",
+      "Birimler: m³/s veya L/s, hm³ veya bin m³, MW veya kW, TL veya USD (Görünüm, Birimler ve dil)",
+      "İngilizce görünüm; uzun açıklamalar ve kılavuz şimdilik Türkçe",
+      "Haritada katman paneli ve ölçek; senaryoların grafikleri yan yana",
+      "Baraj kesiti çiziminde eksik kalan göl çizgileri, türbin çarkı ve ölçüler düzeldi"
+    ]
+  },
+  {
+    "baslik": "25 Aralık 2026: rapor, veri ve grafikler",
+    "maddeler": [
+      "Kapaklı, içindekiler sayfalı PDF raporu ve gerçek sayılı, grafikli Excel dosyası; bölümleri siz seçersiniz (Ctrl+P)",
+      "Excel ve CSV'den veri alma: aylık ve günlük akış, göl eğrisi, türbin verimi, saatlik fiyat ve su",
+      "Sonuç grafikleri ekranı: istediğiniz seriler iki düşey eksende, imleçle okuma ve dönem yakınlaştırma",
+      "Her grafikte büyütme, sürükleyerek yakınlaştırma, PNG, SVG ve Excel'e aktarma",
+      "Tablolarda sıralama, süzme, kopyalama ve Excel'e yazma; girişlere Excel'den yapıştırma"
+    ]
+  },
+  {
+    "baslik": "25 Aralık 2026: mühendislik arayüzü",
+    "maddeler": [
+      "Üst menü, araç çubuğu, klavye kısayolları ve komut arama (Ctrl+K)",
+      "Koyu ve açık tema, daha sık ve sade görünüm",
+      "Açık ekranlar sekmelerde durur; iki ekran yan yana açılır (F6)",
+      "Geri alınan değişiklik yinelenir (Ctrl+Y)",
+      "Her ekranın üstünde kurulu güç, göl, üretim, gelir ve NPV",
+      "Altta işlem kaydı; süren hesabın süresi ve durdurma",
+      "Çalıştırma geçmişi: eski sonucun girdilerine dönme ve iki çalıştırmayı karşılaştırma",
+      "Hazır santral şablonları ve son projeler",
+      "Projeyi tek dosya olarak paylaşma, dosyayı pencereye sürükleyip açma",
+      "Yeni sürümü uygulamanın içinden indirip kurma",
+      "Gelen debi hesabı yayımlanmış ölçümlerle sınandı ve düzeltildi"
+    ]
+  },
+  {
+    "baslik": "25 Aralık 2026: göl, yağmur ve fiyat",
+    "maddeler": [
+      "Yağmur ve kar modeli, PTF tahmin tablosu",
+      "Gölün dolma süresi, buharlaşması ve seviyesi",
+      "Proje geçmişi ve bütün projelerin yedeği"
+    ]
+  }
+]

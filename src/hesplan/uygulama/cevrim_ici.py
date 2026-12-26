@@ -308,6 +308,63 @@ def debi_coz(veri: dict) -> dict:
     }
 
 
+TASKIN_ILK_YIL = 1984  # GloFAS geçmişinin başı
+
+
+@lru_cache(maxsize=16)
+def yillik_taskinlar(enlem: float, boylam: float, beklenen_m3s: float | None = None) -> dict:
+    """Her tam yılın en büyük günlük debisi: GloFAS modeli, ölçüm değildir."""
+    hucre, son = akarsu_hucresi(enlem, boylam, beklenen_m3s), datetime.now(UTC).year - 1
+    sorgu = urllib.parse.urlencode(
+        {
+            "latitude": round(hucre["enlem"], 4),
+            "longitude": round(hucre["boylam"], 4),
+            "daily": "river_discharge",
+            "start_date": f"{TASKIN_ILK_YIL}-01-01",
+            "end_date": f"{son}-12-31",
+        }
+    )
+    return yillik_enbuyuk(json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS taşkın"))) | {"hucre": hucre}
+
+
+def uzun_debi(enlem: float, boylam: float, beklenen_m3s: float | None, dun: date) -> dict:
+    """GloFAS'ın bütün günlük geçmişi, düne kadar: {ilk, debi_m3s, hucre}."""
+    hucre = akarsu_hucresi(enlem, boylam, beklenen_m3s)
+    sorgu = urllib.parse.urlencode(
+        {
+            "latitude": round(hucre["enlem"], 4),
+            "longitude": round(hucre["boylam"], 4),
+            "daily": "river_discharge",
+            "start_date": f"{TASKIN_ILK_YIL}-01-01",
+            "end_date": dun.isoformat(),
+        }
+    )
+    veri = json.loads(_getir(f"{DEBI}?{sorgu}", "GloFAS geçmişi"))
+    try:
+        gunler, debi = veri["daily"]["time"], veri["daily"]["river_discharge"]
+        dolu = [k for k, q in enumerate(debi) if q is not None]
+        if len(gunler) != len(debi) or not dolu:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise SenaryoHatasi("GloFAS'ta bu yer için günlük debi yok") from None
+    return {"ilk": gunler[dolu[0]], "debi_m3s": debi[dolu[0] : dolu[-1] + 1], "hucre": hucre}
+
+
+def yillik_enbuyuk(veri: dict) -> dict:
+    """Günlük debilerden yılın en büyüğü. 330 günden az verisi olan yıl alınmaz, taşkını eksik gün gizleyebilir."""
+    yillar = {}
+    try:
+        for gun, q in zip(veri["daily"]["time"], veri["daily"]["river_discharge"], strict=True):
+            if q is not None:
+                yillar.setdefault(int(gun[:4]), []).append(q)
+    except (KeyError, TypeError, ValueError):
+        raise SenaryoHatasi("GloFAS beklenen biçimde yanıt vermedi") from None
+    dolu = {y: max(q) for y, q in sorted(yillar.items()) if len(q) >= 330 and max(q) > 0}
+    if len(dolu) < 10:
+        raise SenaryoHatasi("GloFAS'ta bu yer için en az 10 yıllık debi yok")
+    return {"yillar": list(dolu), "yillik_m3s": list(dolu.values())}
+
+
 def hava_tahmini(enlem: float, boylam: float) -> dict:
     """Son 7 gün ve gelecek 16 gün: günlük yağış (mm), sıcaklık. Open-Meteo üzerinden üç merkez.
 

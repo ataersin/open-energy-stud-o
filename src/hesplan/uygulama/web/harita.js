@@ -1,11 +1,13 @@
 // Harita ekranı: araziyi gösterir, baraj kurdurur, bulunanları santral modeline çevirir.
 // Kurallar: docs/kararlar/0007-harita.md
-import { boylamOf, enlemOf, kabartma, pikselBoyu, pikselX, pikselY } from "./arazi.js";
+import { alanOrnekleri, boylamOf, enlemOf, kabartma, pikselBoyu, pikselX, pikselY } from "./arazi.js";
 import { h, sayi } from "./grafik.js";
 import { golKarti, dolumGirdisi } from "./gol.js";
+import * as katman from "./katman.js";
 import { ucBoyut } from "./uc_boyut.js";
 import { sayiUyarisi } from "./sayioku.js";
 import { seriIzi } from "./ekranlar.js";
+import { birimli, birimi, basligi, olcuDeger } from "./olcu.js";
 
 const AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const EN_AZ_ZOOM = 5, EN_COK_ZOOM = 14, SU_HIZI = 1.5;  // m/s, taşkın dışı akarsu hızı kabulü
@@ -18,15 +20,18 @@ const bekleyen = new Map(), karolar = new Map(), karoIsci = [], karoBekleyen = n
 const PAY = 320;  // zemin tuvalinin ekrandan taşan payı, piksel
 let zemin = null, zeminEski = true, zeminZamani = 0;  // {c, x, y, zoom, w, b, o}: gezerken kaydırılan hazır resim
 let su = null;  // kurulumla gelen akarsular ve göller; yoksa null
-let mevcut = null, mevcutAcik = true, mevcutSecili = null;  // Türkiye'deki barajlar
+let mevcut = null, mevcutSecili = null;  // Türkiye'deki barajlar
 const gorunum = { enlem: 39, boylam: 35.2, zoom: 6 };
 let tuval = null, kap = null, panel = null, kip = "gez", secili = 0, nehirler = null, nehirSayac = 0, cizimBekliyor = false, uc = null, mesgul = "";
+let olcum = [];  // uzaklık ölçerken basılan noktalar, [enlem, boylam]
 let gecici = {};  // seçili barajın çizim katmanları: {anahtar, yakin, genis, gol}
 
 const isle = (is, veri) => new Promise((ok, olmaz) => {
   if (!isci) {
     isci = new Worker("arazi-isci.js", { type: "module" });
     isci.onmessage = ({ data }) => { const b = bekleyen.get(data.no); bekleyen.delete(data.no); if (data.hata) b?.[1](new Error("Arazi hesabı yapılamadı: " + data.hata)); else b?.[0](data.sonuc); };
+    // İş parçacığı çökerse (bellek yetmezliği gibi) bekleyen hesap sonsuza kadar beklemesin
+    isci.onerror = () => { isci.terminate(); isci = null; for (const [no, [, hata]] of bekleyen) { bekleyen.delete(no); hata(new Error("Arazi hesabı yarıda kaldı, yeniden deneyin.")); } };
   }
   bekleyen.set(++isNo, [ok, olmaz]); isci.postMessage({ no: isNo, is, ...veri });
 });
@@ -115,9 +120,12 @@ function zeminCiz(w0, b0, o, sx0, sy0) {
   if (c0.width !== Math.round(w * o) || c0.height !== Math.round(b * o)) { c0.width = Math.round(w * o); c0.height = Math.round(b * o); }
   const g = c0.getContext("2d", { alpha: false });
   zemin = { c: c0, x: sx, y: sy, zoom: z, w, b, o }; zeminEski = false; zeminZamani = performance.now();
-  g.setTransform(o, 0, 0, o, 0, 0); g.fillStyle = "#cfdadd"; g.fillRect(0, 0, w, b);
+  g.setTransform(o, 0, 0, o, 0, 0); g.fillStyle = katman.acik.kabartma ? "#cfdadd" : "#f4f5f2"; g.fillRect(0, 0, w, b);
+  const karoAl = [];
   for (let y = Math.floor(sy / 256); y <= (sy + b) / 256; y++) for (let x = Math.floor(sx / 256); x <= (sx + w) / 256; x++) {
     const t = karo(z, x, y), a = x * 256 - sx, c = y * 256 - sy;
+    if (t) karoAl.push([t, a, c]);
+    if (!katman.acik.kabartma) continue;
     if (t?.resim) g.drawImage(t.resim, a, c);
     else for (let k = 1; k < 5; k++) {  // inene dek üst düzeyin karosu büyütülür
       const n = 2 ** (z - k), X = (((x >> k) % n) + n) % n, ust = karolar.get(`${z - k}/${X}/${y >> k}`);
@@ -136,14 +144,15 @@ function zeminCiz(w0, b0, o, sx0, sy0) {
   };
   g.lineJoin = g.lineCap = "round";
   const resim = (k) => { if (!k) return; const s = 2 ** (z - k.ag.zoom); g.imageSmoothingEnabled = s < 1; g.drawImage(k.c, k.ag.x0 * s - sx, k.ag.y0 * s - sy, k.ag.en * s, k.ag.boy * s); g.imageSmoothingEnabled = true; };
+  if (katman.acik.esyukselti) for (const [t, a, c] of karoAl) katman.esCiz(g, t, a, c, z);
   resim(gecici.havzaResmi);
   if (temel) {
     const t = (temel.cizgi ??= { nehir: hazirla2(temel.nehir), gol: hazirla2(temel.gol), sinir: hazirla2(temel.sinir), ulke: hazirla2(temel.ulke) });
-    if (z < 9 && !su) { cizgiler(t.nehir, "#2f86ad", z < 7 ? 1 : 1.6); cizgiler(t.gol, "#2f86ad", 1); }
-    if (z < 11) cizgiler(t.sinir, "#5b4b4bb0", 1, [5, 4]);
-    cizgiler(t.ulke, "#4a3a3a", 1.4);
+    if (z < 9 && !su && katman.acik.akarsu) { cizgiler(t.nehir, "#2f86ad", z < 7 ? 1 : 1.6); cizgiler(t.gol, "#2f86ad", 1); }
+    if (z < 11 && katman.acik.sinir) cizgiler(t.sinir, "#5b4b4bb0", 1, [5, 4]);
+    if (katman.acik.sinir) cizgiler(t.ulke, "#4a3a3a", 1.4);
   }
-  if (nehirler && z >= dereYakinligi()) {
+  if (nehirler && katman.acik.akarsu && z >= dereYakinligi()) {
     const s = 2 ** (z - nehirler.zoom), p = nehirler.parca, gruplar = [[], [], [], []], ax = nehirler.x0 + 0.5, ay = nehirler.y0 + 0.5;
     for (let i = 0; i < p.length; i += 5) {
       const x = (ax + p[i]) * s - sx, y = (ay + p[i + 1]) * s - sy;
@@ -152,11 +161,11 @@ function zeminCiz(w0, b0, o, sx0, sy0) {
     }
     gruplar.forEach((q, k) => { g.strokeStyle = su ? "#1f7ba6a0" : "#1f7ba6"; g.lineWidth = (su ? [0.8, 1, 1.2, 1.2] : [0.8, 1.5, 2.6, 4])[k]; g.beginPath(); for (let i = 0; i < q.length; i += 4) { g.moveTo(q[i], q[i + 1]); g.lineTo(q[i + 2], q[i + 3]); } g.stroke(); });
   }
-  if (su) suCiz(g, S, sx, sy, w, b, z, cizgiler);
+  if (su && katman.acik.akarsu) suCiz(g, S, sx, sy, w, b, z, cizgiler);
   resim(gecici.golResmi);
-  const yerinde = (e, l) => [pikselX(l, z) - sx, pikselY(e, z) - sy], kutular = adlar(g, w, b, z, yerinde);
-  if (su && z >= 8) suAdlari(g, S, sx, sy, w, b, z, kutular);
-  if (mevcut && mevcutAcik) mevcutCiz(g, w, b, z, yerinde, kutular);
+  const yerinde = (e, l) => [pikselX(l, z) - sx, pikselY(e, z) - sy], kutular = katman.acik.adlar ? adlar(g, w, b, z, yerinde) : [];
+  if (su && z >= 8 && katman.acik.adlar && katman.acik.akarsu) suAdlari(g, S, sx, sy, w, b, z, kutular);
+  if (mevcut && katman.acik.barajlar) mevcutCiz(g, w, b, z, yerinde, kutular);
 }
 const dereYakinligi = () => su ? 12 : 9;  // yükseklikten hesaplanan küçük dereler bu yakınlıktan sonra
 const SU_RENGI = "#1769aa";
@@ -200,7 +209,7 @@ function mevcutCiz(g, w, b, z, yerinde, kutular) {
     if (x < -20 || y < -20 || x > w + 20 || y > b + 20) continue;
     g.fillStyle = "#6b3fa0"; g.strokeStyle = "#fff"; g.lineWidth = z < 7 ? 0.7 : 1.3;
     g.beginPath(); if (tur === "hes") g.arc(x, y, r, 0, 7); else g.rect(x - r, y - r, 2 * r, 2 * r); g.fill(); g.stroke();
-    if (z < 9 || !ad) continue;
+    if (z < 9 || !ad || !katman.acik.adlar) continue;
     const en = ad.length * 6.6, k = [x + r + 3, y - 8, x + r + 5 + en, y + 7];
     if (kutular.some((d) => k[0] < d[2] + 4 && k[2] > d[0] - 4 && k[1] < d[3] + 2 && k[3] > d[1] - 2)) continue;
     kutular.push(k); yazi(g, ad, x + r + 4, y + 4, "12px", "left", "#4b2878");
@@ -216,6 +225,7 @@ function ciz() {
   if (!uygun || (zeminEski && performance.now() - zeminZamani > 120)) zeminCiz(w, b, o, sx, sy); else if (zeminEski) setTimeout(cizdir, 120);
   g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(zemin.c, Math.round((zemin.x - sx) * o), Math.round((zemin.y - sy) * o));
   g.setTransform(o, 0, 0, o, 0, 0); g.lineJoin = g.lineCap = "round";
+  if (katman.acik.ag) katman.agCiz(g, w, b, sx, sy, z, yazi);
   harita().barajlar.forEach((d, i) => {
     const [x, y] = ekran(d.enlem, d.boylam), sec = i === secili;
     if (d.hat?.enlem) { const [a, c] = ekran(d.hat.enlem, d.hat.boylam), [sX, sY] = d.santral ? ekran(d.santral.enlem, d.santral.boylam) : [x, y]; g.strokeStyle = "#7a2ea0"; g.lineWidth = 2; g.setLineDash([7, 5]); g.beginPath(); g.moveTo(sX, sY); g.lineTo(a, c); g.stroke(); g.setLineDash([]); }
@@ -226,9 +236,7 @@ function ciz() {
     yazi(g, d.ad, x, y - 24, "600 14px", "center");
   });
   // Ölçek çubuğu
-  const m = pikselBoyu(gorunum.enlem, z), hedef = m * 110, us = 10 ** Math.floor(Math.log10(hedef)), uz = [5, 2, 1].map((k) => k * us).find((k) => k <= hedef);
-  g.strokeStyle = "#10262e"; g.lineWidth = 2; g.beginPath(); g.moveTo(14, b - 20); g.lineTo(14, b - 14); g.lineTo(14 + uz / m, b - 14); g.lineTo(14 + uz / m, b - 20); g.stroke();
-  yazi(g, uz >= 1000 ? `${uz / 1000} km` : `${uz} m`, 20, b - 20, "13px", "left");
+  katman.olcumCiz(g, olcum, ekran, uzaklik, yazi); katman.olcekCiz(g, b, pikselBoyu(gorunum.enlem, z), yazi);
 }
 function yazi(g, metin, x, y, font, hiza, renk = "#10262e") { g.font = font + ' "Segoe UI", system-ui, sans-serif'; g.textAlign = hiza; g.strokeStyle = "#fffffff0"; g.lineWidth = 3.5; g.strokeText(metin, x, y); g.fillStyle = renk; g.fillText(metin, x, y); }
 function adlar(g, w, b, z, yerinde) {
@@ -249,6 +257,7 @@ function nehirleriIste() {
   clearTimeout(nehirSayac);
   if (gorunum.zoom < dereYakinligi()) return;
   nehirSayac = setTimeout(async () => {
+    if (mesgul) return nehirleriIste();  // baraj hesabı önce biter, akarsular onu bekletmez
     const zoom = Math.min(12, gorunum.zoom - 1), x = Math.floor(pikselX(gorunum.boylam, zoom) / 256), y = Math.floor(pikselY(gorunum.enlem, zoom) / 256), anahtar = `${zoom}/${x}/${y}`;
     if (nehirler?.anahtar === anahtar) return;
     try {
@@ -277,9 +286,18 @@ async function mesgulken(metin, is) {
   try { u.bildir(await is(u.bekci()) || "Hazır."); } catch (e) { u.bildir(e.message, true); } finally { mesgul = ""; zeminEski = true; panelCiz(); cizdir(); }
 }
 // Seçili barajın çevresini üç ölçekte yükler ve yağış alanını bulur.
-async function hazirla(enlem, boylam, oturtma) {
-  const anahtar = anahtarOf(enlem, boylam);
+// Aynı yer için süren hesap varsa ikincisi başlatılmaz
+let hazirlanan = null;
+function hazirla(enlem, boylam, oturtma) {
+  const anahtar = anahtarOf(enlem, boylam), is = `${anahtar} ${oturtma}`;
   if (gecici.anahtar === anahtar) return gecici;
+  if (hazirlanan?.is !== is) {
+    const soz = havzaBul(enlem, boylam, oturtma).finally(() => { if (hazirlanan?.soz === soz) hazirlanan = null; });
+    hazirlanan = { is, soz };
+  }
+  return hazirlanan.soz;
+}
+async function havzaBul(enlem, boylam, oturtma) {
   const aglar = await Promise.all(DUZEYLER.map(([zoom, r]) => agYukle(enlem, boylam, zoom, r))), ag = aglar.at(-1), [x, y] = agPiksel(ag, enlem, boylam);
   const b = await isle("baraj", { aglar, x, y, yaricap: oturtma }), genisAg = aglar[b.sira], [e, l] = agYer(ag, b.x, b.y);
   gecici = { anahtar: anahtarOf(e, l), enlem: e, boylam: l, baraj: b, yakinAg: ag, genisAg, havzaResmi: maskeResmi(genisAg, b.maske, [240, 180, 41, 80]) };
@@ -314,6 +332,10 @@ export function kayitliBaraj(barajlar, secili, enlem, boylam) {
   const yakin = (liste, km) => liste.filter((b) => b?.[5]).map((b) => [uzaklik(b[1], b[2], enlem, boylam), b]).filter(([x]) => x < km).sort((a, b) => a[0] - b[0])[0]?.[1];
   return yakin(secili ?? [], seciliYer) ?? yakin(barajlar.filter((b) => b[3] === "baraj"), ayniYer);
 }
+// Yağış alanının içine yayılmış yerler, [enlem, boylam]: akış tek noktadan değil bütün alandan bulunur (0045)
+const havzaNoktalari = (g) => alanOrnekleri(g.genisAg, g.baraj.maske).map(([x, y]) => agYer(g.genisAg, x, y).map((a) => +a.toFixed(3)));
+const havzaOrtasi = (d) => d.havza_noktalari?.length ? { enlem: ort2(d.havza_noktalari, 0), boylam: ort2(d.havza_noktalari, 1) } : { enlem: d.enlem, boylam: d.boylam };
+const ort2 = (n, k) => n.reduce((a, x) => a + x[k], 0) / n.length;
 const barajKoy = async (enlem, boylam) => { await mesgulken("Yağış alanı ve göl hesaplanıyor", async (bekle) => {
   gecici = {};
   const g = await bekle(hazirla(enlem, boylam, Math.round(Math.min(48, Math.max(8, 9 * 2 ** (13 - gorunum.zoom)))))), no = harita().barajlar.length + 1;
@@ -323,7 +345,7 @@ const barajKoy = async (enlem, boylam) => { await mesgulken("Yağış alanı ve 
   const kayitli = kayitliBaraj(mevcut?.barajlar ?? [], mevcutSecili && [mevcutSecili, esi(mevcutSecili)], g.enlem, g.boylam);
   if (kayitli) { m = Math.max(5, Math.round(KAYITTAN_SU * kayitli[5])); gol = await bekle(golHesapla(m)); }
   while (!kayitli && (!gol.kret_m || gol.gol_tasti) && m > 5) { m = Math.max(5, Math.round(0.7 * m)); gol = await bekle(golHesapla(m, false)); }
-  yaz((p) => p.barajlar.push({ ad: `Baraj ${no}`, enlem: g.enlem, boylam: g.boylam, dere_kotu_m: g.baraj.kot, alan_km2: g.baraj.alan_km2, ortalama_kot_m: g.baraj.ortalama_m, alan_eksik: g.baraj.kenarda, ...(g.baraj.yatakGizli ? { yatak_gizli: true } : {}), cozunurluk_m: pikselBoyu(g.enlem, g.genisAg.zoom), en_az_oran: 0.6, santral: null, ...gol }));
+  yaz((p) => p.barajlar.push({ ad: `Baraj ${no}`, enlem: g.enlem, boylam: g.boylam, dere_kotu_m: g.baraj.kot, alan_km2: g.baraj.alan_km2, ortalama_kot_m: g.baraj.ortalama_m, havza_noktalari: havzaNoktalari(g), alan_eksik: g.baraj.kenarda, ...(g.baraj.yatakGizli ? { yatak_gizli: true } : {}), cozunurluk_m: pikselBoyu(g.enlem, g.genisAg.zoom), en_az_oran: 0.6, santral: null, ...gol }));
   secili = harita().barajlar.length - 1; kip = "gez"; yeni = true; mevcutSecili = null;
   if (kayitli && (!gol.kret_m || gol.gol_tasti)) kayitUyarisi = `Kayıttaki ${sayi(kayitli[5])} m yükseklik (su derinliği yaklaşık ${sayi(m)} m) bu noktada araziye uymuyor: ${golSorunu(gol)} Yüksekliği azaltın veya baraj yerini kaydırın.`;
 }); if (yeni) { yeni = false; await iklimAl(); if (kayitUyarisi) { u.bildir(kayitUyarisi, true); kayitUyarisi = ""; } } };
@@ -346,19 +368,21 @@ function boyutlar(d) {
   return { maks, enAz, hacim, enAzHacim, dusu, akis, ort, debi, mw: debi ? 9.81 * debi * dusu * 0.9 / 1000 : null };
 }
 const baglanti = (d) => (d.hat?.uzaklik_km ?? 0) * (harita().hat_tl_km ?? 0);
-const debiYaz = (q) => sayi(q, q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
+const debiYaz = (q) => olcuDeger(q, "m³/s", q < 0.1 ? 3 : q < 10 ? 2 : q < 100 ? 1 : 0);
 const secilenAkis = (d) => (d.akis_kaynagi === "glofas" && d.glofas ? d.glofas.debi_m3s : d.akis.debi_m3s).map((q) => q * (d.akis_katsayisi ?? 1));
 // Boru çapı, m: hız 4 m/s'yi, sürtünme kaybı (f = 0,016) düşünün %6'sını geçmez
 const boruCapi = (q, boy, dusu) => Math.ceil(10 * Math.max(0.2, Math.sqrt(q / Math.PI), (8 * 0.016 * boy * q * q / (Math.PI ** 2 * 9.81 * 0.06 * dusu)) ** 0.2)) / 10;
 const tipSec = (dusu) => dusu > 300 ? "pelton" : dusu > 35 ? "francis" : "kaplan";
+// Yükseklik düzeltmesi yalnız 50 km'lik hücre verisi içindir; elle yazılan yağışta kullanıcı seçer
+const hucreMi = (i) => i.hucre ?? i.kaynak !== "elle";
 async function akisHesapla(d, bekle = u.bekci()) {
   const { yagis_mm, sicaklik, kot_m } = d.iklim;
-  const akis = await bekle(u.istek("akis", { yagis_mm, sicaklik, olcum_kotu: kot_m, hedef_kot: d.ortalama_kot_m, enlem: d.enlem, boylam: d.boylam, alan_km2: d.alan_km2 }));
+  const akis = await bekle(u.istek("akis", { yagis_mm, sicaklik, olcum_kotu: kot_m, hedef_kot: d.ortalama_kot_m, enlem: d.enlem, boylam: d.boylam, alan_km2: d.alan_km2, ...(d.havza_noktalari?.length ? { havza_noktalari: d.havza_noktalari, hucre_yagisi: hucreMi(d.iklim) } : {}) }));
   yaz(() => { d.akis = akis; });
 }
 const iklimAl = () => mesgulken("Uzun yıllar yağış ve sıcaklığı alınıyor", async (bekle) => {
-  const d = baraj(), iklim = await bekle(u.istek("iklim", { enlem: d.enlem, boylam: d.boylam }));
-  yaz(() => { d.iklim = { ...iklim, kaynak: "NASA POWER" }; });
+  const d = baraj(), iklim = await bekle(u.istek("iklim", havzaOrtasi(d)));
+  yaz(() => { d.iklim = { ...iklim, kaynak: "NASA POWER", hucre: true }; });
   await akisHesapla(d, bekle);
   await glofasAl(d, bekle);
 });
@@ -455,10 +479,11 @@ async function modeleAktar(bekle) {
 
 // ---- Panel ----
 let kaydirSayac;
+function olcBitir() { kip = "gez"; olcum = []; panelCiz(); cizdir(); u.bildir("Ölçüm kapatıldı."); }
 function panelCiz() {
   if (!panel) return;
   const d = baraj(), liste = harita().barajlar, islet = u.proje().yol === "islet";
-  kap.classList.toggle("nisan", kip !== "gez");
+  kap.classList.toggle("nisan", kip !== "gez"); kap.querySelector(".olc-dugme").setAttribute("aria-pressed", String(kip === "olc")); if (kip !== "olc") olcum = [];
   const kur = h("button", { class: liste.length ? null : "ana", disabled: !!mesgul, "aria-pressed": kip === "baraj", onclick: () => { kip = kip === "baraj" ? "gez" : "baraj"; panelCiz(); u.bildir(kip === "baraj" ? "Baraj kurmak için haritada bir akarsuya tıklayın." : "Hazır."); } }, kip === "baraj" ? "Vazgeç" : "Baraj kur");
   const parca = [h("div", { class: "ust" }, h("h1", {}, "Harita"), h("div", { class: "sag ust" }, !islet && kur, liste.length > 0 && h("button", { class: "ana", disabled: !!mesgul, onclick: () => mesgulken("Model hazırlanıyor", modeleAktar) }, "Modele aktar")))];
   if (mesgul) parca.push(h("p", { class: "bilgi" }, mesgul + "…"));
@@ -476,7 +501,7 @@ function panelCiz() {
 }
 const uzaklik = (e1, l1, e2, l2) => { const r = Math.PI / 180, a = Math.sin((e2 - e1) * r / 2) ** 2 + Math.cos(e1 * r) * Math.cos(e2 * r) * Math.sin((l2 - l1) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(a)); };
 const adi = (b) => b[0] ?? (b[3] === "hes" ? "Adsız HES" : "Adsız baraj");
-const tanim = (b) => (b[3] === "hes" ? "HES" : "Baraj") + (b[4] ? `, ${sayi(b[4], 1)} MW` : "") + (b[5] ? `, ${sayi(b[5])} m yüksek` : "");
+const tanim = (b) => (b[3] === "hes" ? "HES" : "Baraj") + (b[4] ? `, ${birimli(b[4], "MW", 1)}` : "") + (b[5] ? `, ${sayi(b[5])} m yüksek` : "");
 // Kayıtta yazan değerler ve uygulamanın bunlardan tahmini; kayıt başına bir kez hesaplanır
 const tamamlanan = new Map();
 export const bilinenler = (b, es) => ({ mw: b[4] ?? es?.[4] ?? null, baraj_m: b[5] ?? es?.[5] ?? null, alan_km2: b[6] ?? es?.[6] ?? null });
@@ -492,12 +517,12 @@ const esi = (b) => mevcut.barajlar.reduce((a, x) => { if (x[3] === b[3]) return 
 const mevcutAl = () => mesgulken("Türkiye'deki barajlar indiriliyor, ilk seferde bir dakika sürebilir", async () => { mevcut = await u.istek("barajlar"); return `${sayi(mevcut.barajlar.length)} baraj ve HES haritada.`; });
 function mevcutPaneli(d) {
   if (!mevcut) return h("section", { class: "kart" }, h("h2", {}, "Türkiye'deki barajlar"), h("p", { class: "not" }, "Baraj listesi bu kurulumda yok. OpenStreetMap'ten bir kez iner, sonra internetsiz açılır."), h("button", { disabled: !!mesgul, onclick: () => mevcutAl() }, "Barajları göster"));
-  const merkez = d ?? gorunum, yakin = mevcut.barajlar.filter((b) => b[0]).map((b) => [uzaklik(merkez.enlem, merkez.boylam, b[1], b[2]), b]).sort((a, b) => a[0] - b[0]).slice(0, 6), kutu = h("input", { type: "checkbox", checked: mevcutAcik, onchange: () => { mevcutAcik = kutu.checked; zeminEski = true; cizdir(); } });
+  const merkez = d ?? gorunum, yakin = mevcut.barajlar.filter((b) => b[0]).map((b) => [uzaklik(merkez.enlem, merkez.boylam, b[1], b[2]), b]).sort((a, b) => a[0] - b[0]).slice(0, 6), kutu = h("input", { type: "checkbox", checked: katman.acik.barajlar, onchange: () => { katman.acik.barajlar = kutu.checked; zeminEski = true; cizdir(); } });
   return h("section", { class: "kart" }, h("h2", {}, "Türkiye'deki barajlar"), h("label", { class: "kutu" }, kutu, h("span", {}, h("i", { class: "baraj-isareti" }), `Haritada göster (${sayi(mevcut.barajlar.length)} kayıt)`)),
     d && yakin[0]?.[0] < 2 && h("p", { class: "bilgi" }, `${yakin[0][1][0]} yalnız ${sayi(yakin[0][0], 1)} km uzakta. Burada mevcut bir tesis olabilir.`),
     mevcutSecili && h("div", { class: "secilen" }, h("b", {}, adi(mevcutSecili)), bilgiTablosu(mevcutSecili), h("button", { class: "ana", onclick: () => u.isletmeyeAl(mevcutSecili, esi(mevcutSecili)) }, "Bu tesisi modele al")),
     h("p", { class: "not" }, d ? "Seçili baraja en yakın olanlar:" : "Harita ortasına en yakın olanlar:"),
-    h("table", {}, h("tbody", {}, yakin.map(([km, b]) => h("tr", {}, h("td", { style: "white-space:normal" }, h("button", { class: "sade", onclick: () => { mevcutSecili = b; git(b[1], b[2], Math.max(12, gorunum.zoom)); panelCiz(); } }, b[0])), h("td", {}, b[4] ? `${sayi(b[4], 1)} MW` : b[3] === "hes" ? "HES" : "baraj"), h("td", {}, `${sayi(km)} km`))))),
+    h("table", {}, h("tbody", {}, yakin.map(([km, b]) => h("tr", {}, h("td", { style: "white-space:normal" }, h("button", { class: "sade", onclick: () => { mevcutSecili = b; git(b[1], b[2], Math.max(12, gorunum.zoom)); panelCiz(); } }, b[0])), h("td", {}, b[4] ? `${birimli(b[4], "MW", 1)}` : b[3] === "hes" ? "HES" : "baraj"), h("td", {}, `${sayi(km)} km`))))),
     h("p", { class: "not" }, `OpenStreetMap, ${mevcut.tarih}. Gönüllülerin girdiği veridir; eksik veya eski kayıt olabilir.`));
 }
 function barajPaneli(d) {
@@ -512,7 +537,7 @@ function barajPaneli(d) {
     h("section", { class: "kart" }, h("div", { class: "alan genis" }, h("label", { for: "h-ad" }, "Ad"), ad),
       h("div", { class: "ust" }, h("span", {}, "Baraj yüksekliği"), h("span", { class: "sag" }, deger)), surgu,
       alan("en_az_oran", { ad: "En az işletme seviyesi", birim: "%", carpan: 0.01, alt: 1, ust: 99, ipucu: "Baraj yüksekliğine oranı. Altındaki su türbine verilmez." }),
-      h("table", {}, h("tbody", {}, satir("Dere kotu", `${sayi(d.dere_kotu_m)} m`), satir("Göl hacmi", `${sayi(b.hacim, b.hacim < 10 ? 2 : 0)} hm³`), satir("Kullanılan hacim", `${sayi(b.hacim - b.enAzHacim, b.hacim < 10 ? 2 : 0)} hm³`), satir("Göl alanı", `${sayi(d.egri.at(-1)[2], 2)} km²`), satir("Baraj tepe uzunluğu", d.kret_m ? `${sayi(d.kret_m)} m` : "vadi kapanmıyor"), satir("Yağış alanı", `${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km²`), satir("Havza ortalama kotu", `${sayi(d.ortalama_kot_m)} m`), satir("Ortalama düşü", `${sayi(b.dusu, 1)} m`))),
+      h("table", {}, h("tbody", {}, satir("Dere kotu", `${sayi(d.dere_kotu_m)} m`), satir("Göl hacmi", `${birimli(b.hacim, "hm³", b.hacim < 10 ? 2 : 0)}`), satir("Kullanılan hacim", `${birimli(b.hacim - b.enAzHacim, "hm³", b.hacim < 10 ? 2 : 0)}`), satir("Göl alanı", `${sayi(d.egri.at(-1)[2], 2)} km²`), satir("Baraj tepe uzunluğu", d.kret_m ? `${sayi(d.kret_m)} m` : "vadi kapanmıyor"), satir("Yağış alanı", `${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km²`), satir("Havza ortalama kotu", `${sayi(d.ortalama_kot_m)} m`), satir("Ortalama düşü", `${sayi(b.dusu, 1)} m`))),
       d.gol_tasti && h("p", { class: "bilgi" }, "Göl, hesaplanan alanın dışına taşıyor; hacim gerçekte daha büyüktür. Yüksekliği azaltın."),
       !d.kret_m && h("p", { class: "bilgi" }, "Bu yükseklikte vadinin iki yanı 3 km içinde kapanmıyor. Yüksekliği azaltın veya daha dar bir yer seçin."),
       d.yatak_gizli && h("p", { class: "bilgi" }, "Yükseklik verisi bu boğazda akarsu yatağını göstermiyor. Baraj tepe uzunluğu ve göl hacmi güvenilir değil; barajı 1-2 km yukarı veya aşağı kaydırın."),
@@ -524,14 +549,14 @@ function barajPaneli(d) {
       d.santral ? h("p", { class: "not" }, `Santral ${sayi(d.santral.akarsu_m)} m aşağıda, ${sayi(d.santral.kot_m)} m kotunda. Boru kuş uçuşu ${sayi(d.santral.boru_m)} m alındı.`) : h("p", { class: "not" }, "Santral baraj dibinde sayılıyor.")),
     h("section", { class: "kart" }, h("h2", {}, "Yağış ve akış"),
       h("div", { class: "ust" }, h("button", { class: d.akis ? null : "ana", disabled: kapali, onclick: iklimAl }, d.iklim ? "Yağışı yeniden al" : "Yağıştan akışı tahmin et"),
-        !d.iklim && h("button", { onclick: u.dene(async () => { yaz(() => { d.iklim = { yagis_mm: Array(12).fill(50), sicaklik: [0, 1, 5, 10, 14, 18, 22, 22, 17, 12, 6, 2], kot_m: d.ortalama_kot_m, kaynak: "elle" }; }); await akisHesapla(d); panelCiz(); }) }, "Yağışı kendim yazarım")),
+        !d.iklim && h("button", { onclick: u.dene(async () => { yaz(() => { d.iklim = { yagis_mm: Array(12).fill(50), sicaklik: [0, 1, 5, 10, 14, 18, 22, 22, 17, 12, 6, 2], kot_m: d.ortalama_kot_m, kaynak: "elle", hucre: false }; }); await akisHesapla(d); panelCiz(); }) }, "Yağışı kendim yazarım")),
       ...(d.akis ? akisBolumu(d, b) : [h("p", { class: "not" }, "İnternetten uzun yıllar ortalaması alınır veya aylık yağışı siz yazarsınız.")])),
   ];
   parca.splice(1, 0, golKarti(u, d, b, { kapali, araDeger, yaz, yenile: panelCiz, ciz: (kot) => golSeviyesi(d, kot) }));
   if (d.akis) parca.push(h("section", { class: "kart" }, h("h2", {}, "Türbin büyüklüğü"),
     h("p", { class: "not" }, "Türbinden aynı anda en çok geçebilecek su. Büyürse güç artar ama yatırım da artar."),
     u.sayiAlani({ ad: "Türbin debisi", birim: "m³/s", alt: 0.001, bos: true, deger: b.debi, yaz: (x) => { if (x === null) delete d.turbin_debisi_m3s; else d.turbin_debisi_m3s = x; setTimeout(panelCiz, 0); } }),
-    h("p", { class: "not" }, `Başlangıç değeri ortalama akışın iki katıdır. Bu debiyle yaklaşık ${sayi(b.mw, b.mw < 1 ? 3 : 1)} MW.`), b.mw < 0.1 && h("p", { class: "bilgi" }, "Bu dere bir HES için çok küçük. Aşağıda, daha kalın çizilen bir akarsuyu deneyin veya düşüyü artırmak için santrali daha aşağıya koyun.")),
+    h("p", { class: "not" }, `Başlangıç değeri ortalama akışın iki katıdır. Bu debiyle yaklaşık ${birimli(b.mw, "MW", b.mw < 1 ? 3 : 1)}.`), b.mw < 0.1 && h("p", { class: "bilgi" }, "Bu dere bir HES için çok küçük. Aşağıda, daha kalın çizilen bir akarsuyu deneyin veya düşüyü artırmak için santrali daha aşağıya koyun.")),
   h("section", { class: "kart" }, h("h2", {}, "Şebekeye bağlantı"),
     h("p", { class: "not" }, "Üretilen elektrik en yakın iletim hattına ulaştırılır. Hat uzadıkça hem yolda kaybolan elektrik hem yatırım artar. Bilmiyorsanız atlayın; 10 km varsayılır."),
     h("div", { class: "ust" }, h("button", { disabled: kapali, onclick: hatBul }, "En yakın iletim hattını bul"),
@@ -540,7 +565,7 @@ function barajPaneli(d) {
     d.hat?.elle && h("p", { class: "not" }, `Tam güçte kayıp yaklaşık %${sayi(100 * d.hat.kayip_orani, 2)}.`),
     d.hatlar && h("table", {}, h("thead", {}, h("tr", {}, ["Gerilim", "Uzaklık", "Kayıp"].map((x) => h("th", {}, x)))), h("tbody", {}, d.hatlar.slice(0, 5).map((x) => h("tr", { class: d.hat?.kv === x.kv ? "secili" : null }, h("td", {}, h("button", { class: "sade", onclick: () => { yaz(() => { d.hat = x; }); panelCiz(); cizdir(); } }, `${sayi(x.kv, x.kv % 1 ? 1 : 0)} kV`)), h("td", {}, `${sayi(x.uzaklik_km, 1)} km`), h("td", {}, `%${sayi(100 * x.kayip_orani, 2)}`))))),
     d.hat && u.sayiAlani({ ad: "Hat birim maliyeti", birim: "mn TL/km", carpan: 1e6, alt: 0, bos: true, deger: harita().hat_tl_km, ipucu: "Güncel birim fiyatı siz yazın. Bütün barajlar için aynıdır ve modele aktarınca yatırıma eklenir.", yaz: (x) => { if (x === null) delete harita().hat_tl_km; else harita().hat_tl_km = x; setTimeout(panelCiz, 0); } }),
-    d.hat && harita().hat_tl_km > 0 && h("p", { class: "not" }, `Bağlantı maliyeti yaklaşık ${sayi(baglanti(d) / 1e6, 1)} milyon TL.`),
+    d.hat && harita().hat_tl_km > 0 && h("p", { class: "not" }, `Bağlantı maliyeti yaklaşık ${birimli(baglanti(d) / 1e6, "milyon TL", 1)}.`),
     h("p", { class: "not" }, "PTF ülkenin her yerinde aynıdır; konum geliri iletim kaybı ve bağlantı maliyetiyle etkiler. Uzaklık kuş uçuşudur, bağlantı izni ve hat kapasitesi bilinmez.")));
   return parca;
 }
@@ -549,15 +574,20 @@ function akisBolumu(d, b) {
   const kat = d.akis_katsayisi ?? 1, alt = kat * a.ortalama_m3s * (a.alt_kat ?? 0.6), ust = kat * a.ortalama_m3s * (a.ust_kat ?? 1.4), oran = d.glofas ? d.glofas.ortalama_m3s / a.ortalama_m3s : null, enCok = Math.max(...b.akis);
   const sec = h("select", { id: "h-kaynak", onchange: () => { yaz(() => { d.akis_kaynagi = sec.value; }); panelCiz(); } }, h("option", { value: "yagis" }, a.havza ? "DSİ havza akışından" : "Yağıştan tahmin"), h("option", { value: "glofas", selected: d.akis_kaynagi === "glofas" }, "GloFAS modeli"));
   return [
-    h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Ortalama akış"), h("b", {}, debiYaz(b.ort)), " m³/s"), h("div", {}, h("span", {}, d.akis_kaynagi === "glofas" && d.glofas ? `${a.havza ? "DSİ" : "Turc"} hesabının aralığı` : "Olabileceği aralık"), h("b", {}, `${debiYaz(alt)}-${debiYaz(ust)}`), " m³/s")),
-    a.havza ? h("p", { class: "not" }, `Yağış alanı ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km² x yılda ${sayi(a.akis_mm)} mm akış. DSİ'nin yayımladığı havza ortalamalarından buraya ${sayi(a.havza.havza_mm)} mm düşüyor (en yakın dört örnek noktanın ağırlıklı ortalaması, en yakını ${a.havza.havza}); bu yerin yağışı ve sıcaklığına göre ${sayi(a.havza.yerel_kat, 2)} ile çarpıldı. Yalnız yağıştan hesap ${sayi(a.turc_mm)} mm verirdi. Aylara dağılım yağış ve kardan (${i.kaynak}).`) : h("p", { class: "not" }, `Yıllık yağış ${sayi(a.yagis_mm)} mm, bunun %${sayi(100 * a.akis_orani)} kadarı akışa geçiyor. Kaynak: ${i.kaynak}.`),
+    h("div", { class: "olculer" }, h("div", {}, h("span", {}, "Ortalama akış"), h("b", {}, debiYaz(b.ort)), ` ${birimi("m³/s")}`), h("div", {}, h("span", {}, d.akis_kaynagi === "glofas" && d.glofas ? `${a.havza ? "DSİ" : "Turc"} hesabının aralığı` : "Olabileceği aralık"), h("b", {}, `${debiYaz(alt)}-${debiYaz(ust)}`), ` ${birimi("m³/s")}`)),
+    a.havza ? h("p", { class: "not" }, `Yağış alanı ${sayi(d.alan_km2, d.alan_km2 < 100 ? 1 : 0)} km² x yılda ${sayi(a.akis_mm)} mm akış. DSİ'nin yayımladığı havza ortalamalarından buraya ${sayi(a.havza.havza_mm)} mm düşüyor (en yakını ${a.havza.havza}); yağış ve sıcaklığa göre ${sayi(a.havza.yerel_kat, 2)} ile çarpıldı.${a.havza.kot_kat && a.havza.hucre_yagisi ? ` Yağış alanı, yağışın alındığı 50 km'lik hücrelerden ${sayi(Math.abs(a.havza.kot_farki_m))} m ${a.havza.kot_farki_m >= 0 ? "yüksek" : "alçak"}; bunun için ${sayi(a.havza.kot_kat, 2)} ile çarpıldı.` : ""}${a.havza.ic_oran < 1 ? ` Alanın %${sayi(100 * (1 - a.havza.ic_oran))} kadarı Türkiye dışında; orası için DSİ değeri olmadığından yalnız yağıştan hesap kullanıldı.` : ""} Yalnız yağıştan hesap ${sayi(a.turc_mm)} mm verirdi. Aylara dağılım yağış ve kardan (${i.kaynak}).`) : h("p", { class: "not" }, `Yıllık yağış ${sayi(a.yagis_mm)} mm, bunun %${sayi(100 * a.akis_orani)} kadarı akışa geçiyor. Kaynak: ${i.kaynak}.`),
+    a.havza && !a.havza.kot_kat && h("p", { class: "not", id: "eski-akis" }, "Bu kayıt eski yöntemle, yalnız barajın olduğu nokta için hesaplandı. Bütün yağış alanıyla hesaplamak için haritada barajı yeniden kurun."),
+    i.kaynak === "elle" && a.havza?.kot_kat && (() => {
+      const kutu = h("input", { type: "checkbox", id: "h-hucre", checked: hucreMi(i), disabled: !!mesgul, onchange: u.dene(async () => { yaz(() => { i.hucre = kutu.checked; }); await akisHesapla(d); await glofasDenetle(d); panelCiz(); }) });
+      return h("label", { class: "kutu" }, kutu, h("span", {}, `Yazdığım yağış 50 km'lik hücre verisidir (NASA gibi). İşaretliyken ${sayi(Math.abs(a.havza.kot_farki_m))} m'lik yükseklik farkı için akış düzeltilir; yağış alanının kendi ölçümünü yazdıysanız işareti kaldırın.`));
+    })(),
     a.yagistan_cok && h("p", { class: "bilgi" }, `Hesaplanan akış (${sayi(a.akis_mm)} mm) yıllık yağıştan (${sayi(a.yagis_mm)} mm) çok. Ya yağış düşük, ya da dere dışarıdan besleniyor. Yağışı denetleyin veya akışı elle yazın.`),
     h("p", { class: "not" }, "Ölçülmüş akım varsa her zaman onu kullanın. Büyük kaynakların beslediği kireçtaşı vadilerinde (Toroslar, Munzur) gerçek akış bu aralığın çok üstünde olabilir."),
-    d.glofas && h("p", { class: oran > 3 || oran < 1 / 3 ? "bilgi" : "not" }, `Karşılaştırma: GloFAS modeli ${sayi(d.glofas.ortalama_m3s, 2)} m³/s veriyor (${d.glofas.yillar}).${d.glofas.hucre?.tasindi ? " Çevredeki dokuz hücreden, debisi bu hesaba en yakın komşu seçildi; aynı akarsu olduğu kesin değildir ve yakınlık kısmen bu seçimden gelir." : ""}` + (oran > 3 || oran < 1 / 3 ? " İkisi çok farklı; 5 km'lik hücre başka bir akarsuya denk gelmiş olabilir." : "")),
+    d.glofas && h("p", { class: oran > 3 || oran < 1 / 3 ? "bilgi" : "not" }, `Karşılaştırma: GloFAS modeli ${birimli(d.glofas.ortalama_m3s, "m³/s", 2)} veriyor (${d.glofas.yillar}).${d.glofas.hucre?.tasindi ? " Çevredeki dokuz hücreden, debisi bu hesaba en yakın komşu seçildi; aynı akarsu olduğu kesin değildir ve yakınlık kısmen bu seçimden gelir." : ""}` + (oran > 3 || oran < 1 / 3 ? " İkisi çok farklı; 5 km'lik hücre başka bir akarsuya denk gelmiş olabilir." : "")),
     d.glofas_hata && h("p", { class: "not" }, d.glofas_hata),
     d.glofas && h("div", { class: "alan genis" }, h("label", { for: "h-kaynak" }, "Kullanılacak akış"), sec),
     u.sayiAlani({ ad: "Akış düzeltmesi", birim: "%", carpan: 0.01, alt: 1, ust: 1000, deger: d.akis_katsayisi ?? 1, ipucu: "Komşu bir ölçüm istasyonuna göre akışı artırın veya azaltın.", yaz: (x) => { d.akis_katsayisi = x; setTimeout(panelCiz, 0); } }),
-    h("div", { class: "tablo veri aylar" }, h("table", {}, h("thead", {}, h("tr", {}, ["Ay", "Yağış mm", "Sıcaklık °C", "Akış m³/s"].map((x) => h("th", {}, x)))), h("tbody", {}, AYLAR.map((ay, k) => h("tr", {}, h("td", {}, ay), hucre(i.yagis_mm, k, false), hucre(i.sicaklik, k, true), h("td", { class: "cubuk", style: `background:linear-gradient(90deg,#cfe4ec ${100 * b.akis[k] / (enCok || 1)}%,transparent 0)` }, sayi(b.akis[k], enCok < 0.5 ? 3 : enCok < 10 ? 2 : 1))))))),
+    h("div", { class: "tablo veri aylar" }, h("table", {}, h("thead", {}, h("tr", {}, ["Ay", "Yağış mm", "Sıcaklık °C", "Akış m³/s"].map((x) => h("th", {}, basligi(x))))), h("tbody", {}, AYLAR.map((ay, k) => h("tr", {}, h("td", {}, ay), hucre(i.yagis_mm, k, false), hucre(i.sicaklik, k, true), h("td", { class: "cubuk", style: `background:linear-gradient(90deg,#cfe4ec ${100 * b.akis[k] / (enCok || 1)}%,transparent 0)` }, olcuDeger(b.akis[k], "m³/s", enCok < 0.5 ? 3 : enCok < 10 ? 2 : 1))))))),
   ];
 }
 
@@ -582,7 +612,7 @@ const sade = (s) => s.toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-
 function arama() {
   const sonuc = h("div", { class: "arama-sonuc" }), kutu = h("input", { type: "search", placeholder: "İl, ilçe, köy veya baraj ara", "aria-label": "Yer ara", autocomplete: "off" });
   const bul = () => { const q = sade(kutu.value.trim()); return q.length < 2 || !temel ? [] : [...temel.iller.map((i) => [...i, "il"]), ...temel.yerler].filter(([a]) => sade(a).startsWith(q)).slice(0, 6).concat((mevcut?.barajlar ?? []).filter(([a]) => a && sade(a).includes(q)).slice(0, 6).map((b) => [b[0], b[1], b[2], b[3] === "hes" ? "HES" : "baraj", b])); };
-  const sec = ([ad, e, l, il, b]) => { kutu.value = ad; sonuc.replaceChildren(); if (b) { mevcutSecili = b; mevcutAcik = true; } git(e, l, il === "il" ? 9 : 12); if (b) panelCiz(); };
+  const sec = ([ad, e, l, il, b]) => { kutu.value = ad; sonuc.replaceChildren(); if (b) { mevcutSecili = b; katman.acik.barajlar = true; } git(e, l, il === "il" ? 9 : 12); if (b) panelCiz(); };
   kutu.addEventListener("input", () => sonuc.replaceChildren(...bul().map((s) => h("button", { onclick: () => sec(s) }, s[0], h("small", {}, " " + s[3])))));
   kutu.addEventListener("keydown", (o) => { if (o.key === "Enter") { const s = bul()[0]; if (s) sec(s); } if (o.key === "Escape") sonuc.replaceChildren(); });
   return h("div", { class: "arama" }, kutu, sonuc);
@@ -614,9 +644,10 @@ export function haritaEkrani(uygulama) {
       const [e, l] = yer(o.offsetX, o.offsetY);
       if (kip === "baraj") return gorunum.zoom < 9 ? u.bildir("Önce akarsular görünene dek yakınlaşın.", true) : barajKoy(e, l);
       if (kip === "santral") return santralKoy(e, l);
+      if (kip === "olc") { olcum.push([e, l]); return cizdir(); }
       const i = harita().barajlar.findIndex((d) => { const [x, y] = ekran(d.enlem, d.boylam); return Math.abs(x - o.offsetX) < 12 && o.offsetY > y - 22 && o.offsetY < y + 5; });
       if (i >= 0) return barajSec(i);
-      if (!mevcut || !mevcutAcik) return;
+      if (!mevcut || !katman.acik.barajlar) return;
       const [, b] = mevcut.barajlar.reduce((a, x) => { const [px, py] = ekran(x[1], x[2]), m = Math.hypot(px - o.offsetX, py - o.offsetY) + (x[0] ? 0 : gorunum.zoom < 10 ? 99 : 3); return m < a[0] ? [m, x] : a; }, [12, null]);
       if (b) { mevcutSecili = b; panelCiz(); u.bildir(`${adi(b)}: ${tanim(b)}`); }
     });
@@ -628,10 +659,11 @@ export function haritaEkrani(uygulama) {
       if (Math.abs(teker) >= 60) { yakinlas(teker < 0 ? 1 : -1, o.offsetX, o.offsetY); teker = 0; }
     }, { passive: false });
     tuval.addEventListener("keydown", (o) => {
+      if (o.key === "Escape" && kip === "olc") return olcBitir();
       const d = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[o.key];
       if (d) { o.preventDefault(); git(...yer(tuval.clientWidth / 2 + d[0], tuval.clientHeight / 2 + d[1]), gorunum.zoom); } else if (o.key === "+") yakinlas(1); else if (o.key === "-") yakinlas(-1);
     });
-    kap = h("div", { class: "harita-kap" }, tuval, arama(), h("div", { class: "yakinlik" }, h("button", { "aria-label": "Yakınlaş", onclick: () => yakinlas(1) }, "+"), h("button", { "aria-label": "Uzaklaş", onclick: () => yakinlas(-1) }, "−")), konum);
+    kap = h("div", { class: "harita-kap" }, tuval, arama(), ...katman.katmanDugmesi(() => { zeminEski = true; cizdir(); panelCiz(); }), h("button", { class: "olc-dugme", title: "Haritada uzaklık ölç", onclick: () => { if (kip === "olc") return olcBitir(); kip = "olc"; olcum = []; panelCiz(); u.bildir("Noktalara sırayla basın; toplam uzaklık haritada yazar. Bitirmek için Escape."); } }, "Ölç"), h("div", { class: "yakinlik" }, h("button", { "aria-label": "Yakınlaş", onclick: () => yakinlas(1) }, "+"), h("button", { "aria-label": "Uzaklaş", onclick: () => yakinlas(-1) }, "−")), konum);
     panel = h("div", { class: "harita-panel" });
     new ResizeObserver(cizdir).observe(kap);
   }

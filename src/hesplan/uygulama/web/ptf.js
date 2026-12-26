@@ -1,6 +1,7 @@
 // Fiyat tahmini ekranı: geçmiş, tahmin, neden, senaryo ve geçmişin çözümlemesi. Kurallar: docs/kararlar/0006
 import { cubuk, h, isi, katkilar, paylar, RENK, sacilim, sayi, zamanGrafikleri } from "./grafik.js";
 import { baslik, bilgi, kart, not, olcu, secim } from "./ekranlar.js";
+import { birimli, birimIkili } from "./olcu.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -51,8 +52,8 @@ function saatlikGirisi(p, son) {
     var_.length > 0 && h("p", { class: hazir ? "bilgi iyi" : "bilgi" }, `Yüklü: ${var_.map(([, a]) => a).join(", ")}, ${tarihYaz(gunEkle(bitis, -1))} gününe kadar. ` + (hazir ? "Tahminde kullanılıyor." : `Kullanılması için ${tarihYaz(son)} gününün verisi de gerekli.`)),
     h("div", { class: "ust", style: "margin-top:8px" }, dosyaDugmesi("Saatlik tahmin dosyası seç"), var_.length > 0 && h("button", { class: "sade", onclick: () => { u.degistir(() => { delete p.saatlik; }); u.ciz(); } }, "Verileri çıkar")));
 }
-const OLCULER = (o) => [["Ortalama hata (MAE)", `${sayi(o.mae)} TL/MWh`, "Her saatteki farkın ortalaması."], ["Yüzde hata (MAPE)", o.mape === null ? "yok" : yuzde(o.mape, 1), "Sıfıra yakın fiyatlı saatler sayılmaz."], ["Büyük hata ölçüsü (RMSE)", `${sayi(o.rmse)} TL/MWh`, "Ortalama hatadan çok büyükse ara sıra büyük yanılıyordur."],
-  ["Kayma", `${o.sapma < 0 ? "-" : "+"}${sayi(Math.abs(o.sapma))} TL/MWh`, o.sapma > 0 ? "Tahmin genelde yüksek kalıyor." : "Tahmin genelde düşük kalıyor."], ["Kopyalamaya göre hata", o.goreli === null ? "yok" : yuzde(o.goreli), "%100'ün altı, benzer günü kopyalamaktan iyi demektir."], ["Pahalı saatleri bilme", yuzde(o.pahali_saat), "Günün en pahalı 8 saatinden kaçı doğru bulundu. Üretim planı için en önemlisi budur."]];
+const OLCULER = (o) => [["Ortalama hata (MAE)", `${birimli(o.mae, "TL/MWh")}`, "Her saatteki farkın ortalaması."], ["Yüzde hata (MAPE)", o.mape === null ? "yok" : yuzde(o.mape, 1), "Sıfıra yakın fiyatlı saatler sayılmaz."], ["Büyük hata ölçüsü (RMSE)", `${birimli(o.rmse, "TL/MWh")}`, "Ortalama hatadan çok büyükse ara sıra büyük yanılıyordur."],
+  ["Kayma", `${o.sapma < 0 ? "-" : "+"}${birimli(Math.abs(o.sapma), "TL/MWh")}`, o.sapma > 0 ? "Tahmin genelde yüksek kalıyor." : "Tahmin genelde düşük kalıyor."], ["Kopyalamaya göre hata", o.goreli === null ? "yok" : yuzde(o.goreli), "%100'ün altı, benzer günü kopyalamaktan iyi demektir."], ["Pahalı saatleri bilme", yuzde(o.pahali_saat), "Günün en pahalı 8 saatinden kaçı doğru bulundu. Üretim planı için en önemlisi budur."]];
 export function ptfAyarlari(p) {
   const a = (p.ayar ??= {}), sen = (a.senaryo ??= {}), ciz = () => setTimeout(u.ciz, 0), sifirsiz = Object.values(sen).some(Boolean);
   return [secim("Tahmin yöntemi", a.yontem ?? "", YONTEMLER, (v) => { if (v) a.yontem = v; else delete a.yontem; }),
@@ -121,8 +122,8 @@ function nasil(p, r) {
     adim("Geçmişe bakar.", p ? `${p.sentetik ? "Uydurma" : p.kaynak === "epias" ? "EPİAŞ'tan alınan" : "Yüklediğiniz"} ${sayi(p.fiyat_tl_mwh.length / 24)} günün saatlik fiyatı okunur.` : "EPİAŞ'ın yayımladığı saatlik fiyat geçmişini siz yüklersiniz."),
     adim("Kendini sınar.", r?.deneme_sayisi ? `Geçmişten ${r.deneme_sayisi} gün seçer. O günü bilmiyormuş gibi, yalnız öncesine bakarak tahmin eder ve gerçek fiyatla karşılaştırır.` : r ? "Geçmiş kısa olduğu için deneme yapılamadı." : "Geçmişteki günleri, yalnız öncesine bakarak tahmin eder ve gerçek fiyatla karşılaştırır."),
     adim("Yöntemi seçer.", r ? `${r.uymayan_yontem ? `Seçtiğiniz yöntem (${r.uymayan_yontem.replace(/ \(.*/, "")}) bu geçmiş ve süreye uymuyor. ` : ""}${{ istenen: "Yöntemi siz seçtiniz", uzun_donem: "62 günden uzun tahminde mevsim ortalaması kullanılır", deneme: "En az yanılan yöntem kullanılır", kisa_gecmis: "Geçmiş yöntemleri denemeye yetmiyor, deneme yapılmadan basit yöntem kullanılır" }[r.secim]}: ${r.yontem.replace(/ \(.*/, "")}. ${anlam ?? ""}` : "Yedi yöntemden en az yanılanı kullanır."),
-    adim("Hata payını yazar.", r?.mae != null ? `Denemelerde bir saatte ortalama ${sayi(r.mae)} TL/MWh yanıldı${basit && r.mae < basit[1] ? `; yalnız eski günü kopyalasaydı ${sayi(basit[1])} TL/MWh yanılacaktı` : ""}.` : r ? "Bu yöntem denenemediği için hata payı bilinmiyor." : "Denemelerdeki ortalama yanılmayı ve buradan bulunan düşük ve yüksek tahmini yazar."),
-    adim("Sınırı uygular.", `Resmî tatiller ayrıca hesaba katılır. Fiyat ${p?.ayar?.tavan_tl_mwh ? `yazılı tavanı (${sayi(p.ayar.tavan_tl_mwh)} TL/MWh)` : "tavanı"} geçemez.`)),
+    adim("Hata payını yazar.", r?.mae != null ? `Denemelerde bir saatte ortalama ${birimli(r.mae, "TL/MWh")} yanıldı${basit && r.mae < basit[1] ? `; yalnız eski günü kopyalasaydı ${birimli(basit[1], "TL/MWh")} yanılacaktı` : ""}.` : r ? "Bu yöntem denenemediği için hata payı bilinmiyor." : "Denemelerdeki ortalama yanılmayı ve buradan bulunan düşük ve yüksek tahmini yazar."),
+    adim("Sınırı uygular.", `Resmî tatiller ayrıca hesaba katılır. Fiyat ${p?.ayar?.tavan_tl_mwh ? `yazılı tavanı (${birimli(p.ayar.tavan_tl_mwh, "TL/MWh")})` : "tavanı"} geçemez.`)),
     p && not(ekNotu(p, r, ek)),
     r && r.yontemler.length > 1 && h("details", {}, h("summary", {}, "Yöntemlerin sınav sonucu"), tablo(["Yöntem", "Ortalama yanılma, TL/MWh"], r.yontemler.map(([ad, x]) => [ad.replace(/ \(.*/, ""), sayi(x)]))));
 }
@@ -142,14 +143,14 @@ export async function ptfEkrani() {
   return [ust, not(`Geçmiş: ${tarihYaz(p.ilk_gun)} - ${tarihYaz(gunEkle(son, -1))}, ${sayi(gun)} gün.` + (p.sentetik ? " Bu geçmiş uydurmadır." : "")),
     p.sentetik && bilgi("Aşağıdaki sayılar uydurma geçmişten gelir, gerçek PTF tahmini değildir. Gerçek tahmin için EPİAŞ dosyanızı yükleyin."),
     tahminTablosu(p, r, son), nasil(p, r),
-    kart(null, h("div", { class: "olculer", style: "margin-top:0" }, olcu("Ortalama tahmin", sayi(ort(r.tahmin)), "TL/MWh"), r.mae !== null && olcu("Ortalama hata", sayi(r.mae), `TL/MWh${r.mae_orani !== null ? ` (${yuzde(r.mae_orani, 1)})` : ""}`), iyi > 0.005 && olcu("Dünü kopyalamaktan", yuzde(iyi), "daha isabetli"), r.kapsama !== null && olcu("Aralığın tuttuğu saatler", yuzde(r.kapsama))),
+    kart(null, h("div", { class: "olculer", style: "margin-top:0" }, olcu("Ortalama tahmin", ...birimIkili(ort(r.tahmin), "TL/MWh")), r.mae !== null && olcu("Ortalama hata", sayi(r.mae), `TL/MWh${r.mae_orani !== null ? ` (${yuzde(r.mae_orani, 1)})` : ""}`), iyi > 0.005 && olcu("Dünü kopyalamaktan", yuzde(iyi), "daha isabetli"), r.kapsama !== null && olcu("Aralığın tuttuğu saatler", yuzde(r.kapsama))),
       tahminGrafigi(p, r, gun), not(`Yöntem: ${r.yontem}. ` + (r.deneme_sayisi ? `Hata, geçmişteki ${r.deneme_sayisi} günde yalnız o günden önceki veriyle yapılan denemelerden ölçüldü.` : "Geçmiş kısa olduğu için hata payı ölçülemedi.")),
       ozel.length > 0 && bilgi(`Bu dönemde: ${ozel.map(([t, i]) => `${tarihYaz(gunEkle(son, i)).slice(0, 5)} ${t.toLocaleLowerCase("tr")}`).join(", ")}. Tahmin bu günleri tatil gibi hesaplar.`),
       ufuk > 14 && bilgi(`Uzun dönem tahmini saatlik iniş çıkışı değil, ortalamayı verir.${gun < 365 ? " Geçmiş bir yıldan kısa olduğu için mevsim etkisi yok." : ""}`),
       r.senaryo.etkiler.length > 0 && bilgi(r.senaryo.etkiler.map(([ad, x, , e]) => `${ad} ${x > 0 ? "+" : "-"}${yuzde(Math.abs(x))}: fiyat ${e > 0 ? "+" : "-"}${yuzde(Math.abs(e), 1)}`).join(". ") + ".")),
     h("div", { class: "ikili" },
       kart("Tahmin ayarları ve senaryo", ...ptfAyarlari(p), not(`Etkiler, etken %10 artınca: ${ETKENLER.map(([k, ad]) => `${ad.toLocaleLowerCase("tr")} ${a.esneklik[k] < 0 ? "-" : "+"}${yuzde(Math.abs(1.1 ** a.esneklik[k] - 1), 1)}${a.olculen.includes(k) ? " (ölçüldü)" : " (varsayım)"}`).join(", ")}.`)),
-      r.neden ? kart(null, katkilar({ baslik: "Yarının fiyatını ne oynatıyor?", birim: "TL/MWh, ortalama güne göre", satirlar: r.neden.slice(1) }), not(`Ortalama gün ${sayi(r.neden[0][1])} TL/MWh. Mavi yükseltir, turuncu düşürür.`), yontemler) : kart(null, yontemler),
+      r.neden ? kart(null, katkilar({ baslik: "Yarının fiyatını ne oynatıyor?", birim: "TL/MWh, ortalama güne göre", satirlar: r.neden.slice(1) }), not(`Ortalama gün ${birimli(r.neden[0][1], "TL/MWh")}. Mavi yükseltir, turuncu düşürür.`), yontemler) : kart(null, yontemler),
       d && kart(null, zamanGrafikleri(d.gunler, [{ ad: "Denemede tahmin ve gerçek", birim: "TL/MWh", basamak: 0, boy: 210, seriler: [{ ad: "Gerçek", renk: RENK.koyu, veri: d.gercek }, { ad: "Tahmin", renk: RENK.mavi, veri: d.tahmin }] }], { en: 480 }).el),
       d && kart(null, cubuk({ baslik: "Hangi saatte ne kadar yanılıyor?", birim: "TL/MWh", etiketler: Array.from({ length: 24 }, (_, i) => String(i)), seriler: [{ ad: "Ortalama hata", renk: RENK.turuncu, veri: d.saat_mae }] })),
       kart(null, cubuk({ baslik: "Aylara göre ortalama fiyat", birim: "TL/MWh", etiketler: a.aylar.map((x) => x[0]), seriler: [{ ad: "Fiyat", renk: RENK.mavi, veri: a.aylar.map((x) => x[1]) }] }))),
@@ -157,8 +158,8 @@ export async function ptfEkrani() {
     d && h("div", { class: "ikili" },
       kart(null, sacilim({ baslik: "Gerçek fiyat ve tahmin", birim: "TL/MWh", xAd: "Gerçek", yAd: "Tahmin", noktalar: d.sacilim, not: "Her nokta bir saattir. Çizgiye yakın nokta doğru tahmindir." })),
       d.gun_mae.length > 1 && kart(null, cubuk({ baslik: "Kaç gün sonrası ne kadar yanılıyor?", birim: "TL/MWh", etiketler: d.gun_mae.map((_, i) => `${i + 1}`), seriler: [{ ad: "Seçilen yöntem", renk: RENK.mavi, veri: d.gun_mae }, { ad: "Kopyalama", renk: RENK.turuncu, veri: d.gun_mae_basit }], not: "Alt eksen: tahminin kaçıncı günü." }))),
-    kart(null, isi({ baslik: "Haftanın hangi saati pahalı?", birim: "TL/MWh, ortalamadan fark", etiket: "", satirlar: GUNLER, sutunlar: Array.from({ length: 24 }, (_, i) => i), hucreler: haftalik.map((s, k) => s ? s.map((x, i) => ({ deger: x - tum, metin: `${GUNLER[k]} ${i}:00, ${sayi(x)} TL/MWh` })) : Array(24).fill(null)) }),
-      not(`Son yılda ortalama ${sayi(tum)} TL/MWh. Gün içinde en pahalı ve en ucuz saat arasında ortalama ${sayi(a.gun_ici_fark)} TL fark var.` + (a.dusuk_saat_orani > 0.001 ? ` Saatlerin ${yuzde(a.dusuk_saat_orani, 1)} kadarında fiyat sıfıra yakın.` : "") + (a.tavanda_saat_orani > 0.002 ? ` Saatlerin ${yuzde(a.tavanda_saat_orani, 1)} kadarında fiyat en yüksek değerdeydi.` : ""))),
+    kart(null, isi({ baslik: "Haftanın hangi saati pahalı?", birim: "TL/MWh", birimNotu: ", ortalamadan fark", etiket: "", satirlar: GUNLER, sutunlar: Array.from({ length: 24 }, (_, i) => i), hucreler: haftalik.map((s, k) => s ? s.map((x, i) => ({ deger: x - tum, metin: `${GUNLER[k]} ${i}:00, ${birimli(x, "TL/MWh")}` })) : Array(24).fill(null)) }),
+      not(`Son yılda ortalama ${birimli(tum, "TL/MWh")}. Gün içinde en pahalı ve en ucuz saat arasında ortalama ${birimli(a.gun_ici_fark, "TL")} fark var.` + (a.dusuk_saat_orani > 0.001 ? ` Saatlerin ${yuzde(a.dusuk_saat_orani, 1)} kadarında fiyat sıfıra yakın.` : "") + (a.tavanda_saat_orani > 0.002 ? ` Saatlerin ${yuzde(a.tavanda_saat_orani, 1)} kadarında fiyat en yüksek değerdeydi.` : ""))),
     h("div", { class: "ikili" },
       kart(r.ortalamalar.birim === "Ay" ? "Tahmin, aylara göre" : r.ortalamalar.birim === "Hafta" ? "Tahmin, haftalara göre" : "Tahmin, günlere göre", tablo([r.ortalamalar.birim, "Ortalama", "Ucuz saat", "Pahalı saat"], r.ortalamalar.satirlar.map(([x, ...y]) => [x, ...y.map((z) => sayi(z))]))),
       a.tatiller.length > 0 && kart("Tatiller fiyatı nasıl değiştirdi?", tablo(["Gün", "Sayı", "Normal iş gününe göre"], a.tatiller.map(([ad, n, f]) => [ad, sayi(n), `${f < 0 ? "-" : "+"}${yuzde(Math.abs(f))}`]))),

@@ -34,3 +34,12 @@ Name: "{autodesktop}\HES Planlayıcı"; Filename: "{app}\HES-Planlayici.exe"
 
 [Run]
 Filename: "{app}\HES-Planlayici.exe"; Description: "Uygulamayı şimdi aç"; Flags: nowait postinstall skipifsilent
+; Uygulamanın kendi başlattığı güncellemede kurulum bitince yeniden açılır
+Filename: "{app}\HES-Planlayici.exe"; Flags: nowait; Check: YenidenAc
+
+[Code]
+function YenidenAc: Boolean;
+begin
+  Result := ExpandConstant('{param:YENIDENAC|0}') = '1';
+end;
+
