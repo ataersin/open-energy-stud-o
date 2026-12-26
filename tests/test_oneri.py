@@ -13,12 +13,13 @@ def deger(r, ad):
 def test_guc_ve_dusuden_kalani():
     r = oneri.tamamla({"mw": 8.829, "dusu_m": 50}, True, 40)
     # Q = 8829 / (9,81 x 50 x 0,9) = 20; akış 20 / 1,5 = 13,33
-    # 50 MW altında sınır 30 m; 50 m üçte iki yolda: baraj 62,5 / 3 + bağlama 2,5 x 20^0,4 = 8,286 x 2 / 3
-    # Göl 10^(1/3) = 2,154 günlük su: 13,33 x 0,0864 x 2,154
+    # Sınır 120 x (8,829 / 50)^0,8614 = 26,95 m; 50 m, iki katına giden yolun 0,8555'inde
+    # Baraj 0,1445 x 62,5 + 0,8555 x bağlama (2,5 x 20^0,4 = 8,286) = 16,12
+    # Göl 10^0,1445 = 1,395 günlük su: 13,33 x 0,0864 x 1,395
     assert deger(r, "debi_m3s") == (pytest.approx(20), "hesap")
     assert deger(r, "akis_m3s") == (pytest.approx(13.33), "tahmin")
-    assert deger(r, "baraj_m") == (pytest.approx(26.36, abs=0.01), "tahmin")
-    assert deger(r, "hacim_hm3") == (pytest.approx(2.481, abs=0.002), "tahmin")
+    assert deger(r, "baraj_m") == (pytest.approx(16.12, abs=0.02), "tahmin")
+    assert deger(r, "hacim_hm3") == (pytest.approx(1.607, abs=0.003), "tahmin")
     assert deger(r, "mw") == (8.829, "siz")
     assert (r["unite_sayisi"], r["turbin_tipi"], r["uyarilar"]) == (2, "francis", [])
     # Ünite 4,4145 MW: (150 + 44,145) x 40 = 7.766 TL, iki basamak
@@ -97,10 +98,18 @@ def test_ege_ikliminde_sonbahar_akisi_eylulden_az_degil():
 
 
 def test_dusu_sinirinda_proje_birden_degismez():
-    """30 m düşünün iki yanında baraj ve göl aynı kalır; eskiden 37,5 m'den 20 m'ye atlıyordu."""
-    a, b = (oneri.tamamla({"debi_m3s": 10, "dusu_m": h}, True, 40) for h in (29.99, 30.01))
-    for ad in ("baraj_m", "hacim_hm3"):
-        assert deger(a, ad)[0] == pytest.approx(deger(b, ad)[0], rel=0.01)
+    """Sınırın ve 50 MW'ın iki yanında baraj ve göl aynı kalır; eskiden 125 m'den 20 m'ye atlıyordu."""
+    # 10 MW'ta sınır 30 m
+    for a, b in (
+        ({"mw": 10, "dusu_m": 29.9}, {"mw": 10, "dusu_m": 30.1}),
+        ({"mw": 49.9, "dusu_m": 100}, {"mw": 50.1, "dusu_m": 100}),
+    ):
+        a, b = (oneri.tamamla(x, True, 40) for x in (a, b))
+        for ad in ("baraj_m", "hacim_hm3"):
+            assert deger(a, ad)[0] == pytest.approx(deger(b, ad)[0], rel=0.03)
+    # Yarım MW'lık santrale 50 m'lik baraj önerilmez: Q = 500 / (9,81 x 40 x 0,9) = 1,416
+    kucuk = oneri.tamamla({"mw": 0.5, "dusu_m": 40}, True, 40)
+    assert deger(kucuk, "baraj_m")[0] == pytest.approx(3.0, abs=0.01)
     # Tam bağlama: 2,5 x 1^0,4 = 2,5 -> en az 3 m; 2,5 x 250^0,4 = 22,8 -> en çok 20 m
     assert (oneri.baglama_m(1), oneri.baglama_m(250)) == (3, 20)
 

@@ -55,8 +55,9 @@ karekök kuralı kabuldür, kaynağı yoktur. Bunlar ön inceleme içindir, tekl
 - **Hiçbir debi kâra geçmiyorsa debi önerilmez.** Tasarım ekranı da "Bu kabullerle yapmamak daha iyi" der; en az zararlı boyut
   yalnız bilgi olarak yazılır.
 - Hızlı tahmin gereken yerde (0036) yeni santral için kat 2'den 1,5'e indi.
-- Bağlama yüksekliği 20 m yerine 2,5 × Q^0,4 (3-20 m) oldu. Barajdan bağlamaya, düşü sınırının bir ve iki katı arasında
-  kademeli geçilir: 1 m düşü farkı projeyi değiştirmez.
+- Bağlama yüksekliği 20 m yerine 2,5 × Q^0,4 (3-20 m) oldu. Baraj ile bağlama arasındaki düşü sınırı 120 × (MW/50)^0,861 m
+  (5-120 m) ile güçle değişir; sınırın bir ve iki katı arasında kademeli geçilir. 1 m düşü veya 1 MW farkı projeyi
+  değiştirmez, yarım MW'lık santrale yüksek baraj önerilmez. Bu sınırlar kabuldür.
 - Türbin tipi düşüye göre seçilir; ünite debisi o tipe uymuyorsa uyanların en verimlisi alınır.
 - Tasarım taraması bulunan boyutta 1-4 üniteyi de dener. Kaybı %10'u geçen boru aday olmaz; kullanıcının şimdiki borusu her
   zaman listededir.

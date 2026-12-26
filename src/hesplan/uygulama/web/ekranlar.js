@@ -20,7 +20,7 @@ export const bagla = (uygulama) => { u = uygulama; };
 const p = () => u.proje(), sira = () => u.secili(), santral = () => p().santraller[sira()];
 export const ort = (d) => d.reduce((a, b) => a + b, 0) / d.length, r4 = (x) => +x.toPrecision(4);
 // Aylık akışın biçimini koruyup yıl ortalamasını değiştirir. Bütün aylar sıfırsa biçim yoktur, düz dağıtılır.
-export const olcekle = (aylik, ortalama) => { const o = ort(aylik); return aylik.map((x) => r4(o > 0 ? x / o * ortalama : ortalama)); };
+export const olcekle = (aylik, ortalama) => { const o = ort(aylik); return aylik.map((x) => +(o > 0 ? x / o * ortalama : ortalama).toPrecision(6)); };  // aylar 4 basamağa yuvarlanırsa yıl ortalaması yazılandan kayar
 // Uzun ekranı konulara böler. Bütün konular sayfada durur, yalnız seçilen görünür; seçim ekran yenilenince korunur
 const acikKonu = {};
 export function konular(kimlik, liste) {

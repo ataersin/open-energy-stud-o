@@ -17,8 +17,8 @@ DUSU_ORANI = 0.8  # net düşü / baraj yüksekliği
 DEPO_GUN = 10  # göl hacmi yazılmadıysa: ortalama akışın bu kadar günlük suyu
 DEPO_USSU = 2.5  # V vadide hacim, derinliğin bu üssüyle artar
 SAPTIRMA_DUSUSU_M = 120.0  # bundan yüksek düşüde baraj değil, küçük bağlama ve uzun boru varsayılır
-KUCUK_SAPTIRMA_DUSUSU_M = 30.0  # küçük santralde yüksek gövde pahalıdır, sınır daha düşüktür
-KUCUK_SANTRAL_MW = 50.0
+# Küçük santralde yüksek gövde pahalıdır: sınır 50 MW'ta 120 m, 10 MW'ta 30 m olacak biçimde güçle azalır
+SAPTIRMA_MW, SAPTIRMA_USSU, EN_AZ_SAPTIRMA_M = 50.0, math.log(4) / math.log(5), 5.0
 BAGLAMA_M = (3.0, 20.0)  # en alçak ve en yüksek bağlama
 BAGLAMA_GUN = 1  # bağlama gölü yalnız gün içini dengeler
 ILK_AKIS_MM = 230.0  # Türkiye ortalaması düzeyinde yıllık akış yüksekliği, kabul
@@ -45,6 +45,12 @@ def start_gideri_tl(unite_mw: float, kur_tl_usd: float) -> float:
         if not x > 0:
             raise SenaryoHatasi(f"{ad} pozitif olmalı: {x}")
     return (150 + 10 * unite_mw) * kur_tl_usd
+
+
+def saptirma_siniri_m(mw: float) -> float:
+    """Bundan yüksek düşüyü baraj değil, bağlama ve boru sağlar sayılır."""
+    sinir = SAPTIRMA_DUSUSU_M * (mw / SAPTIRMA_MW) ** SAPTIRMA_USSU
+    return min(SAPTIRMA_DUSUSU_M, max(EN_AZ_SAPTIRMA_M, sinir))
 
 
 def baglama_m(debi_m3s: float) -> float:
@@ -157,7 +163,7 @@ def tamamla(yazilan: dict, yeni: bool, kur_tl_usd: float) -> dict:
     dusu = d("dusu_m")
     depo_gun = DEPO_GUN
     if "baraj_m" not in v:
-        sinir = KUCUK_SAPTIRMA_DUSUSU_M if d("mw") < KUCUK_SANTRAL_MW else SAPTIRMA_DUSUSU_M
+        sinir = saptirma_siniri_m(d("mw"))
         if dusu > sinir and "hacim_hm3" not in v and "alan_km2" not in v:
             # Sınırdan iki katına kadar barajdan bağlamaya kademeli geçilir: 1 m düşü farkı projeyi değiştirmesin
             pay = min(1.0, dusu / sinir - 1)
