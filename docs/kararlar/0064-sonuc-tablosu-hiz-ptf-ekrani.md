@@ -1,6 +1,6 @@
 # 0064: Çalıştır sonucu, hız ve PTF ekranı
 
-Durum: ChatGPT ile konuşuldu (#89), Ata onayladı (27.12.2026). A ve B uygulandı (`plantablo.js`); hız ve PTF ekranı sırada. Kaynak: Ata'nın Üretim planı ekranı için geri bildirimi (27.12.2026).
+Durum: ChatGPT ile konuşuldu (#89), Ata onayladı (27.12.2026). A, B ve D uygulandı (`plantablo.js`, `ptfhafta.js`, `ptf.js`); hız sırada. Kaynak: Ata'nın Üretim planı ekranı için geri bildirimi (27.12.2026).
 
 ## Bugünkü sorunlar
 
@@ -61,5 +61,8 @@ Bir saatin yalnız bir bölümü planda veya çalışmadaysa hücredeki güç, p
 **D. PTF tahmini ekranı.** 7 günlük gün x saat tablosu, eminlik rengi ve "nasıl hesaplandı" ile açılır. Piyasa ekranıyla aynı parça
 kullanılır. Bugünkü grafik, etkenler ve yöntem sınavı alttaki sekmelere iner. Tahmin yöntemi değişmez.
 Her hücre kesin PTF, ilk fiyat, tahmin veya uydurma olduğunu belli eder; iki ekrandaki sayı ve durum aynıdır.
+Uygulanan: iki ekran da `tahminKarti`yı çizer; tür tablonun altında her gün için, hücrede ise eminlik yoksa yazılır. Uydurma geçmişte
+hiçbir fiyata "kesin" denmez. Alttaki "Başka süreler" konusu son bilinen günden başlar ve yöntemi seçilen süreye göre sınar; bu yüzden
+üstteki tablodan farklı olabilir, ekran bunu yazar. Tablo, ayrıntının denemelerini beklemeden açılır.
 
 Sıra: 1) ızgara düzeltmesi, 2) A, 3) C, 4) B, 5) D. Her biri ayrı PR ve ayrı kabul testidir.

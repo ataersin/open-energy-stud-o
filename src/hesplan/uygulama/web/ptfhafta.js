@@ -12,6 +12,9 @@ import { baglar } from "./topoloji.js";
 const GUN = 7;
 let u, renk = "eminlik", pay = 300, adim = 30, hepsi = true, bakilan = 0, bakilanGun = 0, calisan = null;
 const DURUM = { kesin: "kesin", on: "ön fiyat" };
+// Uydurma geçmişten gelen fiyata hiçbir yerde "kesin" denmez
+const durumu = (p, g) => p.sentetik ? "uydurma" : DURUM[g.durum] ?? "tahmin";
+const durumBasligi = { kesin: "Kesin PTF", "ön fiyat": "İlk fiyat", tahmin: "Tahmin", uydurma: "Uydurma" };
 const tablolar = new Map(), planlar = new Map();
 export const bagla = (uygulama) => { u = uygulama; };
 const yuzde = (x) => `%${sayi(100 * x)}`;
@@ -38,14 +41,14 @@ async function tabloAl(p, ilk) {
   const k = JSON.stringify([p, ilk]);
   return tablolar.get(k) ?? sakla(tablolar, k, await u.istek("ptf_tablosu", { ptf: p, ilk, gun: GUN }));
 }
-function tahminKarti(p, v) {
+function tahminKarti(p, v, ptfEkraninda) {
   const G = v.gunler, t = v.tahmin, tarih = G.map((g) => g.tarih), hep = G.flatMap((g) => g.fiyat), enAz = Math.min(...hep), enCok = Math.max(...hep), eminlikVar = G.some((g) => g.eminlik), eminlik = (g, s) => g.eminlik?.[pay][s] ?? null, renkli = eminlikVar ? renk : "fiyat";
   const hucre = (d, s) => {
     const g = G[d], x = g.fiyat[s], e = eminlik(g, s);
-    return { deger: olcuDeger(x, "TL/MWh"), alt: DURUM[g.durum] ?? (e === null || renkli === "fiyat" ? null : yuzde(e)), stil: renkli === "fiyat" ? fiyatRengi(x, enAz, enCok) : e === null ? null : eminRengi(e), baslik: `${gunBasligi(g.tarih)} ${SAATLER[s]}: ${birimli(x, "TL/MWh")}` + (g.p10 ? `. Geçmiş denemelere göre onda sekiz ${birimli(g.p10[s], "TL/MWh")} ile ${birimli(g.p90[s], "TL/MWh")} arası` : { kesin: ", açıklanan fiyat", on: ", ilk açıklanan fiyat; itiraz süresi bitene kadar değişebilir" }[g.durum] ?? "") };
+    return { deger: olcuDeger(x, "TL/MWh"), alt: e === null || renkli === "fiyat" ? durumu(p, g) : yuzde(e), sinif: `d-${g.durum}`, stil: renkli === "fiyat" ? fiyatRengi(x, enAz, enCok) : e === null ? null : eminRengi(e), baslik: `${gunBasligi(g.tarih)} ${SAATLER[s]}: ${birimli(x, "TL/MWh")}` + (g.p10 ? `. Geçmiş denemelere göre onda sekiz ${birimli(g.p10[s], "TL/MWh")} ile ${birimli(g.p90[s], "TL/MWh")} arası` : { kesin: p.sentetik ? ", uydurma fiyat" : ", açıklanan fiyat", on: ", ilk açıklanan fiyat; itiraz süresi bitene kadar değişebilir" }[g.durum] ?? "") };
   };
-  const dip = [["Ortalama", G.map((g) => olcuDeger(ort(g.fiyat), "TL/MWh"))], ...(renkli === "eminlik" ? [["Eminlik", G.map((g) => DURUM[g.durum] ?? yuzde(ort(g.eminlik[pay])))], ["Denemede yanılma", G.map((g) => g.eminlik ? `± ${olcuDeger(g.yanilma, "TL/MWh")}` : "")]] : [])];
-  const indir = csv(`ptf-haftalik-${tarih[0]}.csv`, [[`PTF, TL/MWh${p.sentetik ? " (uydurma geçmişten)" : ""}`], ["Saat", ...tarih.map(tarihYaz)], ["Fiyat türü", ...G.map((g) => DURUM[g.durum] ?? "tahmin")], ...SAATLER.map((s, i) => [s, ...G.map((g) => g.fiyat[i])]), ...(eminlikVar ? [[], [`Tahminî eminlik, %: geçmiş denemelerde gerçek fiyatın ${pay} TL/MWh veya daha yakın çıkma payı. Türkiye fiyatlarıyla sınanmadı.`], ...SAATLER.map((s, i) => [s, ...G.map((g) => { const e = eminlik(g, i); return e === null ? DURUM[g.durum] : 100 * e; })])] : [])]);
+  const dip = [["Fiyat türü", G.map((g) => durumBasligi[durumu(p, g)])], ["Ortalama", G.map((g) => olcuDeger(ort(g.fiyat), "TL/MWh"))], ...(renkli === "eminlik" ? [["Eminlik", G.map((g) => g.eminlik ? yuzde(ort(g.eminlik[pay])) : "")], ["Denemede yanılma", G.map((g) => g.eminlik ? `± ${olcuDeger(g.yanilma, "TL/MWh")}` : "")]] : [])];
+  const indir = csv(`ptf-haftalik-${tarih[0]}.csv`, [[`PTF, TL/MWh${p.sentetik ? " (uydurma geçmişten)" : ""}`], ["Saat", ...tarih.map(tarihYaz)], ["Fiyat türü", ...G.map((g) => durumu(p, g))], ...SAATLER.map((s, i) => [s, ...G.map((g) => g.fiyat[i])]), ...(eminlikVar ? [[], [`Tahminî eminlik, %: geçmiş denemelerde gerçek fiyatın ${pay} TL/MWh veya daha yakın çıkma payı. Türkiye fiyatlarıyla sınanmadı.`], ...SAATLER.map((s, i) => [s, ...G.map((g) => { const e = eminlik(g, i); return e === null ? durumu(p, g) : 100 * e; })])] : [])]);
   const ozel = G.filter((g) => g.tur !== "Normal gün");
   return kart(`Gelecek 7 günün PTF tahmini, ${birimi("TL/MWh")}`,
     h("div", { class: "ust hafta-ayar" }, eminlikVar && h("label", {}, "Renk ", secmeli("Tablonun rengi", [["eminlik", "Ne kadar eminiz?"], ["fiyat", "Ucuz ve pahalı"]], renk, (x) => { renk = x; })), eminlikVar && h("label", {}, "Kabul edilen yanılma ", secmeli("Kabul edilen yanılma", [100, 200, 300, 500].map((x) => [x, `${olcuDeger(x, "TL/MWh")} ${birimi("TL/MWh").split("/")[0]}`]), pay, (x) => { pay = x; })), h("button", { onclick: indir }, "Excel dosyası (CSV)")),
@@ -55,12 +58,12 @@ function tahminKarti(p, v) {
     G.some((g) => g.durum === "on") && bilgi("Yarının fiyatı açıklandı ama kesinleşmedi: itiraz süresi bitene kadar değişebilir. Kesinleşince EPİAŞ'tan yeniden güncelleyin."),
     ozel.length > 0 && bilgi(`Bu hafta: ${ozel.map((g) => `${gunBasligi(g.tarih)} ${g.tur.toLocaleLowerCase("tr")}`).join(", ")}. Tahmin bunu hesaba katar.`),
     v.eski_gun > 0 && bilgi(`Elimizdeki son fiyat ${tarihYaz(v.son_bilinen)} gününün. Aradaki günler de tahmin edildi; fiyatları güncellerseniz tahmin iyileşir.`),
-    t && h("details", { id: "ptf-hafta-nasil" }, h("summary", {}, "Bu fiyatlar nasıl hesaplandı?"), h("ol", {},
+    t && h("details", { id: "ptf-hafta-nasil", open: !!ptfEkraninda }, h("summary", {}, "Bu fiyatlar nasıl hesaplandı?"), h("ol", {},
       h("li", {}, `${tarihYaz(v.son_bilinen)} gününe kadarki ${sayi(p.fiyat_tl_mwh.length / 24)} günün saatlik PTF'sine bakıldı${p.sentetik ? " (uydurma geçmiş)" : ""}.`),
       h("li", {}, t.deneme_sayisi ? `Geçmişten ${t.deneme_sayisi} hafta seçildi. Her biri, sonrası bilinmiyormuş gibi tahmin edildi ve gerçek fiyatla karşılaştırıldı.` : "Geçmiş, deneme yapmaya yetmedi."),
       h("li", {}, `Yöntem: ${t.yontem}. ${t.secim === "deneme" ? "Bu denemelerde en az yanılan yöntemdir. " : ""}${t.mae == null ? "" : `Haftanın bütününde bir saatte ortalama ${birimli(t.mae, "TL/MWh")} yanıldı${t.basit_mae > t.mae ? `; eski günü kopyalamak ${birimli(t.basit_mae, "TL/MWh")} yanılıyordu` : ""}.`}`),
       h("li", {}, ekVeri(t)))),
-    h("div", { class: "ust", style: "margin-top:8px" }, h("button", { onclick: () => u.git("karne") }, "Tahmin karnesi"), h("button", { onclick: () => u.git("ptf") }, "Tahmin ayarları ve ayrıntısı")));
+    h("div", { class: "ust", style: "margin-top:8px" }, h("button", { onclick: () => u.git("karne") }, "Tahmin karnesi"), ptfEkraninda ? h("button", { onclick: () => u.git("piyasa") }, "Bu fiyatlarla haftalık plan") : h("button", { onclick: () => u.git("ptf") }, "Tahmin ayarları ve ayrıntısı")));
 }
 
 // ---- Haftalık optimizasyon ----
@@ -140,6 +143,16 @@ async function planKarti(ilk) {
     h("div", { class: "ust", style: "margin:8px 0" }, h("button", { class: "ana", id: "hafta-calistir", disabled: !!calisan || !l.length, onclick: calistir(ilk) }, calisan ? "Aranıyor…" : "Haftayı optimize et"), h("button", { onclick: () => u.git("optimizasyon") }, "Ünite kuralları, arıza ve ayrıntı")),
     bagli.map((k) => bilgi(`${adlari(k)} aynı akarsuda birbirine bağlı: üsttekinin bıraktığı su, yolda geçen süreden sonra alttakine gelir. Bu yüzden birlikte planlanırlar. Ayrı akarsulardaysa bağlantıyı Santral ağı ekranında kaldırın.`)),
     calisan && h("p", { class: "bilgi suruyor" }, `${calisan}. Zor durumlarda santral başına bir dakikayı, ortak planda birkaç dakikayı bulabilir.`), hata && h("p", { class: "bilgi hata" }, hata), !calisan && eski && bilgi("Girdiler değişti. Haftayı yeniden optimize edin."), sonuc && planSonucu(sonuc), sonuc && !u.proje().ptf.sentetik && h("p", { class: "not" }, "Bu plan saklandı. Hafta bitince gerçek fiyatla karşılaştırılır: ", h("button", { class: "sade", onclick: () => u.git("karne") }, "Haftalık karne")));
+}
+
+// 7 günlük seri karışıktır: içinde tahmin varsa kaynağı tahmindir, kaç saatinin ne olduğu yazılır
+export function haftaKaynagi(p, v) {
+  const n = (d) => 24 * v.gunler.filter((g) => g.durum === d).length, saat = [["kesin", "kesin PTF"], ["on", "ilk fiyat"], ["tahmin", "tahmin"]].filter(([d]) => n(d)).map(([d, ad]) => `${n(d)} saat ${ad}`).join(", ");
+  return p.sentetik ? { tur: "sentetik", ad: "Uydurma geçmişten 7 günlük PTF" } : { tur: n("tahmin") ? "tahmin" : "girdi", ad: `7 günlük PTF: ${saat}` };
+}
+// PTF tahmini ekranının ilk bölümü: Piyasa ekranındaki tablonun kendisi. Döner: tablo veya null, kart
+export async function haftaTahmini(p, ilk) {
+  try { const v = await tabloAl(p, ilk); return { v, kart: tahminKarti(p, v, true) }; } catch (e) { return { v: null, kart: kart("Gelecek 7 günün PTF tahmini", h("p", { class: "bilgi hata" }, e.message)) }; }
 }
 
 // ilk: yarın
