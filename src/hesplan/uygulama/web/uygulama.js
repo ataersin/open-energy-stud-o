@@ -520,10 +520,11 @@ async function doldur(k) {
   degistir(() => k[c.j].dizi().fill(c.x)); await ciz();
 }
 
-async function fiyatiKullan(baslangic, fiyat, ad) {
+// kaynak: serinin bir bölümü tahminse türü ve dağılımı; künyede ve raporda yazar
+async function fiyatiKullan(baslangic, fiyat, ad, kaynak) {
   const n = proje.fiyat_tl_mwh.length;
   if (proje.adim_saat !== 1 && !await soru("Model saatlik olsun mu?", `Fiyatlar saatlik, model ise ${sayiYaz(proje.adim_saat)} saatlik adımlarla kurulu. Devam ederseniz adım 1 saat olur; su verisindeki sayılar aynı kalır, yalnız zamanları değişir.`, [["Vazgeç", false], ["Saatlik yap", true, true]])) return;
-  degistir(() => { proje.adim_saat = 1; uzunlukVer(fiyat.length); proje.baslangic = baslangic.slice(0, 10) + "T00:00+03:00"; proje.fiyat_tl_mwh = [...fiyat]; kaynakYaz("fiyat", proje.ptf?.sentetik ? "sentetik" : ad === "Tahmin" ? "tahmin" : "girdi", ad === "Tahmin" ? "PTF tahmini" : `Yüklenen PTF geçmişi: ${ad.toLocaleLowerCase("tr")}`); });
+  degistir(() => { proje.adim_saat = 1; uzunlukVer(fiyat.length); proje.baslangic = baslangic.slice(0, 10) + "T00:00+03:00"; proje.fiyat_tl_mwh = [...fiyat]; kaynakYaz("fiyat", proje.ptf?.sentetik ? "sentetik" : kaynak?.tur ?? (ad === "Tahmin" ? "tahmin" : "girdi"), kaynak?.ad ?? (ad === "Tahmin" ? "PTF tahmini" : `Yüklenen PTF geçmişi: ${ad.toLocaleLowerCase("tr")}`)); });
   gorunum = "veri"; veriSayfasi = 0; await ciz();
   bildir(`${ad} modele yazıldı: ${sayi(fiyat.length)} saat.` + (fiyat.length > n ? " Su serileri son değerleriyle uzatıldı, kontrol edin." : fiyat.length < n ? " Su serileri bu döneme göre kısaldı." : ""));
 }
@@ -913,9 +914,11 @@ Object.assign(ortak, {
 Object.assign(ortak, { seriYaz: dosyaSerisiYaz, donemOnayi, baglamNo: () => `${gecisNo}-${secimNo}-${degisimNo}`, yerNo, veriAl: verial.ac, calismaTuru: baslangic.yol, girdiyeDon, durumYaz: durumMetni, otomatikKaydet: () => istek("otomatik", { proje }), tercih: komutlar.tercih, tercihYaz: komutlar.tercihYaz });
 olcum.bagla(komutlar.tercih, () => proje.fizibilite?.kur_tl_usd ?? 51.4);
 komutlar.bagla(ortak); gunluk.bagla(ortak); kosular.bagla(ortak); yenilikler.bagla(ortak); grafikarac.bagla(ortak); cizelge.bagla(ortak); verial.bagla(ortak); denetci.bagla(ortak); kilavuz.bagla(ortak); alanbilgi.bagla(ortak);
-rapor.bagla(ortak, (ekran) => CIZIMLER[ekran](), dene(raporCikar));
+// Raporda ve yandaki ekranda PTF ayrıntısı sonradan gelmez, bitince çizilir
+const tamCiz = (ekran) => ekran === "ptf" ? ptf.ptfEkrani({ tam: true }) : CIZIMLER[ekran]();
+rapor.bagla(ortak, tamCiz, dene(raporCikar));
 grafikarac.tablolariIzle($("#orta"));
-sekmeler.bagla(ortak, (ekran) => CIZIMLER[ekran]());
+sekmeler.bagla(ortak, tamCiz);
 // Proje dosyası pencereye sürüklenerek açılır
 addEventListener("dragover", (o) => { if (o.dataTransfer?.types.includes("Files")) o.preventDefault(); });
 addEventListener("drop", (o) => {

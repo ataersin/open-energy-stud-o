@@ -145,6 +145,11 @@ async function planKarti(ilk) {
     calisan && h("p", { class: "bilgi suruyor" }, `${calisan}. Zor durumlarda santral başına bir dakikayı, ortak planda birkaç dakikayı bulabilir.`), hata && h("p", { class: "bilgi hata" }, hata), !calisan && eski && bilgi("Girdiler değişti. Haftayı yeniden optimize edin."), sonuc && planSonucu(sonuc), sonuc && !u.proje().ptf.sentetik && h("p", { class: "not" }, "Bu plan saklandı. Hafta bitince gerçek fiyatla karşılaştırılır: ", h("button", { class: "sade", onclick: () => u.git("karne") }, "Haftalık karne")));
 }
 
+// 7 günlük seri karışıktır: içinde tahmin varsa kaynağı tahmindir, kaç saatinin ne olduğu yazılır
+export function haftaKaynagi(p, v) {
+  const n = (d) => 24 * v.gunler.filter((g) => g.durum === d).length, saat = [["kesin", "kesin PTF"], ["on", "ilk fiyat"], ["tahmin", "tahmin"]].filter(([d]) => n(d)).map(([d, ad]) => `${n(d)} saat ${ad}`).join(", ");
+  return p.sentetik ? { tur: "sentetik", ad: "Uydurma geçmişten 7 günlük PTF" } : { tur: n("tahmin") ? "tahmin" : "girdi", ad: `7 günlük PTF: ${saat}` };
+}
 // PTF tahmini ekranının ilk bölümü: Piyasa ekranındaki tablonun kendisi. Döner: tablo veya null, kart
 export async function haftaTahmini(p, ilk) {
   try { const v = await tabloAl(p, ilk); return { v, kart: tahminKarti(p, v, true) }; } catch (e) { return { v: null, kart: kart("Gelecek 7 günün PTF tahmini", h("p", { class: "bilgi hata" }, e.message)) }; }

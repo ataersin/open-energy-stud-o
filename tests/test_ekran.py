@@ -2375,6 +2375,16 @@ def test_ptf_sayfasi_ile_piyasa_ayni_tabloyu_gosterir(sayfa):
         assert hucreler[0].replace("\n", "") == ilk_hucre
         assert turler == [tur] + ["Tahmin"] * 6
         assert oku("ptf") == (hucreler, turler)
+        # Karışık serinin kaynağı modelde tahmindir; dağılımı künyeye yazılır
+        sayfa.locator("#ptf-hafta-kullan").click()
+        expect(sayfa.locator("#durum")).to_contain_text("Haftanın fiyatı modele yazıldı")
+        kaynak = sayfa.evaluate(
+            """async () => (await import("./uygulama.js")).ortak.proje().seri_kaynagi.fiyat"""
+        )
+        acik = {"İlk fiyat": "ilk fiyat", "Kesin PTF": "kesin PTF"}[tur]
+        assert kaynak["tur"] == "tahmin"
+        assert kaynak["ad"] == f"7 günlük PTF: 24 saat {acik}, 144 saat tahmin"
+    ekrana_git(sayfa, "piyasa", "ptf")
     # Tablo, altındaki konulardan önce gelir ve 7 günün fiyatı modele yazılır
     sayfa.get_by_role("button", name="Fiyatı ne oynatıyor?").click(timeout=60_000)
     expect(sayfa.locator("#ptf-hafta-saat")).to_be_visible()
@@ -2384,6 +2394,36 @@ def test_ptf_sayfasi_ile_piyasa_ayni_tabloyu_gosterir(sayfa):
         """async () => { const p = (await import("./uygulama.js")).ortak.proje(); return [p.baslangic.slice(0, 10), p.fiyat_tl_mwh]; }"""
     )
     assert fiyat[0] == yarin and len(fiyat[1]) == 168 and fiyat[1][:24] == [1300.0] * 24
+
+
+def test_rapor_ptf_ayrintisini_bekler(sayfa, tmp_path, monkeypatch):
+    """PTF ekranı hiç açılmamışken, tahmin 1,5 s geç gelse de rapora ayrıntının kendisi yazılır."""
+    monkeypatch.setattr(depo, "klasoru_goster", lambda k: None)
+    asil = sunucu_modulu.ISLEMLER["ptf_tahmin"]
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "ptf_tahmin", lambda i: time.sleep(1.5) or asil(i))
+    ekrana_git(sayfa, "model", "turbin")
+    kaynak = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("ptf_ornek");
+        u.degistir((p) => { p.ptf = { ilk_gun: v.ilk_gun, fiyat_tl_mwh: v.fiyat_tl_mwh, sentetik: true }; });
+        const { haftaKaynagi } = await import("./ptfhafta.js");
+        return haftaKaynagi(u.proje().ptf, { gunler: [{ durum: "kesin" }, { durum: "tahmin" }] }); }"""
+    )
+    assert kaynak["tur"] == "sentetik" and "kesin" not in kaynak["ad"]
+    sayfa.keyboard.press("Control+p")
+    pencere_ = sayfa.locator("dialog")
+    for kutu in pencere_.locator("fieldset input").all():
+        kutu.uncheck()
+    pencere_.get_by_label("PTF tahmini").check()
+    pencere_.get_by_role("button", name="Raporu yaz").click()
+    expect(sayfa.locator("#durum")).to_contain_text("Rapor yazıldı", timeout=90_000)
+    [xlsx] = list(tmp_path.rglob("Rapor.xlsx"))
+    satirlar = [r for s in openpyxl.load_workbook(xlsx) for r in s.iter_rows(values_only=True)]
+    metin = "\n".join(str(x) for r in satirlar for x in r if x is not None)
+    assert "hesaplanıyor" not in metin
+    assert "Gelecek 7 günün PTF tahmini" in metin
+    [bas] = [r for r in satirlar if "Yüksek tahmin (P90)" in r]
+    i = satirlar.index(bas)
+    assert [r[0] for r in satirlar[i + 1 : i + 25]][::23] == ["00-01", "23-24"]
 
 
 def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
@@ -2592,6 +2632,7 @@ def test_elle_yazilan_yagista_yukseklik_duzeltmesi_kullanicinindir(sayfa, monkey
     ornegi_ac(sayfa)
     ekrana_git(sayfa, "model", "harita")
     kutu = sayfa.locator("#h-hucre")
+    expect(kutu).to_be_enabled(timeout=60_000)  # açılışta zemin ve göl hesaplanırken kutu kapalıdır
     expect(kutu).not_to_be_checked()
     expect(sayfa.locator("main")).not_to_contain_text("50 km'lik hücrelerden")
     kutu.check()

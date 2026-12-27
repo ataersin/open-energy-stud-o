@@ -3,7 +3,7 @@ import { cubuk, h, isi, katkilar, paylar, RENK, sacilim, sayi, zamanGrafikleri }
 import { acilir, baslik, bilgi, kart, konular, not, olcu, secim } from "./ekranlar.js";
 import { birimli, birimIkili } from "./olcu.js";
 import { eskiFiyat } from "./piyasa.js";
-import { haftaTahmini } from "./ptfhafta.js";
+import { haftaKaynagi, haftaTahmini } from "./ptfhafta.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -130,16 +130,17 @@ function nasil(p, r) {
     r && r.yontemler.length > 1 && h("details", {}, h("summary", {}, "Yöntemlerin sınav sonucu"), tablo(["Yöntem", "Ortalama yanılma, TL/MWh"], r.yontemler.map(([ad, x]) => [ad.replace(/ \(.*/, ""), sayi(x)]))));
 }
 
-export async function ptfEkrani() {
+// tam: ayrıntı bitmeden ekran verilmez (rapor)
+export async function ptfEkrani({ tam = false } = {}) {
   const p = u.proje().ptf;
   if (!p) return [baslik("ptf", "PTF tahmini"), h("p", {}, "Yarının, haftanın, ayın veya yılın fiyatını tahmin eder ve saat saat tablo olarak gösterir. Üretim planı bu fiyata göre yapılır."), bilgi("Tahmin için önce geçmiş fiyat gerekir: EPİAŞ dosyasını seçin ya da yalnız denemek için uydurma geçmiş kullanın."), kart("Geçmiş fiyatlar", gecmisGirisi()), nasil(null, null)];
   const gun = p.fiyat_tl_mwh.length / 24, son = gunEkle(p.ilk_gun, gun);
   // Üstteki tablo, Piyasa ekranındakiyle aynı hesaptan gelir
   const v = await u.istek("epias_goster", { gun: 7 }), hafta = await haftaTahmini(p, v.yarin.gun);
-  const ust = baslik("ptf", "PTF tahmini", hafta.v && h("button", { class: "ana", id: "ptf-hafta-kullan", onclick: u.dene(() => u.fiyatiKullan(hafta.v.gunler[0].tarih, hafta.v.gunler.flatMap((g) => g.fiyat), "Haftanın fiyatı")) }, "Bu haftayı modelde kullan"));
+  const ust = baslik("ptf", "PTF tahmini", hafta.v && h("button", { class: "ana", id: "ptf-hafta-kullan", onclick: u.dene(() => u.fiyatiKullan(hafta.v.gunler[0].tarih, hafta.v.gunler.flatMap((g) => g.fiyat), "Haftanın fiyatı", haftaKaynagi(p, hafta.v))) }, "Bu haftayı modelde kullan"));
   // Ayrıntının denemeleri birkaç saniye sürer; tablo onu beklemez. Ayrıntı ekranda duruyorsa (süre veya ayar değişti) yenisi beklenir, sayfa zıplamaz
   const alt = h("div", { id: "ptf-ayrinti" }, h("p", { class: "bilgi", role: "status" }, "Ayrıntılar hesaplanıyor…")), dolu = ayrinti(p).then((l) => alt.replaceChildren(...l), (e) => alt.replaceChildren(h("p", { class: "bilgi hata" }, e.message)));
-  if (document.querySelector("#ptf-ayrinti .konular") || saklanan.ptf_tahmin?.anahtar === JSON.stringify(tahminGirdisi(p))) await dolu;
+  if (tam || document.querySelector("#ptf-ayrinti .konular") || saklanan.ptf_tahmin?.anahtar === JSON.stringify(tahminGirdisi(p))) await dolu;
   return [ust, not(`Geçmiş: ${tarihYaz(p.ilk_gun)} - ${tarihYaz(gunEkle(son, -1))}, ${sayi(gun)} gün.` + (p.sentetik ? " Bu geçmiş uydurmadır." : "")),
     p.sentetik && bilgi("Aşağıdaki sayılar uydurma geçmişten gelir, gerçek PTF tahmini değildir. Gerçek tahmin için EPİAŞ dosyanızı yükleyin."),
     eskiFiyat(v, p), hafta.kart, alt];
