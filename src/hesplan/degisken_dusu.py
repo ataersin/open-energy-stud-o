@@ -18,11 +18,12 @@ from hesplan.unite import SURE_SINIRI_S, zarf_plani
 
 EN_AZ_FIYAT_ORANI = 0.05  # düzeltilmiş fiyat bunun altına inmez; yoksa plan boşa su bırakabilir
 UZUN_DONEM_ADIM = 240
-# Ünite kararlı planın turları (0065): düzeltilmiş fiyat iki turda, ünite kararı olmadan bulunur; ünite
+# Ünite kararlı planın turları (0065): düzeltilmiş fiyat üç turda, ünite kararı olmadan bulunur; ünite
 # kararı en sonda bir kez, dar aralıkla verilir. İlk plan yalnız başlangıç noktasıdır, aralığı geniştir.
-ZARF_TURU = 2
+ZARF_TURU = 3
 ILK_AYAR = (2e-3, SURE_SINIRI_S)  # kabul edilen göreli uzaklık, süre sınırı (s)
 SON_AYAR = (2e-4, 8.0)
+UZUN_SON_AYAR = (1e-3, 8.0)  # 10 günden uzun plan; dar aralık orada süre sınırına kadar aranırdı
 
 
 def _farkli(s) -> bool:
@@ -143,7 +144,10 @@ def planla_degisken(
     ]
     ilk = en_iyi = gercek(planla(replace(sabit, plan_dusu_m=tuple(plan_dusu), plan_ayari=ILK_AYAR)))
     durum = _durum(ilk)
-    son_ayar = (SON_AYAR[0], SURE_SINIRI_S) if _kuralli(kaskat) else SON_AYAR
+    if _kuralli(kaskat):
+        son_ayar = (SON_AYAR[0], SURE_SINIRI_S)
+    else:
+        son_ayar = UZUN_SON_AYAR if n > UZUN_DONEM_ADIM else SON_AYAR
     fiyat = np.tile(p, (m, 1))
     for no in range(tur):
         yeni, su_degeri, tavanlar = [None] * m, np.zeros((m, n)), []

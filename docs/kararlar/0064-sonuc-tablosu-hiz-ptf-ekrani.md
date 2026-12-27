@@ -1,6 +1,6 @@
 # 0064: Çalıştır sonucu, hız ve PTF ekranı
 
-Durum: ChatGPT ile konuşuldu (#89), Ata onayladı (27.12.2026). A, B ve D uygulandı (`plantablo.js`, `ptfhafta.js`, `ptf.js`); hız sırada. Kaynak: Ata'nın Üretim planı ekranı için geri bildirimi (27.12.2026).
+Durum: ChatGPT ile konuşuldu (#89), Ata onayladı (27.12.2026). A, B, D (`plantablo.js`, `ptfhafta.js`, `ptf.js`) ve C (0065) uygulandı. Kaynak: Ata'nın Üretim planı ekranı için geri bildirimi (27.12.2026).
 
 ## Bugünkü sorunlar
 
@@ -57,6 +57,7 @@ Bir saatin yalnız bir bölümü planda veya çalışmadaysa hücredeki güç, p
   ünite, negatif fiyat, kaskat). Ortanca süre en az yarıya iner; p95 ve süre aşımı oranı artmaz. Her durumda
   yeni puan ≥ eski puan - max(100 TL, 0,001 × |eski puan|); net gelir ayrıca aynı ölçüyle bakılır. Kısıt ve son hacim denetimleri aynı.
   Yukarıdaki üç örnekte kazanç henüz ortanca %40; hedef kanıtlanmış değildir. Tutmazsa bugünkü ayar kalır ve bu açıkça yazılır.
+  Sonuç: ölçü tam tutmadı, ayar yine de değişti. Sayılar ve gerekçe 0065'te.
 
 **D. PTF tahmini ekranı.** 7 günlük gün x saat tablosu, eminlik rengi ve "nasıl hesaplandı" ile açılır. Piyasa ekranıyla aynı parça
 kullanılır. Bugünkü grafik, etkenler ve yöntem sınavı alttaki sekmelere iner. Tahmin yöntemi değişmez.
