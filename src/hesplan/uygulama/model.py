@@ -267,6 +267,7 @@ def calistir(proje: dict) -> dict:
         },
         # Uzun dönemde sınır ünite kurallarını saymadığı için gevşektir, gösterilmez.
         "ust_sinir_tl": plan.ust_sinir_tl if _sinir_kanitli(kaskat) else None,
+        "yaklasik": plan.sure_doldu,
         "sabit_dusu_plani_tl": plan.sabit_dusu_plani_tl,  # düşü değişmez sanılarak yapılan planın gerçek geliri
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},

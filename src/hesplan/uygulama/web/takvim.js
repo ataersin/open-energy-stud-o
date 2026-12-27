@@ -244,6 +244,7 @@ function plan(v, s, a, degis) {
     v.sonuc.sabit_dusu_plani_tl != null && not(`Düşü göl seviyesiyle değişir (${sayi(Math.min(...sn.dusu), 1)} - ${sayi(Math.max(...sn.dusu), 1)} m). ` + (o.gelir_tl - v.sonuc.sabit_dusu_plani_tl > 1 ? `Gölü yüksek tutmayı da hesaba katmak ${birimli(o.gelir_tl - v.sonuc.sabit_dusu_plani_tl, "TL")} kazandırdı.` : "Bu dönemde seviye farkı planı değiştirmedi.")),
     v.aralik && h("div", { class: "aralik" }, h("b", {}, "Su tahmini şaşarsa"), h("span", {}, `Az su: ${birimli(v.aralik.az.gelir_tl, "TL")}, ${sayi(v.aralik.az.enerji_mwh, 1)} MWh`), h("span", {}, `Çok su: ${birimli(v.aralik.cok.gelir_tl, "TL")}, ${sayi(v.aralik.cok.enerji_mwh, 1)} MWh`)),
     v.uyari && bilgi(v.uyari),
+    v.sonuc.yaklasik && bilgi("Ünite kararı süre sınırında durdu. Plan bütün kurallara uyar ama yaklaşıktır; biraz daha kazançlısı bulunabilir."),
     ));
   if (g.length > 1) {
     const ad = g.map((x) => String(+x.tarih.slice(8)));

@@ -3,11 +3,14 @@
 Kurallar: docs/kararlar/0001-hesap-kurallari.md ve 0003-kaskat.md
 """
 
+import time
+
 import numpy as np
 import scipy.sparse as sp
 
 from hesplan import iptal
 from hesplan.cozucu import linprog
+from hesplan.denetim import SURE_BITTI, SureBitti
 from hesplan.kaskat import Kaskat
 from hesplan.senaryo import Senaryo
 
@@ -92,6 +95,7 @@ class _KaskatModeli:
     """Santral modellerini yan yana koyar ve üstten bırakılan suyu alttaki dengeye bağlar."""
 
     def __init__(self, kaskat: Kaskat, gevsek: bool = False):
+        self.son_an = kaskat.plan_ayari[2] if kaskat.plan_ayari else np.inf
         self.bloklar = [_SantralModeli(s, gevsek) for s in kaskat.santraller]
         for blok, tavan in zip(self.bloklar, kaskat.turbin_tavani_m3s or (), strict=False):
             blok.sinirlar[blok.turbin] = [(0, x) for x in tavan]
@@ -147,7 +151,12 @@ class _KaskatModeli:
 
     def _coz(self, maliyet, A_ub, b_ub):
         iptal.denetle()
-        return linprog(
+        ayar = COZUCU_AYARLARI
+        if self.son_an < np.inf:
+            ayar = ayar | {"time_limit": self.son_an - time.monotonic()}
+            if ayar["time_limit"] <= 0:
+                raise SureBitti(SURE_BITTI)
+        sonuc = linprog(
             maliyet,
             A_ub=A_ub,
             b_ub=b_ub,
@@ -155,5 +164,8 @@ class _KaskatModeli:
             b_eq=self.b_eq,
             bounds=self.sinirlar,
             method="highs",
-            options=COZUCU_AYARLARI,
+            options=ayar,
         )
+        if sonuc.status == 1 and self.son_an < np.inf:
+            raise SureBitti(SURE_BITTI)
+        return sonuc

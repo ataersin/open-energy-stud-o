@@ -134,7 +134,8 @@ def _planla_uniteli(kaskat: Kaskat) -> KaskatSonucu:
         )
     sonuc = simule_kaskat(kaskat, planlar)
     _denetle(sonuc)
-    return replace(sonuc, ust_sinir_tl=max(plan.ust_sinir_tl, sonuc.gelir_tl))
+    ust_sinir = max(plan.ust_sinir_tl, sonuc.gelir_tl)
+    return replace(sonuc, ust_sinir_tl=ust_sinir, sure_doldu=plan.sure_doldu)
 
 
 def _denetle(sonuc: KaskatSonucu) -> None:
