@@ -135,12 +135,14 @@ function programi(r) {
     return [ad, parcalar];
   });
 }
+// Üstteki santralin planında bırakılan su da gelen suyun içindeyse kaynağında yazar
+export const suKaynagi = (r) => r.ustten ? `${r.su_kaynagi}; ${r.ustten.join(", ")} planında bırakılan su da eklendi` : r.su_kaynagi;
 // Plan, ortak sonuç tablolarının beklediği biçimde (plantablo.js); santral: adı, birden çoksa
 export function tabloPlani(r, i = u.secili()) {
   const p = u.proje(), ad = p.santraller[i].ad, sen = p.senaryolar?.find((x) => x.id === p.senaryo)?.ad, bas = r.bas.slice(0, 10);
   return hazirla({ saat: r.adim_dk / 60, ilk_hacim: r.ozet.ilk_hacim_hm3, adlar: r.unite_adlari, kota: (y) => seviye(i, y), adimlar: r.adimlar,
     dosya: `Optimizasyon ${bas} ${r.gunler.length} gün ${r.adim_dk} dk - ${ad}${sen ? ` - ${sen}` : ""}`,
-    kunye: [["Santral", ad], ["Senaryo", sen], ["Dönem", `${bas} ${r.bas.slice(11, 16)}, ${r.gunler.length} gün`], ["Zaman adımı", `${r.adim_dk} dakika`], ["İşletme türü", r.mod], ["Fiyat kaynağı", r.fiyat_kaynagi], ["Su kaynağı", r.su_kaynagi]].filter(([, y]) => y) });
+    kunye: [["Santral", ad], ["Senaryo", sen], ["Dönem", `${bas} ${r.bas.slice(11, 16)}, ${r.gunler.length} gün`], ["Zaman adımı", `${r.adim_dk} dakika`], ["İşletme türü", r.mod], ["Fiyat kaynağı", r.fiyat_kaynagi], ["Su kaynağı", suKaynagi(r)]].filter(([, y]) => y) });
 }
 function sonucGorunumu(r) {
   const o = r.ozet, kpi = (ad, deger, birim, alt) => h("div", {}, h("span", {}, ad), h("b", {}, deger, " ", h("small", {}, birim)), h("em", {}, alt)), dk = r.adim_dk;
@@ -152,7 +154,7 @@ function sonucGorunumu(r) {
     h("div", { class: "kpi" }, kpi("Gelir", olcuDeger(o.gelir_tl, "TL"), birimi("TL"), o.ac_kapa_gideri_tl > 0 ? `Açma kapama gideri ${birimli(o.ac_kapa_gideri_tl, "TL")} düşüldü` : "Bu fiyat tahminiyle"), kpi("Üretim", sayi(o.mwh, 1), "MWh", `${saatYaz(o.calisma_saat)} çalışma`), kpi("Türbinden geçen su", olcuDeger(o.su_hm3, "hm³", 3), birimi("hm³"), o.savak_hm3 > 1e-6 ? `Savaktan ve açılışta ${birimli(o.savak_hm3, "hm³", 3)}` : "Savaklanan su yok"), kpi("Ortalama satış fiyatı", o.satis_ptf == null ? "Üretim yok" : olcuDeger(o.satis_ptf, "TL/MWh"), o.satis_ptf == null ? "" : birimi("TL/MWh"), o.fiyat_ustunlugu == null ? "" : `Dönemin ortalama PTF'sinden %${sayi(100 * Math.abs(o.fiyat_ustunlugu), 1)} ${o.fiyat_ustunlugu >= 0 ? "yüksek" : "düşük"}`), kpi("Ünite açılışı", sayi(o.baslatma), "kez", `Göl ${birimli(o.ilk_hacim_hm3, "hm³", 2)} ile başlar, ${birimli(o.hacim_hm3, "hm³", 2)} ile biter`)),
     h("h3", {}, "Saat kaçta ne yapılacak?"), h("ul", { class: "opt-program", id: "opt-program" }, programi(r).map(([ad, l]) => h("li", {}, h("b", {}, ad), l.length ? l.map(([b, s, once]) => h("span", {}, `${gunAdi(b)} ${once ? "zaten çalışıyor" : `${saatAdi(b)} başla`}, ${s ? `${s.slice(0, 10) === b.slice(0, 10) ? "" : gunAdi(s) + " "}${saatAdi(s)} dur` : "plan sonuna kadar çalış"}`)) : h("span", {}, "Bu planda hiç çalışmaz")))),
     r.uyari && bilgi(r.uyari), not(`Fiyat: ${r.fiyat_kaynagi}. Gelen su: ${r.su_kaynagi}. ${o.cozum_farki == null ? "Plan bütün kurallarla ayrıca denetlendi." : `Plan bütün kurallarla ayrıca denetlendi; bu fiyat ve suyla olabilecek en iyi gelire uzaklığı en çok %${sayi(100 * o.cozum_farki, 2)}.`} Gerçek gelir, fiyat ve su tahmini tutmadığı kadar değişir.`)),
-  p.gunler.length > 1 && kart("Çalışma tablosu", calismaTablosu(p, "opt-hafta", { sec, secili: seciliGun }), h("h3", {}, "Gün gün özet"), gunOzeti(p, "opt-gunler", { sec, secili: seciliGun })),
+  p.gunler.length > 1 ? kart("Çalışma tablosu", calismaTablosu(p, "opt-hafta", { sec, secili: seciliGun }), h("h3", {}, "Gün gün özet"), gunOzeti(p, "opt-gunler", { sec, secili: seciliGun })) : kart("Günün özeti", gunOzeti(p, "opt-gunler")),
   h("section", { class: "kart", id: "opt-gun-ayrinti" }, h("h2", {}, `${gunAdi(g)}: saat saat`), zamanGrafikleri(adimlar.map((x) => saatAdi(x.zaman)), [
     { ad: "PTF", birim: "TL/MWh", basamak: 0, boy: 120, seriler: [{ ad: "PTF", renk: RENK.turuncu, veri: adimlar.map((x) => x.ptf) }] },
     { ad: "Ünitelerin gücü", birim: "MW", basamak: 2, boy: 160, seriler: r.unite_adlari.map((ad, k) => ({ ad, renk: renkler[k % renkler.length], veri: adimlar.map((x) => x.uniteler_mw[k]) })) },

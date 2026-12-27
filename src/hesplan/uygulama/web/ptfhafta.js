@@ -3,14 +3,14 @@ import { acilir, bilgi, debiYaz, kart, not, ort, tesis } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 import { sakla as karneyeSakla } from "./haftakarne.js";
 import { birimi, birimli, olcuDeger } from "./olcu.js";
-import { haftaGirdisi, MODLAR, tabloPlani } from "./optimizasyon.js";
-import { calismaTablosu, gunBasligi, gunOzeti, gunSaat, SAATLER } from "./plantablo.js";
+import { haftaGirdisi, MODLAR, suKaynagi, tabloPlani } from "./optimizasyon.js";
+import { calismaTablosu, gunBasligi, gunOzeti, gunSaat, gunTablosu, SAATLER } from "./plantablo.js";
 import { dosyaDugmesi, gunEkle, tarihYaz } from "./ptf.js";
 import { varsayilan as planAyari } from "./takvim.js";
 import { baglar } from "./topoloji.js";
 
 const GUN = 7;
-let u, renk = "eminlik", pay = 300, adim = 30, hepsi = true, bakilan = 0, calisan = null;
+let u, renk = "eminlik", pay = 300, adim = 30, hepsi = true, bakilan = 0, bakilanGun = 0, calisan = null;
 const DURUM = { kesin: "kesin", on: "ön fiyat" };
 const tablolar = new Map(), planlar = new Map();
 export const bagla = (uygulama) => { u = uygulama; };
@@ -94,17 +94,22 @@ const calistir = (ilk) => u.dene(async () => {
       calisan = `${x.ad} için en kazançlı ${x.k.length > 1 ? "ortak " : ""}hafta aranıyor (${n + 1} / ${l.length})`; u.bildir(calisan); if (u.gorunum() === "piyasa") await bekle(u.ciz());
       try { sonuc.push(...await bekle(kumeyiCoz(x))); } catch (e) { if (e.gecis || e.durduruldu || l.length === 1) throw e; sonuc.push({ i: x.k[0], ad: x.ad, hata: e.message }); }
     }
-    sakla(planlar, k, sonuc.map(({ karne_kaydi, ...y }) => y)); bakilan = 0;
+    sakla(planlar, k, sonuc.map(({ karne_kaydi, ...y }) => y)); bakilan = bakilanGun = 0;
     if (!u.proje().ptf.sentetik) for (const x of sonuc) if (x.karne_kaydi) karneyeSakla(x.i, x.karne_kaydi);
     u.bildir("Haftalık plan hazır.");
   } finally { calisan = null; if (u.gorunum() === "piyasa") await u.ciz(); }
 });
-const planTablosu = (x) => { const p = tabloPlani(x.r, x.i); return [calismaTablosu(p, "plan-hafta"), h("h3", {}, "Gün gün özet"), gunOzeti(p, "plan-gunler")]; };
+function planTablosu(x) {
+  const p = tabloPlani(x.r, x.i), dk = x.r.adim_dk, ac = { secili: bakilanGun, sec: (d) => { bakilanGun = d; Promise.resolve(u.ciz()).then(() => document.getElementById("plan-gun")?.scrollIntoView({ block: "start", behavior: "smooth" })); } };
+  return [calismaTablosu(p, "plan-hafta", ac), h("h3", {}, "Gün gün özet"), gunOzeti(p, "plan-gunler", ac),
+    h("div", { id: "plan-gun" }, h("h3", {}, `${gunBasligi(p.gunler[bakilanGun].tarih)}: saat saat`), gunTablosu(p, bakilanGun, "plan-saatler"),
+      dk < 60 && h("details", { id: "plan-adim-ac" }, h("summary", {}, `${dk} dakikalık adımlar ve ünite ünite`), gunTablosu(p, bakilanGun, "plan-adimlar", { adim: true }), not("İşaretli satırda bir ünite açılır veya durur.")))];
+}
 function planOzellikleri(x) {
   const r = x.r, o = r.ozet, madde = (ad, deger) => h("li", {}, h("b", {}, ad + ": "), deger);
   return h("div", { id: "plan-ozellik" }, h("h3", {}, "Bu optimizasyonun özellikleri"), h("div", { class: "ikili dar" }, h("ul", {},
     madde("İşletme türü", `${r.mod}. ${MODLAR[Object.keys(MODLAR).find((k) => MODLAR[k][0] === r.mod)]?.[1] ?? ""}`), madde("Zaman adımı", `${r.adim_dk} dakika`), madde("Göl", `${birimli(o.ilk_hacim_hm3, "hm³", 2)} ile başlar, ${birimli(o.hacim_hm3, "hm³", 2)} ile biter`),
-    madde("Ünite açılışı", `${sayi(o.baslatma)} kez, açma kapama gideri ${birimli(o.ac_kapa_gideri_tl, "TL")}`), madde("Savaktan giden", o.savak_hm3 > 1e-6 ? birimli(o.savak_hm3, "hm³", 3) : "yok"), madde("Plan başında üniteler", "Optimizasyon ekranında çalışıyor işaretliyse çalışıyor, değilse duruyor sayıldı; en az süresini doldurduğu varsayıldı"), madde("Fiyat", r.fiyat_kaynagi), madde("Gelen su", r.ustten ? `${r.su_kaynagi}; ${r.ustten.join(", ")} planında bırakılan su da eklendi` : r.su_kaynagi), o.cozum_farki != null && madde("En iyi gelire uzaklık", `en çok %${sayi(100 * o.cozum_farki, 2)}`)),
+    madde("Ünite açılışı", `${sayi(o.baslatma)} kez, açma kapama gideri ${birimli(o.ac_kapa_gideri_tl, "TL")}`), madde("Savaktan giden", o.savak_hm3 > 1e-6 ? birimli(o.savak_hm3, "hm³", 3) : "yok"), madde("Plan başında üniteler", "Optimizasyon ekranında çalışıyor işaretliyse çalışıyor, değilse duruyor sayıldı; en az süresini doldurduğu varsayıldı"), madde("Fiyat", r.fiyat_kaynagi), madde("Gelen su", suKaynagi(r)), o.cozum_farki != null && madde("En iyi gelire uzaklık", `en çok %${sayi(100 * o.cozum_farki, 2)}`)),
     h("div", {}, r.kurallar.map((k) => h("div", {}, h("b", {}, k.ad), h("ul", { class: "opt-kural" }, k.maddeler.map((m) => h("li", {}, m))))))),
     r.son_uyari && bilgi(r.son_uyari), not("Gelir, tahmin edilen fiyat ve suyla bulundu; gerçek gelir tahminin tutmadığı kadar değişir."));
 }

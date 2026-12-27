@@ -43,6 +43,8 @@ ve her turda 1e-4 hassasiyet isteniyor. Yineleme zaten yaklaşık olduğundan bu
 tablolarla gösterilir. İki yöntemin farkı ekranda bir cümleyle yazar. Motorlar şimdilik birleştirilmez.
 Uygulanan: listedeki ad "Optimizasyon (ünite kurallarıyla)" oldu, Üretim planı sonucunda iki yöntemin farkını söyleyen bağlantı var.
 Optimizasyon ve Piyasa sonuçları A'daki tablolarla gösterilir; adım tablosu (15-60 dk) ayrıca durur.
+Bir saatin yalnız bir bölümü planda veya çalışmadaysa hücredeki güç, planın kapsadığı sürenin ortalamasıdır ve çalışma dakikası altında yazar
+(23:30'da başlayan planda 23:00 hücresi: 10 MW, 30 dk, 5 MWh). Savak ve ayrı bırakılan can suyu adım adım Excel'de her zaman vardır.
 
 **C. Hız.**
 

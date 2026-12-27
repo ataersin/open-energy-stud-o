@@ -634,6 +634,35 @@ def test_duran_saatin_gideri_ve_su_kalemleri_gorunur(sayfa):
     expect(hucreler.nth(2)).to_have_text("–")  # planda olmayan saat
 
 
+def test_adimdaki_su_kalemleri_ve_kismi_saat(sayfa):
+    """23:30'da başlayan yarım saatlik adım: gelen 20, türbin 10, savak 3, ayrı can suyu 2 m³/s."""
+    sayfa.evaluate(
+        """async () => {
+        const { hazirla, gunTablosu, calismaTablosu, excelDugmesi } = await import('./plantablo.js');
+        const x = { ptf: 1000, gelen_m3s: 20, savak_m3s: 3, can_m3s: 2, turbin_m3s: 10, mw: 10, gelir_tl: 5000, gider_tl: 0, acilis: 0, uniteler_mw: [10], uniteler_m3s: [10] };
+        const p = hazirla({ saat: 0.5, ilk_hacim: 5, adlar: ["U1"], dosya: "deneme", kunye: [["Santral", "A"]],
+          adimlar: [{ ...x, zaman: "2026-01-01T23:30", hacim_hm3: 5.009 }, { ...x, zaman: "2026-01-02T00:00", hacim_hm3: 5.018 }] });
+        document.querySelector("main").replaceChildren(calismaTablosu(p, "dene-hafta"), gunTablosu(p, 0, "dene-adim", { adim: true })); }"""
+    )
+    # Adımın kapsadığı süre hücrede yazar: 10 MW tam saatin değil 30 dakikanın gücüdür
+    hucre = sayfa.locator("#dene-hafta tbody tr").last.locator("td").first
+    expect(hucre).to_contain_text("30 dk")
+    expect(hucre).to_have_attribute("title", re.compile("23:30-24:00 arasını kapsar"))
+    expect(sayfa.locator("#dene-adim thead")).to_contain_text("Savak")
+    _, kitap = _excel(sayfa)
+    bas, ilk = [
+        x for x in kitap["Adım adım"].iter_rows(min_row=3, max_row=4, values_only=True) if x[0]
+    ]
+    a = dict(zip(bas, ilk, strict=True))
+    su = [a[f"{k} m³/s"] for k in ("Gelen su", "Türbin debisi", "Savak", "Ayrı bırakılan can suyu")]
+    assert su == [20, 10, 3, 2]
+    assert a["Göl hm³"] == pytest.approx(5 + (20 - 10 - 3 - 2) * 1800 / 1e6)  # 5,009
+    bas, *gunler = kitap["Gün gün"].iter_rows(min_row=3, max_row=4, values_only=True)
+    g = dict(zip(bas, gunler[0], strict=True))
+    assert g["Göl değişimi hm³"] == pytest.approx(0.009)
+    assert g["Ayrı bırakılan can suyu hm³"] == pytest.approx(0.0036)
+
+
 @pytest.mark.parametrize(("en", "boy", "acik"), [(1920, 1080, True), (1280, 720, False)])
 def test_sag_panel_ekrana_uyar(sayfa, en, boy, acik):
     sayfa.set_viewport_size({"width": en, "height": boy})
@@ -3625,6 +3654,11 @@ def test_optimizasyon_ariza_ve_turle_calisir(sayfa):
     assert sum(uretim("#opt-adimlar")) == pytest.approx(sum(uretim("#opt-saatler")), abs=0.4)
     kpi = sayfa.locator("#opt-sonuc .kpi > div", has_text="Üretim").locator("b").inner_text()
     assert sum(uretim("#opt-saatler")) == pytest.approx(_tam(kpi.split()[0]), abs=0.2)
+    # Günlük planda da su dengesi görünür: gelen - türbin - savak - ayrı can suyu = göl değişimi
+    gelen, giden, savak, can, fark = (
+        _tam(x) for x in sayfa.locator("#opt-gunler tfoot td").all_inner_texts()[4:9]
+    )
+    assert gelen - giden - savak - can == pytest.approx(fark, abs=2.1e-3)
     expect(sayfa.locator("#opt-sonuc").get_by_role("button", name="Excel dosyası")).to_be_visible()
     # Ünite kuralı kaydedilir ve öbür üniteye de uygulanır
     sayfa.locator("#opt-kurallar > summary").click()
@@ -3727,7 +3761,7 @@ def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
     )
     ekrana_git(sayfa, "piyasa", "piyasa")
     ekran = sayfa.locator("main")
-    expect(ekran).to_contain_text("uydurma geçmişten gelir")
+    expect(ekran).to_contain_text("uydurma geçmişten gelir", timeout=60_000)
     # Fikstürün iki santrali aynı akarsudadır: nedeni ve çıkış yolu yazar (birlikte planlanırlar, 0062)
     expect(ekran).to_contain_text("aynı akarsuda birbirine bağlı")
     expect(ekran).to_contain_text("birlikte planlanırlar")
@@ -3736,16 +3770,31 @@ def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
         """async () => { const u = (await import("./uygulama.js")).ortak, t = await import("./topoloji.js");
         u.degistir((p) => t.bagla(p, 0, null)); await u.ciz(); }"""
     )
-    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
     sayfa.locator("#hafta-calistir").click()
     satirlar = sayfa.locator("#hafta-santral tbody tr")
-    expect(satirlar).to_have_count(3, timeout=60_000)  # iki santral ve toplam
+    expect(satirlar).to_have_count(3, timeout=120_000)  # iki santral ve toplam
     gelir = [
         int(satirlar.nth(i).locator("td").nth(1).inner_text().replace(".", "")) for i in range(3)
     ]
     assert gelir[2] == pytest.approx(gelir[0] + gelir[1], abs=1)
     satirlar.nth(1).get_by_role("button", name="İkinci").click()
     expect(sayfa.locator("#hafta-plan h3").first).to_have_text("İkinci")
+    # İkinci santralin 3. günü: 24 saat, 48 yarım saat; toplamları o santralin o günüdür
+    sayfa.locator("#plan-hafta thead button").nth(2).click()
+    expect(sayfa.locator("#plan-gunler tbody tr").nth(2)).to_have_class("secili")
+    gun = (datetime.now(epias.TR).date() + timedelta(days=3)).strftime("%d.%m")
+    expect(sayfa.locator("#plan-gun h3")).to_contain_text(gun)
+    sayfa.locator("#plan-adim-ac summary").click()
+    ozet = sayfa.locator("#plan-gunler")
+    k = ozet.locator("thead th").all_inner_texts().index("Üretim MWh")
+    beklenen = _tam(ozet.locator("tbody tr").nth(2).locator("td").nth(k).inner_text())
+    for tablo, adet, pay in (("#plan-saatler", 24, 0.2), ("#plan-adimlar", 48, 0.4)):
+        mwh = sayfa.locator(f"{tablo} td[data-k=mwh]").all_inner_texts()
+        assert len(mwh) == adet and sum(map(_tam, mwh)) == pytest.approx(beklenen, abs=pay)
+    satir = satirlar.nth(1).locator("td").all_inner_texts()  # haftanın toplamı da İkinci'nindir
+    assert _tam(ozet.locator("tfoot td").nth(k).inner_text()) == pytest.approx(
+        _tam(satir[2]), abs=0.11
+    )
 
 
 def test_piyasa_ayni_akarsudaki_santraller_birlikte_planlanir(sayfa):

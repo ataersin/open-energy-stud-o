@@ -16,7 +16,7 @@ export const bagla = (uygulama) => { u = uygulama; };
 // ---- Toplama ----
 export function topla(l, saat, oncekiHacim) {
   const top = (f) => l.reduce((a, x) => a + f(x), 0), mwh = top((x) => x.mw) * saat, gelir = top((x) => x.gelir_tl), gider = top((x) => x.gider_tl ?? 0), son = l.at(-1);
-  return { zaman: l[0].zaman, sure_saat: l.length * saat, ptf: top((x) => x.ptf) / l.length, gelen_m3s: top((x) => x.gelen_m3s) / l.length, turbin_m3s: top((x) => x.turbin_m3s) / l.length,
+  return { zaman: l[0].zaman, sure_saat: l.length * saat, ptf: top((x) => x.ptf) / l.length, gelen_m3s: top((x) => x.gelen_m3s) / l.length, turbin_m3s: top((x) => x.turbin_m3s) / l.length, savak_m3s: top((x) => x.savak_m3s) / l.length, can_m3s: top((x) => x.can_m3s) / l.length,
     gelen_hm3: top((x) => x.gelen_m3s) * saat * HM3, su_hm3: top((x) => x.turbin_m3s) * saat * HM3, savak_hm3: top((x) => x.savak_m3s) * saat * HM3, can_hm3: top((x) => x.can_m3s) * saat * HM3,
     mwh, mw: mwh / (l.length * saat), gelir_tl: gelir, gider_tl: gider, brut_tl: gelir + gider, satis_ptf: mwh > 0 ? (gelir + gider) / mwh : null,
     calisma_saat: l.filter((x) => x.turbin_m3s > 1e-9).length * saat, acilis: top((x) => x.acilis ?? 0), hacim_hm3: son.hacim_hm3, hacim_farki: son.hacim_hm3 - oncekiHacim,
@@ -68,9 +68,9 @@ export function calismaTablosu(p, id, { sec, secili } = {}) {
       const x = al(d, s);
       if (!x) return { deger: "–", sinif: "durur", baslik: "Planın dışında" };
       const durur = !(x.calisma_saat > 0), yazilir = hep || (olcut === "gelir" && Math.abs(x.gelir_tl) > 0.005),  // duran saatte de durdurma gideri olabilir
-        kisa = !durur && x.calisma_saat < x.sure_saat - 1e-9;
+        kisa = !durur && x.calisma_saat < 1 - 1e-9;  // saatin bir bölümü: ünite sonradan açılmıştır veya plan saatin ortasında başlar
       return { deger: durur && !yazilir ? "·" : yaz(x), alt: kisa ? `${sayi(60 * x.calisma_saat)} dk` : null, sinif: durur ? "durur" : null, stil: durur ? null : `background:rgba(26,120,160,${(0.12 + 0.43 * Math.max(0, x.mw / enCok)).toFixed(2)})`,
-        baslik: `${gunBasligi(tarih[d])} ${SAATLER[s]}: PTF ${birimli(x.ptf, "TL/MWh")}, ` + (durur ? "çalışmıyor" + (Math.abs(x.gelir_tl) > 0.005 ? `, ${birimli(x.gelir_tl, "TL")}` : "") : `${debiYaz(x.turbin_m3s)} ${birimi("m³/s")}, ${sayi(x.mwh, 2)} MWh, ${birimli(x.gelir_tl, "TL")}`) };
+        baslik: `${gunBasligi(tarih[d])} ${SAATLER[s]}: ${x.sure_saat < 1 - 1e-9 ? `plan ${x.zaman.slice(11, 16)}-${bitis(x)} arasını kapsar, ortalama bu süreyedir; ` : ""}PTF ${birimli(x.ptf, "TL/MWh")}, ` + (durur ? "çalışmıyor" + (Math.abs(x.gelir_tl) > 0.005 ? `, ${birimli(x.gelir_tl, "TL")}` : "") : `${debiYaz(x.turbin_m3s)} ${birimi("m³/s")}, ${sayi(x.mwh, 2)} MWh, ${birimli(x.gelir_tl, "TL")}`) };
     };
     const ek = G.length > 1 && { baslik: basligi(ekBaslik), deger: (s) => { const l = tarih.map((_, d) => al(d, s)).filter(Boolean); return l.length ? ekDeger(l) : "–"; } };
     const dip = [satir("Çalışma, saat", "", (x) => sureYaz(x.calisma_saat)), satir("Kullanılan su", "hm³", (x) => suYaz(x.su_hm3)), satir("Üretim, MWh", "", (x) => sayi(x.mwh, 1)), satir("Gelir", "TL", (x) => paraYaz(x.gelir_tl)), satir("Satış fiyatı", "TL/MWh", (x) => fiyatYaz(x.satis_ptf)), satir("Ortalama PTF", "TL/MWh", (x) => fiyatYaz(x.ptf)), satir("Gün sonu göl", "hm³", (x) => olcuDeger(x.hacim_hm3, "hm³", 2))];
@@ -97,7 +97,8 @@ export function gunOzeti(p, id, { sec, secili } = {}) {
 
 // ---- Bir günün satırları ----
 // satirlar: saatler veya adımlar (topla çıktısı). sec(sıra): satıra basınca
-const adimSutunlari = (p, gider, adim) => sutunlar([p.saat < 1 && !adim && ["Çalışma dakika", (x) => 60 * x.calisma_saat, (v) => v ? sayi(v) : ""], ["PTF TL/MWh", (x) => x.ptf, (v) => fiyatYaz(v)], ["Gelen su m³/s", (x) => x.gelen_m3s, debiYaz], ["Türbin debisi m³/s", (x) => x.turbin_m3s, debiYaz],
+// Türbinden geçmeyen su adım tablosunda yalnız varsa, Excel'de her zaman yazılır (hepsi)
+const adimSutunlari = (p, gider, adim, hepsi) => sutunlar([p.saat < 1 && !adim && ["Çalışma dakika", (x) => 60 * x.calisma_saat, (v) => v ? sayi(v) : ""], ["PTF TL/MWh", (x) => x.ptf, (v) => fiyatYaz(v)], ["Gelen su m³/s", (x) => x.gelen_m3s, debiYaz], ["Türbin debisi m³/s", (x) => x.turbin_m3s, debiYaz], (hepsi || p.toplam.savak_hm3 > 1e-6) && ["Savak m³/s", (x) => x.savak_m3s, debiYaz], (hepsi || p.toplam.can_hm3 > 1e-6) && ["Ayrı bırakılan can suyu m³/s", (x) => x.can_m3s, debiYaz],
   ...(adim && p.adimlar[0].uniteler_m3s ? p.adlar : []).map((ad, k) => [`${ad} m³/s`, (x) => x.uniteler_m3s[k], debiYaz]), ...(p.adlar ?? []).map((ad, k) => [`${ad} MW`, (x) => x.uniteler_mw[k], (v) => olcuDeger(v, "MW", 2)]), !p.adlar && p.adimlar[0].calisan != null && ["Çalışan ünite", (x) => x.calisan, (v) => sayi(v)],
   ["Güç MW", (x) => x.mw, (v) => olcuDeger(v, "MW", 2), "mw"], ["Üretim MWh", (x) => x.mwh, (v) => sayi(v, 2), "mwh"], ["Kullanılan su hm³", (x) => x.su_hm3, suYaz], gider && ["Satış geliri TL", (x) => x.brut_tl, paraYaz], gider && ["Açma kapama gideri TL", (x) => x.gider_tl, paraYaz],
   [gider ? "Net gelir TL" : "Gelir TL", (x) => x.gelir_tl, paraYaz], ["Göl hm³", (x) => x.hacim_hm3, (v) => olcuDeger(v, "hm³", 3)], p.kota && ["Göl seviyesi m", (x) => p.kota(x.hacim_hm3), (v) => sayi(v, 2)]]);
@@ -115,7 +116,7 @@ const adimTopla = (p, g) => { let once = p.ilk_hacim; return g.adimlar.map((x) =
 // ---- Excel: ana birimlerle; künyesinde planın kimliği vardır ----
 export const excelDugmesi = (p) => h("button", { type: "button", onclick: u.dene(() => yazdir(p)) }, "Excel dosyası");
 async function yazdir(p) {
-  const y = (x, b = 3) => x == null ? "" : +x.toFixed(b), S = adimSutunlari(p, p.toplam.gider_tl > 0.5, true);
+  const y = (x, b = 3) => x == null ? "" : +x.toFixed(b), S = adimSutunlari(p, p.toplam.gider_tl > 0.5, true, true);
   const olc = (alan) => p.gunler.map((g) => g.tarih).map((t) => (s) => y(p.saatler.get(`${t}T${s.slice(0, 2)}`)?.[alan]));
   const matris = (ad, alan) => ({ ad, parcalar: [{ tur: "tablo", baslik: ["Saat", ...p.gunler.map((g) => gunBasligi(g.tarih))], satirlar: SAATLER.map((s) => [s, ...olc(alan).map((f) => f(s))]) }] });
   const ozet = (ad, x) => [ad, x.araliklar ? araliklarYaz(x.araliklar) : "", y(x.calisma_saat), x.acilis, y(x.gelen_hm3, 4), y(x.su_hm3, 4), y(x.savak_hm3, 4), y(x.can_hm3, 4), y(x.hacim_farki, 4), y(x.hacim_hm3, 4), y(x.mwh), y(x.satis_ptf, 2), y(x.brut_tl, 2), y(x.gider_tl, 2), y(x.gelir_tl, 2)];
