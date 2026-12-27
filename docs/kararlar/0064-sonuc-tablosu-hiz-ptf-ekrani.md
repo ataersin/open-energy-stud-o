@@ -58,7 +58,7 @@ Bir saatin yalnız bir bölümü planda veya çalışmadaysa hücredeki güç, p
   yeni puan ≥ eski puan - max(100 TL, 0,001 × |eski puan|); net gelir ayrıca aynı ölçüyle bakılır. Kısıt ve son hacim denetimleri aynı.
   Yukarıdaki üç örnekte kazanç henüz ortanca %40; hedef kanıtlanmış değildir. Tutmazsa bugünkü ayar kalır ve bu açıkça yazılır.
   Sonuç (0065): gelir ölçüsü bütün durumlarda tuttu, süre oranı haftalık planda iki ölçümde 0,71 ve 0,79'da kaldı. Ölçüye göre eski ayar kalırdı;
-  yeni ayarın alınıp alınmayacağı Ata'ya soruldu.
+  Ata bunu bilerek yeni ayarın alınmasını seçti (2026-12-27).
 
 **D. PTF tahmini ekranı.** 7 günlük gün x saat tablosu, eminlik rengi ve "nasıl hesaplandı" ile açılır. Piyasa ekranıyla aynı parça
 kullanılır. Bugünkü grafik, etkenler ve yöntem sınavı alttaki sekmelere iner. Tahmin yöntemi değişmez.
