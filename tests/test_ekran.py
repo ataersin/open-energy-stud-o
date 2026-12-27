@@ -2318,6 +2318,11 @@ def test_ptf_tahmini_tablosu(sayfa):
     tablo = main.locator("#ptf-tablo")
     expect(tablo.locator("tbody tr")).to_have_count(24, timeout=60_000)
     expect(main).to_contain_text("uydurma geçmişten gelir, gerçek PTF tahmini değildir")
+    # Uydurma geçmişten gelen fiyata kesin veya ilk fiyat denmez
+    hafta = main.locator("#ptf-hafta")
+    tur = hafta.locator("tfoot tr", has_text="Fiyat türü").locator("td").all_inner_texts()
+    assert tur == ["Uydurma"] * 7
+    expect(hafta).not_to_contain_text("kesin")
     satirlar = [s.split("\t") for s in tablo.locator("tbody").inner_text().splitlines() if s]
     assert satirlar[0][0] == "00-01"
     assert satirlar[-1][0] == "23-24"
@@ -2336,6 +2341,49 @@ def test_ptf_tahmini_tablosu(sayfa):
     expect(tablo.locator("tbody tr")).to_have_count(27)  # 24 saat, ortalama, en ucuz, en pahalı
     main.get_by_label("Tahmin süresi").select_option("30")
     expect(tablo.locator("tbody tr")).to_have_count(30, timeout=60_000)
+
+
+def test_ptf_sayfasi_ile_piyasa_ayni_tabloyu_gosterir(sayfa):
+    """İki ekranda 168 saatin sayısı, eminliği ve türü aynıdır; tür EPİAŞ kaydından gelir."""
+    bugun = datetime.now(epias.TR).date()
+    gunler = [bugun - timedelta(days=98 - i) for i in range(100)]  # son gün yarın
+    ptf = {
+        d.isoformat(): [1500.0 + 50 * h + (13 * i) % 90 for h in range(24)]
+        for i, d in enumerate(gunler[:-1])
+    }
+    yarin = gunler[-1].isoformat()
+
+    def oku(ekran):
+        ekrana_git(sayfa, "piyasa", ekran)
+        tablo = sayfa.locator("#ptf-hafta")
+        expect(tablo).to_be_visible(timeout=60_000)
+        turler = tablo.locator("tfoot tr", has_text="Fiyat türü").locator("td")
+        return tablo.locator("tbody td").all_inner_texts(), turler.all_inner_texts()
+
+    kayitlar = (
+        ({"ptf": ptf, "on_ptf": {yarin: [1000.0] * 24}}, "İlk fiyat", "1.000ön fiyat"),
+        ({"ptf": ptf | {yarin: [1300.0] * 24}}, "Kesin PTF", "1.300kesin"),
+    )
+    for kayit, tur, ilk_hucre in kayitlar:
+        epias._yaz(kayit)
+        sayfa.evaluate(
+            """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("epias_ptf");
+            u.degistir((p) => { p.santraller.length = 1; p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ...v }; }); await u.ciz(); }"""
+        )
+        hucreler, turler = oku("piyasa")
+        assert len(hucreler) == 7 * 24
+        assert hucreler[0].replace("\n", "") == ilk_hucre
+        assert turler == [tur] + ["Tahmin"] * 6
+        assert oku("ptf") == (hucreler, turler)
+    # Tablo, altındaki konulardan önce gelir ve 7 günün fiyatı modele yazılır
+    sayfa.get_by_role("button", name="Fiyatı ne oynatıyor?").click(timeout=60_000)
+    expect(sayfa.locator("#ptf-hafta-saat")).to_be_visible()
+    expect(sayfa.locator("#ptf-tablo")).to_be_hidden()
+    sayfa.locator("#ptf-hafta-kullan").click()
+    fiyat = sayfa.evaluate(
+        """async () => { const p = (await import("./uygulama.js")).ortak.proje(); return [p.baslangic.slice(0, 10), p.fiyat_tl_mwh]; }"""
+    )
+    assert fiyat[0] == yarin and len(fiyat[1]) == 168 and fiyat[1][:24] == [1300.0] * 24
 
 
 def test_gelen_su_kaynagi_ve_glofas_hucresi(sayfa, monkeypatch):
