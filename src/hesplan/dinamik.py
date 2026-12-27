@@ -8,7 +8,7 @@ import math
 import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
-from hesplan.fizibilite import _oku, et_kalinligi_m
+from hesplan.fizibilite import _isale_kaybi, _oku, et_kalinligi_m
 from hesplan.makine import Makine
 from hesplan.su_ozellikleri import en_yuksek_kurulum_m
 from hesplan.su_yolu import G, dalga_hizi, kayiplar
@@ -93,8 +93,10 @@ class _Sistem:
         self.brut, self.debi, self.cap, self.boy = o["brut"], o["debi"], o["cap"], o["boy"]
         unite = (g["santral"].get("makine") or {}).get("unite_sayisi") or 1
         self.birim = u.debi_maks_m3s if u else self.debi / unite
-        kayip = kayiplar(self.debi, self.cap, self.boy, o["puruz"], o["yerel_k"], o["sicaklik"])
-        self.kayip = kayip["surtunme_m"] + kayip["yerel_m"]
+        bir = self.debi / o["adet"]  # eş borularda hız ve basınç aynıdır, biri incelenir
+        kayip = kayiplar(bir, self.cap, self.boy, o["puruz"], o["yerel_k"], o["sicaklik"])
+        # Tünelin sonunda denge bacası varsayılır: suyu bu sürede hızlanmaz, yalnız kaybı sayılır
+        self.kayip = kayip["surtunme_m"] + kayip["yerel_m"] + _isale_kaybi(o, self.debi)
         if self.kayip >= self.brut / 2:
             raise SenaryoHatasi("Boru kaybı düşünün yarısını geçiyor. Boru çapını büyütün")
         self.net, self.v0 = self.brut - self.kayip, kayip["hiz_m_s"]

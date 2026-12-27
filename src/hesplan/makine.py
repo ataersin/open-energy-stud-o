@@ -45,8 +45,12 @@ class Makine:
     boru_kaybi_m: float = 0  # tam debide
     boru_capi_m: float | None = None  # çap ve boy yazılırsa kayıp bunlardan hesaplanır
     boru_boyu_m: float | None = None
+    boru_adedi: int = 1  # yan yana eş boru; çap bir borununkidir, debi eşit bölünür
     boru_puruzlulugu_mm: float = 0.1
     yerel_kayip_k: float = 0  # ağız, dirsek ve vananın toplam kayıp katsayısı
+    isale_capi_m: float | None = None  # borunun önündeki basınçlı tünel (0061)
+    isale_boyu_m: float | None = None
+    isale_puruzlulugu_mm: float = 1.0
     su_sicakligi_c: float = 15
     asinma_kaybi_orani: float = 0  # kumun en iyi noktadaki verimden götürdüğü pay
     su_agirligi_orani: float = 1  # suyun gerçek ağırlığının 1000 x 9,81 N/m3 değerine oranı
@@ -90,7 +94,12 @@ class Makine:
                 f"turbin_tipi şunlardan biri olmalı: {', '.join(TIPLER)}. "
                 f"Bulunan: {self.turbin_tipi!r}"
             )
-        for ad, en_az in (("unite_sayisi", 1), ("bastaki_unite", 0), ("jet_sayisi", 1)):
+        for ad, en_az in (
+            ("unite_sayisi", 1),
+            ("bastaki_unite", 0),
+            ("jet_sayisi", 1),
+            ("boru_adedi", 1),
+        ):
             deger = getattr(self, ad)
             _sayi(ad, deger)
             if deger != int(deger) or deger < en_az:
@@ -131,7 +140,18 @@ class Makine:
             raise SenaryoHatasi(f"su_sicakligi_c en çok 40 olabilir: {self.su_sicakligi_c}")
         if (self.boru_capi_m is None) != (self.boru_boyu_m is None):
             raise SenaryoHatasi("boru_capi_m ve boru_boyu_m birlikte yazılmalı")
-        for ad in ("boru_capi_m", "boru_boyu_m", "boru_puruzlulugu_mm"):
+        if (self.isale_capi_m is None) != (self.isale_boyu_m is None):
+            raise SenaryoHatasi("isale_capi_m ve isale_boyu_m birlikte yazılmalı")
+        if self.boru_adedi > 12:
+            raise SenaryoHatasi(f"boru_adedi en çok 12 olabilir: {self.boru_adedi}")
+        for ad in (
+            "boru_capi_m",
+            "boru_boyu_m",
+            "boru_puruzlulugu_mm",
+            "isale_capi_m",
+            "isale_boyu_m",
+            "isale_puruzlulugu_mm",
+        ):
             if getattr(self, ad) is not None:
                 _sayi(ad, getattr(self, ad))
                 if getattr(self, ad) <= 0:
@@ -140,15 +160,30 @@ class Makine:
             object.__setattr__(self, "verim_egrisi", egri_denetle(self.verim_egrisi))
 
     def boru_kaybi(self, debi_m3s: float, tam_debi_m3s: float | None = None) -> float:
-        """Borudan geçen debide kayıp (m). Elle yazılan kayıp tam debidedir, debinin karesiyle azalır."""
+        """Tünel ve borudan geçen debide kayıp (m). Elle yazılan boru kaybı tam debidedir, debinin
+        karesiyle azalır."""
+        tunel = self.isale_kaybi(debi_m3s)
         if self.boru_capi_m is None:
-            return self.boru_kaybi_m * (debi_m3s / (tam_debi_m3s or debi_m3s)) ** 2
-        return boru_kaybi_m(
-            debi_m3s,
+            return tunel + self.boru_kaybi_m * (debi_m3s / (tam_debi_m3s or debi_m3s)) ** 2
+        return tunel + boru_kaybi_m(
+            debi_m3s / self.boru_adedi,
             self.boru_capi_m,
             self.boru_boyu_m,
             self.boru_puruzlulugu_mm,
             self.yerel_kayip_k,
+            self.su_sicakligi_c,
+        )
+
+    def isale_kaybi(self, debi_m3s: float) -> float:
+        """Borunun önündeki tünelde sürtünme, m."""
+        if self.isale_capi_m is None:
+            return 0.0
+        return boru_kaybi_m(
+            debi_m3s,
+            self.isale_capi_m,
+            self.isale_boyu_m,
+            self.isale_puruzlulugu_mm,
+            0.0,
             self.su_sicakligi_c,
         )
 

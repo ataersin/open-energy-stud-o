@@ -262,7 +262,17 @@ def ptf_tablosu(g: dict) -> dict:
             satir["eminlik"] = {tl: x[k] for tl, x in t["eminlik"].items()}
             satir["yanilma"] = t["deneme"]["gun_mae"][k]
         gunler.append(satir)
-    alanlar = ("yontem", "secim", "mae", "basit_mae", "kapsama", "deneme_sayisi", "kullanilan_ek")
+    alanlar = (
+        "yontem",
+        "secim",
+        "mae",
+        "basit_mae",
+        "kapsama",
+        "deneme_sayisi",
+        "kullanilan_ek",
+        "ileri",
+        "ileri_eksik",
+    )
     return {
         "gunler": gunler,
         "tahmin": t and {k: t[k] for k in alanlar},

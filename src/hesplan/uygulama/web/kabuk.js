@@ -24,7 +24,7 @@ export const AGAC = [
   { id: "ekonomi", ad: "Para ve izin", simge: "finans", ekranlar: ["fizibilite", "tasarim", "izin"], ek: ["finans", "ekonomi"] },
   { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "optimizasyon", "grafikler", "gunici", "sudegeri"], ek: ["fiyatriski", "veri", "sonuc"] },
   { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama", "kosular"], ek: [] },
-  { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bakim", "scada"], ek: [] },
+  { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bugun", "bakim", "scada"], ek: [] },
 ];
 const grupBul = (ekran) => AGAC.find((g) => g.ekranlar.includes(ekran) || g.ek.includes(ekran));
 const acik = new Set(["proje", "su", "model", "piyasa"]), ekAcik = new Set();

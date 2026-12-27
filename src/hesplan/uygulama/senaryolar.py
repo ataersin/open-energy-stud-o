@@ -16,7 +16,7 @@ SURUM = 2
 OZET_SURUMU = 1  # özetin kapsamı değişirse artar; başka sürümdeki kayıt yeniden çözülmelidir
 BAZ = "baz"
 # Etkin senaryonun girdisi olmayan, bütün projeye ait alanlar
-ORTAK_ALANLAR = {"surum", "ad", "yol", "calismalar", "senaryolar", "senaryo", "kosular"}
+ORTAK_ALANLAR = {"surum", "ad", "yol", "calismalar", "senaryolar", "senaryo", "kosular", "haftalar"}
 MODEL_ALANLARI = ("ad", "baslangic", "adim_saat", "fiyat_tl_mwh", "santraller")
 HESAP_DISI = {"cli.py", "rapor.py", "kaskat_rapor.py", "ekonomi_rapor.py", "__init__.py"}
 
@@ -163,6 +163,10 @@ ALANLAR = {
     "boru_kaybi_m": ("Boru kaybı", "m", 1),
     "boru_capi_m": ("Boru çapı", "m", 1),
     "boru_boyu_m": ("Boru boyu", "m", 1),
+    "boru_adedi": ("Boru sayısı", "adet", 1),
+    "isale_capi_m": ("Tünel çapı", "m", 1),
+    "isale_boyu_m": ("Tünel boyu", "m", 1),
+    "isale_puruzlulugu_mm": ("Tünel pürüzlülüğü", "mm", 1),
     "yerel_kayip_k": ("Yerel kayıp katsayısı", "", 1),
     "boru_puruzlulugu_mm": ("Boru pürüzlülüğü", "mm", 1),
     "asinma_kaybi_orani": ("Aşınma kaybı", "%", 100),

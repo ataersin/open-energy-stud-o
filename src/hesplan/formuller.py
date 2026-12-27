@@ -636,10 +636,17 @@ def _kayip(ekle, m, q: float, tam: float) -> None:
     if m.boru_capi_m is None:
         if m.boru_kaybi_m:
             yerine = m.boru_kaybi_m * (q / tam) ** 2
-            ekle("HES-KAYIP-04", m.boru_kaybi(q, tam), yerine, h=m.boru_kaybi_m, q=q, qt=tam)
+            ekle(
+                "HES-KAYIP-04",
+                m.boru_kaybi(q, tam) - m.isale_kaybi(q),
+                yerine,
+                h=m.boru_kaybi_m,
+                q=q,
+                qt=tam,
+            )
         return
     d, boy, puruz = m.boru_capi_m, m.boru_boyu_m, m.boru_puruzlulugu_mm
-    k = kayiplar(q, d, boy, puruz, m.yerel_kayip_k, m.su_sicakligi_c)
+    k = kayiplar(q / m.boru_adedi, d, boy, puruz, m.yerel_kayip_k, m.su_sicakligi_c)
     v, f, re = k["hiz_m_s"], k["f"], k["reynolds"]
     yuk = v**2 / (2 * YERCEKIMI)
     ekle("HES-KAYIP-01", k["surtunme_m"], f * boy / d * yuk, f=f, L=boy, d=d, v=v, g=YERCEKIMI)

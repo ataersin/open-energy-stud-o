@@ -79,8 +79,11 @@ def denge(g: dict) -> dict:
     o, ek = _oku(g), g.get("denge") or {}
     if not o["boy"] or not o["cap"]:
         raise SenaryoHatasi("Boru çapını ve boyunu yazın")
-    boy = ek.get("tunel_boyu_m") or 0.8 * o["boy"]
-    cap = ek.get("tunel_capi_m") or o["cap"]
+    # Modelde tünel yazılıysa su yolu tünel ve boru, değilse yalnız borudur
+    isale_cap, isale_boy = o["isale"]
+    toplam_boy = o["boy"] + (isale_boy or 0)
+    boy = ek.get("tunel_boyu_m") or isale_boy or 0.8 * o["boy"]
+    cap = ek.get("tunel_capi_m") or isale_cap or o["cap"] * math.sqrt(o["adet"])
     n = ek.get("manning") or 0.014
     kapanma, olay = ek.get("kapanma_s") or 6.0, ek.get("olay") or "kapanma"
     for ad, x, alt, ust in (
@@ -92,7 +95,7 @@ def denge(g: dict) -> dict:
         _sayi(ad, x)
         if not alt <= x <= ust:
             raise SenaryoHatasi(f"{ad} {alt:g} ile {ust:g} arasında olmalı")
-    if boy >= o["boy"]:
+    if boy >= toplam_boy:
         raise SenaryoHatasi("Tünel boyu, bütün su yolunun boyundan kısa olmalı")
     if olay not in OLAYLAR:
         raise SenaryoHatasi("Bilinmeyen olay")
@@ -121,10 +124,11 @@ def denge(g: dict) -> dict:
     # Su darbesi: baca serbest yüzey olduğu için dalga yalnız baca ile türbin arasında gider gelir
     a = dalga_hizi(o["cap"], et_kalinligi_m(o["cap"], brut))
     darbe = {}
-    for ad, uzun in (("bacasiz", o["boy"]), ("bacali", o["boy"] - boy)):
-        k = kayiplar(debi, o["cap"], uzun, o["puruz"], 0.0, o["sicaklik"])["surtunme_m"]
-        hiz = 4 * debi / math.pi / o["cap"] ** 2
-        d = su_darbesi(brut, debi, o["cap"], uzun, min(k, 0.45 * brut), a, kapanma)
+    bir = debi / o["adet"]
+    for ad, uzun in (("bacasiz", toplam_boy), ("bacali", toplam_boy - boy)):
+        k = kayiplar(bir, o["cap"], uzun, o["puruz"], 0.0, o["sicaklik"])["surtunme_m"]
+        hiz = 4 * bir / math.pi / o["cap"] ** 2
+        d = su_darbesi(brut, bir, o["cap"], uzun, min(k, 0.45 * brut), a, kapanma)
         darbe[ad] = {
             "yukselme_orani": d["yukselme_orani"],
             "hizlanma_s": uzun * hiz / (G * brut),

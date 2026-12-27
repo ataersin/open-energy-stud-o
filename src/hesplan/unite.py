@@ -17,7 +17,7 @@ from scipy.optimize import Bounds, LinearConstraint
 
 from hesplan import iptal
 from hesplan.cozucu import milp
-from hesplan.denetim import SenaryoHatasi
+from hesplan.denetim import SenaryoHatasi, SureBitti
 from hesplan.dogrusal_model import _KaskatModeli, _kaydir
 from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat
@@ -326,6 +326,10 @@ def _unite_sec(
         if sonuc.x is not None:
             break
     else:
+        if sonuc.status == 1:  # süre doldu; kuralların olanaksız olduğu kanıtlanmadı
+            raise SureBitti(
+                "Süre içinde plan bulunamadı. Daha uzun zaman adımıyla veya daha az kuralla yeniden deneyin"
+            )
         raise RuntimeError(f"Çözücü plan bulamadı: {sonuc.message}")
     x = sonuc.x
     return _Secim(

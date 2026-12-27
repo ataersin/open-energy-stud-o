@@ -4,6 +4,7 @@ import copy
 import csv
 import functools
 import json
+import operator
 import os
 import re
 import struct
@@ -1394,9 +1395,9 @@ def test_konumsuz_yeni_santral_adim_adim(sayfa):
     main.get_by_label("Kurulu güç").fill("12")
     main.get_by_label("Düşü").fill("50")
     sayfa.keyboard.press("Tab")
-    # Q = 12000 / (9,81 x 50 x 0,9) = 27,18; ortalama akış yarısı
+    # Q = 12000 / (9,81 x 50 x 0,9) = 27,18; ortalama akış 27,18 / 1,5
     expect(main.locator("[data-alan=debi_m3s] input")).to_have_attribute("placeholder", "27,18")
-    expect(main.locator("[data-alan=akis_m3s] input")).to_have_attribute("placeholder", "13,59")
+    expect(main.locator("[data-alan=akis_m3s] input")).to_have_attribute("placeholder", "18,12")
     expect(main.locator("[data-alan=akis_m3s]")).to_contain_text("Tahmin")
     kur.click()
     expect(yaprak(sayfa, "turbin")).to_be_enabled()
@@ -3550,9 +3551,10 @@ def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
     ekrana_git(sayfa, "piyasa", "piyasa")
     ekran = sayfa.locator("main")
     expect(ekran).to_contain_text("uydurma geçmişten gelir")
-    # Fikstürün iki santrali aynı akarsudadır: tek tek planlanmaz, nedeni ve çıkış yolu yazar
+    # Fikstürün iki santrali aynı akarsudadır: nedeni ve çıkış yolu yazar (birlikte planlanırlar, 0062)
     expect(ekran).to_contain_text("aynı akarsuda birbirine bağlı")
-    expect(sayfa.locator("#hafta-calistir")).to_be_disabled()
+    expect(ekran).to_contain_text("birlikte planlanırlar")
+    expect(sayfa.locator("#hafta-calistir")).to_be_enabled()
     sayfa.evaluate(
         """async () => { const u = (await import("./uygulama.js")).ortak, t = await import("./topoloji.js");
         u.degistir((p) => t.bagla(p, 0, null)); await u.ciz(); }"""
@@ -3567,6 +3569,82 @@ def test_piyasa_bagli_olmayan_santraller_ayri_planlanir(sayfa):
     assert gelir[2] == pytest.approx(gelir[0] + gelir[1], abs=1)
     satirlar.nth(1).get_by_role("button", name="İkinci").click()
     expect(sayfa.locator("#hafta-plan h3").first).to_have_text("İkinci")
+
+
+def test_piyasa_ayni_akarsudaki_santraller_birlikte_planlanir(sayfa):
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, v = await u.istek("ptf_ornek");
+        u.degistir((p) => { p.ptf = { ilk_gun: v.ilk_gun, fiyat_tl_mwh: v.fiyat_tl_mwh }; }); }"""
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
+    # Yalnız bir santral seçilse de bağlı olanla birlikte planlanır
+    secim = sayfa.get_by_role("group", name="Hangi santraller?")
+    secim.get_by_role("button").nth(1).click()
+    sayfa.locator("#hafta-calistir").click()
+    satirlar = sayfa.locator("#hafta-santral tbody tr")
+    expect(satirlar).to_have_count(3, timeout=170_000)
+    gelir = [
+        int(satirlar.nth(i).locator("td").nth(1).inner_text().replace(".", "")) for i in range(3)
+    ]
+    ortak = sayfa.locator("[data-ortak]")
+    expect(ortak).to_contain_text("birlikte planlandı")
+    yazan = int(re.search(r"planlandı: ([\d.]+)", ortak.inner_text())[1].replace(".", ""))
+    assert gelir[2] == pytest.approx(gelir[0] + gelir[1], abs=1) == pytest.approx(yazan, abs=1)
+    # Alttaki santralin suyunda üsttekinin planı da var; iki plan da kendi karnesinde saklanır
+    ust, alt = (satirlar.nth(i).get_by_role("button").inner_text() for i in range(2))
+    satirlar.nth(1).get_by_role("button", name=alt).click()
+    expect(sayfa.locator("#plan-ozellik")).to_contain_text(
+        f"{ust} planında bırakılan su da eklendi"
+    )
+    kayit = sayfa.evaluate(
+        """async () => (await import("./uygulama.js")).ortak.proje().haftalar.map((x) => x.kayit.ustten?.[0] ?? null)"""
+    )
+    assert kayit == [None, ust]
+
+
+def test_piyasa_ileri_veri_ise_yaradiysa_soylenir(sayfa):
+    """Fiyat rüzgârın tersine gider; rüzgâr yedi gün önceden bilinir (sentetik)."""
+    gun, bugun = 150, datetime.now(epias.TR).date()
+    ilk = f"{bugun - timedelta(days=gun - 1)}T00:00+03:00"
+    ruzgar = [float(2000 + (i * 7919) % 9000) for i in range(gun + 7)]
+    saatlik = [[x] * 24 for x in ruzgar]
+    ptf = {
+        "ilk_gun": ilk,
+        "fiyat_tl_mwh": [3000 - 0.2 * x + 10 * h for x in ruzgar[:gun] for h in range(24)],
+        "saatlik": {
+            "ruzgar": {
+                "ilk_gun": ilk,
+                "degerler": functools.reduce(operator.iadd, saatlik[: gun + 1], []),
+                "erken": {
+                    "ilk_gun": ilk,
+                    "arsiv_gun": gun + 1,
+                    "degerler": [functools.reduce(operator.iadd, saatlik, [])] * 7,
+                },
+            }
+        },
+    }
+    sayfa.evaluate(
+        """async (v) => { const u = (await import("./uygulama.js")).ortak; u.degistir((p) => { p.ptf = v; }); }""",
+        ptf,
+    )
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    sayfa.locator("#ptf-hafta-nasil summary").click()
+    nasil = sayfa.locator("#ptf-hafta-nasil")
+    expect(nasil).to_contain_text("bilindiği kadar sonraki günler için de kullanıldı")
+    once, sonra = re.search(
+        r"hatayı ([\d.]+) TL/MWh yerine ([\d.]+) TL/MWh yaptı", nasil.inner_text()
+    ).groups()
+    assert int(sonra.replace(".", "")) < int(once.replace(".", "")) / 2
+    expect(nasil).not_to_contain_text("en az 42 gün gerekli")
+    # Eski tahminlerin arşivi yoksa uzak günler kullanılmaz ve bu söylenir
+    ptf["saatlik"]["ruzgar"]["erken"]["degerler"] = [[None] * (24 * len(saatlik))] * 7
+    ptf["saatlik"]["ruzgar"]["erken"]["arsiv_gun"] = 0
+    sayfa.evaluate(
+        """async (v) => { const u = (await import("./uygulama.js")).ortak; u.degistir((p) => { p.ptf = v; }); await u.ciz(); }""",
+        ptf,
+    )
+    expect(nasil).to_contain_text("eski tahminlerden en az 42 gün gerekli")
 
 
 def test_piyasa_ilk_fiyat_kesin_diye_gosterilmez(sayfa, tmp_path):
@@ -3654,3 +3732,185 @@ def test_haftalik_hesap_birakilinca_oteki_santrale_gecmez(sayfa, monkeypatch, ol
     sayfa.wait_for_timeout(500)
     assert len(gelen) == 1
     expect(sayfa.locator("#gunluk")).not_to_contain_text("Haftalık plan hazır")
+
+
+def test_haftalik_planin_karnesi(sayfa):
+    """Geçmiş haftanın saklanan planı gerçek fiyatla karşılaştırılır; sayılar tablodaki fiyatlardan elle bulunur."""
+    bugun = datetime.now(epias.TR).date()
+    ilk = bugun - timedelta(days=9)
+    # Karnenin haftasında gece pahalı, öncesinde akşam pahalıdır: plan yanlış saatleri seçer
+    onceki = [[1000.0 + 50 * h for h in range(24)]] * 60
+    hafta = [[3000.0 - 50 * h for h in range(24)]] * 7
+    kur = """async ([ilk, bas, once, hepsi]) => {
+      const u = (await import("./uygulama.js")).ortak, o = await import("./optimizasyon.js"), k = await import("./haftakarne.js");
+      const yaz = (d) => u.degistir((p) => { p.santraller.length = 1; p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ilk_gun: bas + "T00:00+03:00", fiyat_tl_mwh: d.flat() }; });
+      yaz(once); await u.ciz();
+      const g = await o.haftaGirdisi(0, { zaman: ilk + "T00:00", adim_dk: 60, gun: 7 });
+      const r = await u.istek("optimizasyon", { ...g, optimizasyon: { ...g.optimizasyon, sakla: true } });
+      k.sakla(0, r.karne_kaydi); yaz(hepsi); return r.ozet.gelir_tl;
+    }"""
+    bas = (ilk - timedelta(days=60)).isoformat()
+    ekrana_git(sayfa, "piyasa", "piyasa")
+    beklenen = sayfa.evaluate(kur, [ilk.isoformat(), bas, onceki, onceki + hafta])
+    ekrana_git(sayfa, "piyasa", "karne")
+    gelir = sayfa.locator("#hafta-karne-gelir")
+    expect(gelir).to_be_visible(timeout=90_000)
+    expect(gelir).to_contain_text(f"{beklenen:,.0f}".replace(",", "."))
+    satirlar = sayfa.locator("#hafta-karne-gun tbody tr")
+    expect(satirlar).to_have_count(7)
+    # Tahmin 1.000 + 50s, gerçek 3.000 - 50s: ortalamalar 1.575 ve 2.425
+    expect(satirlar.first).to_contain_text("2.425")
+    expect(satirlar.first).to_contain_text(f"{ilk:%d.%m}")
+
+    def sayi(ad):
+        kutu = gelir.locator("div", has_text=ad).last.locator("b").inner_text()
+        return int(kutu.replace(".", ""))
+
+    planin, en_iyi = sayi("gerçek fiyatla"), sayi("önceden bilinseydi")
+    assert en_iyi > planin
+    assert abs(sayi("Kaçan gelir") - (en_iyi - planin)) <= 1
+    # Son günün fiyatı ön fiyat olunca hafta bitmiş sayılmaz
+    sayfa.evaluate(
+        """async (g) => { const u = (await import("./uygulama.js")).ortak; u.degistir((p) => { p.ptf.on_gun = g; }); await u.ciz(); }""",
+        (ilk + timedelta(days=6)).isoformat(),
+    )
+    expect(sayfa.locator("main")).to_contain_text("7 günün 1 gününde kesin fiyat yok")
+    expect(gelir).to_have_count(0)
+
+
+def test_haftalik_plan_senaryosuna_ve_santraline_baglidir(sayfa):
+    """Aynı hafta iki senaryoda ayrı planlanır; her senaryoda kendi planı görünür, ad değişince plan kaybolmaz."""
+    ekrana_git(sayfa, "isletme", "bugun")
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), bugun = u.acilis().bugun;
+        const kayit = (mw) => ({ bas: bugun + "T00:00", adim_dk: 60, guc_mw: Array(168).fill(mw), fiyat_tl_mwh: Array(168).fill(2000), hacim_hm3: Array(168).fill(5) });
+        const gun = () => b.gunPlani(0, bugun)?.mw[0] ?? null, p = u.proje(), baz = p.senaryo, r = [];
+        k.sakla(0, kayit(10));
+        p.senaryolar.push({ id: "b", ad: "B", ust: baz, zaman: "", aciklama: "", girdi: JSON.parse(JSON.stringify(Object.fromEntries(["santraller", "tesisler", "fiyat_tl_mwh", "baslangic", "adim_saat"].map((x) => [x, p[x]])))) });
+        u.senaryoyaGec("b"); r.push(gun()); k.sakla(0, kayit(20)); r.push(gun());
+        u.senaryoyaGec(baz); r.push(gun(), u.proje().haftalar.length);
+        const eski = u.proje().santraller[0].ad; u.degistir((p) => { p.santraller[0].ad = "Yeni ad"; }); r.push(gun());
+        u.degistir((p) => { p.tesisler[0].kimlik = "baska"; p.santraller[0].ad = eski; }); r.push(gun());
+        return r; }"""
+    )
+    # Baz 10 MW, B 20 MW; son satırda aynı adlı ama başka bir santral var: plan ona bağlanmaz
+    assert r == [None, 20, 10, 2, 10, None]
+
+
+def test_ayni_adli_yeni_santral_eski_haftalik_plani_almaz(sayfa):
+    """Aynı adla eklenen veya silinip yeniden eklenen santral, öbürünün planını göstermez; geri al planı kaybettirmez."""
+    ekrana_git(sayfa, "isletme", "bugun")
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), t = await import("./topoloji.js"), bugun = u.acilis().bugun;
+        const kayit = (mw) => ({ bas: bugun + "T00:00", adim_dk: 60, guc_mw: Array(168).fill(mw), fiyat_tl_mwh: Array(168).fill(2000), hacim_hm3: Array(168).fill(5) });
+        const gun = () => u.proje().santraller.map((_, i) => b.gunPlani(i, bugun)?.mw[0] ?? null), r = [], ad = u.proje().santraller[0].ad;
+        const ekle = async () => { await u.santralEkle(); u.degistir((p) => { p.santraller.at(-1).ad = ad; }); };
+        u.degistir((p) => { p.santraller.length = 1; p.tesisler = []; p.santraller[0].giris_m3s[0] += 1; });
+        k.sakla(0, kayit(10)); r.push(gun());
+        await ekle(); r.push(gun());
+        k.sakla(1, kayit(20)); r.push(gun(), u.proje().haftalar.length);
+        u.santralSec(0); u.degistir((p) => t.sil(p, 1)); await ekle(); r.push(gun());
+        return r; }"""
+    )
+    assert r == [[10], [10, None], [10, 20], 2, [10, None]]
+    # İlk plan saklanmadan önceki değişiklikler geri alınınca plan yerinde kalır
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), bugun = u.acilis().bugun;
+        u.degistir((p) => { p.santraller.length = 1; p.tesisler = []; }); u.degistir((p) => { p.santraller[0].ad = "Yeni ad"; });
+        k.sakla(0, { bas: bugun + "T00:00", adim_dk: 60, guc_mw: Array(168).fill(30), fiyat_tl_mwh: Array(168).fill(2000), hacim_hm3: Array(168).fill(5) });
+        return b.gunPlani(0, bugun).mw[0]; }"""
+    )
+    assert r == 30
+    sayfa.keyboard.press("Control+z")
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"); return [u.proje().santraller[0].ad, b.gunPlani(0, u.acilis().bugun)?.mw[0] ?? null]; }"""
+    )
+    assert r[0] != "Yeni ad" and r[1] == 30
+
+
+def test_yarim_saatlik_plan_ve_bitmeyen_hafta(sayfa):
+    """Bugün ekranı yarım saatlik planı kendi adımıyla yazar; fiyatı tam ama süren haftada karne çıkmaz."""
+    ekrana_git(sayfa, "isletme", "bugun")
+    ilk = (datetime.now(epias.TR).date() - timedelta(days=5)).isoformat()
+    r = sayfa.evaluate(
+        """async (ilk) => { const u = (await import("./uygulama.js")).ortak, b = await import("./bugun.js"), k = await import("./haftakarne.js"), s = await import("./senaryo.js");
+        const guc = Array(336).fill(0); guc[5 * 48 + 17] = 10; guc[5 * 48 + 18] = 10;
+        u.degistir((p) => { p.santraller.length = 1; p.ptf = { ayar: { tavan_tl_mwh: 4500 }, ilk_gun: ilk + "T00:00+03:00", fiyat_tl_mwh: Array(168).fill(2000) }; });
+        k.sakla(0, { bas: ilk + "T00:00", adim_dk: 30, guc_mw: guc, fiyat_tl_mwh: Array(336).fill(2000), hacim_hm3: Array(336).fill(5) });
+        const plan = b.gunPlani(0, u.acilis().bugun);
+        return [b.araliklar(plan.adimlar), plan.mw.reduce((x, y) => x + y), k.bitenHaftalar().length, "haftalar" in s.ustGirdi(u.proje())]; }""",
+        ilk,
+    )
+    # 08:30-09:30 arası 10 MW: 10 MWh; hafta yarın gece biter; hafta arşivi senaryo girdisi değildir
+    assert r == ["08:30-09:30", 10, 0, False]
+
+
+def test_bugun_ekrani_plani_ve_eksikleri_gosterir(sayfa):
+    """Onaylanan günün üretimi ve satışı elle hesaplanır; planı olmayan gün ve eksik işler söylenir."""
+    ekrana_git(sayfa, "isletme", "bugun")
+    isler = sayfa.locator("#bugun-isler")
+    expect(isler).to_contain_text("Fiyatlar örnektir.")
+    expect(isler).to_contain_text("yarın için plan yok")
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, b = u.acilis().bugun;
+        (await import("./takvim.js")).varsayilan();
+        const dun = new Date(Date.parse(b + "T00:00Z") - 864e5).toISOString().slice(0, 10), plan = Array.from({ length: 24 }, (_, s) => s >= 18 && s < 22 || s === 8 ? 10 : 0);
+        u.degistir((p) => { p.santraller.length = 1; const g = { plan_mw: plan, plan_fiyat: plan.map(() => 2000), son_hacim_hm3: p.santraller[0].rezervuar.maks_hm3 };
+          p.tesisler[0].isletme.gunluk = [{ tarih: dun, ...g }, { tarih: b, ...g }]; }); await u.ciz(); }"""
+    )
+    satir = sayfa.locator("main table[data-gun] tbody tr").first
+    expect(satir).to_contain_text("08:00-09:00, 18:00-22:00")
+    # 5 saat x 10 MW = 50 MWh; 50 x 2.000 = 100.000 TL
+    expect(satir.locator("td").nth(2)).to_have_text("50,0")
+    expect(satir.locator("td").nth(3)).to_have_text("100.000")
+    expect(isler).to_contain_text("1 günün gerçekleşen üretimi yazılmadı")
+    isler.get_by_role("button", name="Üretimi yaz").click()
+    expect(sayfa.locator("h1")).to_have_text("Plan ve gerçek")
+
+
+def test_boru_onerisi_secenekleri_ve_eskiyen_oneri(sayfa):
+    """Boru seçeneği modele yazılır; debi sonradan değişince öneri eskir ve yenilenebilir."""
+    ekrana_git(sayfa, "model", "suyolu")
+    sayfa.locator("#boru-ara").click(timeout=60_000)
+    tablo = sayfa.locator("#boru-secenek tbody tr")
+    expect(tablo.first).to_be_visible(timeout=60_000)
+    expect(sayfa.locator("#boru-oneri")).to_contain_text("m arasında oynar")
+    iki = tablo.filter(has=sayfa.locator("td:first-child", has_text="2")).first
+    cap = float(iki.locator("td").nth(1).inner_text().replace(",", "."))
+    iki.get_by_role("button", name="Kullan").click()
+    oku = """async () => { const p = (await import("./uygulama.js")).ortak.proje(), m = p.santraller[0].santral.makine; return [m.boru_adedi, m.boru_capi_m]; }"""
+    assert sayfa.evaluate(oku) == [2, cap]
+    eski = """async () => (await import("./ekranlar.js")).eskiBoruOnerisi(0) !== null"""
+    assert sayfa.evaluate(eski) is False
+    sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak; u.degistir((p) => { p.santraller[0].santral.turbin_maks_m3s *= 1.3; }); await u.ciz(); }"""
+    )
+    assert sayfa.evaluate(eski) is True
+    sayfa.get_by_role("button", name="Öneriyi yenile").first.click()
+    sayfa.wait_for_function(
+        """async () => (await import("./ekranlar.js")).eskiBoruOnerisi(0) === null""",
+        timeout=60_000,
+    )
+
+
+def test_kar_etmeyen_projede_debi_onerilmez(sayfa):
+    """Fiyat çok düşükken debi değişmez ve Tasarım ekranı yapmamanın daha iyi olduğunu söyler."""
+    r = sayfa.evaluate(
+        """async () => { const u = (await import("./uygulama.js")).ortak, e = await import("./ekranlar.js");
+        u.degistir((p) => { p.santraller.length = 1; }); e.tesis(0);
+        u.degistir((p) => { (p.tesisler[0].fizibilite ??= {}).ortalama_fiyat_tl_mwh = 100; });
+        const q = u.proje().santraller[0].santral.turbin_maks_m3s, r = await e.debiOner(0);
+        return [r.debi_m3s, u.proje().santraller[0].santral.turbin_maks_m3s === q]; }"""
+    )
+    assert r == [None, True]
+
+
+def test_ornek_fiyatla_karlilik_acikca_soylenir(sayfa):
+    ekrana_git(sayfa, "ekonomi", "fizibilite")
+    uyari = sayfa.locator("#ornek-fiyat")
+    expect(uyari).to_contain_text("örnek fiyata dayanıyor")
+    kutu = uyari.locator("input")
+    kutu.fill("2500")
+    kutu.press("Tab")
+    expect(uyari).to_have_count(0)
+    expect(sayfa.locator("main").get_by_label("Ortalama satış fiyatı").first).to_have_value("2500")

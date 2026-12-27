@@ -54,9 +54,14 @@ ve çift tıklayın. Dosya imzalı olmadığı için Windows uyarırsa **Ek bilg
   kaç yılda çamurla dolacağını gösterir. [Kurallar](docs/kararlar/0011-piyasa-fikirleri.md)
 - **Kurak yıl riski:** 1991'den bu yana yağışla her yılın üretimi, P90 ve 5.000 denemede zarar olasılığı.
 - **PTF tahmini:** geçmiş fiyat, tatiller, mevsim, gaz, talep, su ve kurdan saatlik tahmin; olasılık aralığı,
-  "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md), [son sürüm](docs/kararlar/0055-ptf-tahmini.md)
+  "ya şöyle olursa" denemesi ve geçmişte ne kadar yanıldığı. [Yöntem](docs/kararlar/0006-fiyat-tahmini.md), [son sürüm](docs/kararlar/0055-ptf-tahmini.md), [7 günlük veri](docs/kararlar/0063-yedi-gunluk-ptf-verisi.md)
 - **Haftalık piyasa planı:** gelecek 7 günün saatlik PTF tahmini, saat saat eminliği ve bu fiyatlarla haftalık üretim
-  planı aynı ekranda. [Kurallar](docs/kararlar/0058-haftalik-piyasa.md)
+  planı aynı ekranda; aynı akarsudaki santraller birlikte planlanır. [Kurallar](docs/kararlar/0058-haftalik-piyasa.md),
+  [ortak plan](docs/kararlar/0062-ortak-haftalik-plan.md)
+- **Haftalık karne:** yapılan plan saklanır, hafta bitince gerçek fiyatla karşılaştırılır; tahmin yüzünden kaçan gelir
+  yazılır. Bugün ekranı günün planını ve bekleyen işleri gösterir. [Kurallar](docs/kararlar/0060-haftalik-karne.md)
+- **Boru ve tünel önerisi:** borunun gideri ile kaybolan elektriğin değerini dengeleyen çap; yan yana boru ve tünel
+  seçenekleri. [Kurallar](docs/kararlar/0061-proje-kurma-ve-boru.md)
 - **Türbin ve üniteler:** tip, verim eğrisi, boru kaybı, en az çalışma ve duruş süresi. [Kurallar](docs/kararlar/0005-makine.md)
 
 Kaynak koddan açmak için, aşağıdaki kurulumdan sonra: `uv run hesplan ac`
