@@ -3,14 +3,14 @@ import { acilir, bilgi, debiYaz, kart, not, ort, tesis } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 import { sakla as karneyeSakla } from "./haftakarne.js";
 import { birimi, birimli, olcuDeger } from "./olcu.js";
-import { haftaGirdisi, MODLAR } from "./optimizasyon.js";
-import { gunBasligi, gunSaat, SAATLER } from "./plantablo.js";
+import { haftaGirdisi, MODLAR, tabloPlani } from "./optimizasyon.js";
+import { calismaTablosu, gunBasligi, gunOzeti, gunSaat, SAATLER } from "./plantablo.js";
 import { dosyaDugmesi, gunEkle, tarihYaz } from "./ptf.js";
 import { varsayilan as planAyari } from "./takvim.js";
 import { baglar } from "./topoloji.js";
 
 const GUN = 7;
-let u, renk = "eminlik", pay = 300, adim = 30, hepsi = true, olcut = "mwh", bakilan = 0, calisan = null;
+let u, renk = "eminlik", pay = 300, adim = 30, hepsi = true, bakilan = 0, calisan = null;
 const DURUM = { kesin: "kesin", on: "ön fiyat" };
 const tablolar = new Map(), planlar = new Map();
 export const bagla = (uygulama) => { u = uygulama; };
@@ -64,7 +64,6 @@ function tahminKarti(p, v) {
 }
 
 // ---- Haftalık optimizasyon ----
-const OLCUT = { mwh: ["Üretim", "MWh", (x) => x.mwh, (v) => sayi(v, v < 10 ? 1 : 0)], debi: ["Geçen su", "m³/s", (x) => x.turbin_m3s, debiYaz], gelir: ["Gelir", "TL", (x) => x.gelir_tl, (v) => olcuDeger(v, "TL")], hacim: ["Göldeki su", "hm³", (x) => x.hacim_hm3, (v) => olcuDeger(v, "hm³", 2)] };
 // Aynı akarsuda bağlı santralin suyu öbürünün kararına bağlıdır; onlar birlikte planlanır. Her küme bir kez çözülür
 function kumeler() {
   const p = u.proje(), l = baglar(p), kume = p.santraller.map((_, i) => i);
@@ -100,16 +99,7 @@ const calistir = (ilk) => u.dene(async () => {
     u.bildir("Haftalık plan hazır.");
   } finally { calisan = null; if (u.gorunum() === "piyasa") await u.ciz(); }
 });
-function planTablosu(r) {
-  const [ad, birim, al, yaz] = OLCUT[olcut], bul = new Map(r.saatler.map((x) => [x.zaman.slice(0, 13), x])), tarih = r.gunler.map((g) => g.tarih), degerler = r.saatler.map(al), a = olcut === "hacim" ? Math.min(...degerler) : 0, b = Math.max(...degerler), dk = (x) => x.calisma_saat > 0 && x.calisma_saat < 1 - 1e-9 ? `${sayi(60 * x.calisma_saat)} dk` : null;
-  const hucre = (d, s) => {
-    const x = bul.get(`${tarih[d]}T${SAATLER[s].slice(0, 2)}`), v = al(x), bos = olcut !== "hacim" && !(x.turbin_m3s > 0);
-    return { deger: bos ? "" : yaz(v), alt: dk(x), stil: bos || !(b > a) ? null : `background:rgba(26,120,160,${(0.08 + 0.42 * Math.max(0, (v - a) / (b - a))).toFixed(2)})`, baslik: `${gunBasligi(tarih[d])} ${SAATLER[s]}: PTF ${birimli(x.ptf, "TL/MWh")}, ` + (x.turbin_m3s > 0 ? `${debiYaz(x.turbin_m3s)} ${birimi("m³/s")}, ${sayi(x.mwh, 2)} MWh, ${birimli(x.gelir_tl, "TL")}` : "çalışmıyor") };
-  };
-  return [h("div", { class: "ust hafta-ayar" }, secmeli("Tabloda ne görünsün?", Object.entries(OLCUT).map(([k, [x]]) => [k, x]), olcut, (x) => { olcut = x; }), h("button", { onclick: csv(`haftalik-plan-${tarih[0]}.csv`, [["Gün", "Saat", "PTF TL/MWh", "Türbin debisi m³/s", "Çalışma saat", "Üretim MWh", "Gelir TL", "Göl hm³"], ...r.saatler.map((x) => [x.zaman.slice(0, 10), x.zaman.slice(11, 16), x.ptf, x.turbin_m3s, x.calisma_saat, x.mwh, x.gelir_tl, x.hacim_hm3])]) }, "Excel dosyası (CSV)")),
-    gunSaat("plan-hafta", tarih, hucre, [["Ortalama PTF", r.gunler.map((g) => olcuDeger(g.ptf, "TL/MWh"))], ["Satış fiyatı", r.gunler.map((g) => g.satis_ptf == null ? "" : olcuDeger(g.satis_ptf, "TL/MWh"))], ["Çalışma, saat", r.gunler.map((g) => sayi(g.calisma_saat, 1))], ["Geçen su, " + birimi("hm³"), r.gunler.map((g) => olcuDeger(g.su_hm3, "hm³", 3))], ["Üretim, MWh", r.gunler.map((g) => sayi(g.mwh, 1))], ["Gelir, " + birimi("TL"), r.gunler.map((g) => olcuDeger(g.gelir_tl, "TL"))], ["Gün sonu göl, " + birimi("hm³"), r.gunler.map((g) => olcuDeger(g.hacim_hm3, "hm³", 2))]]),
-    not(`${ad}, ${birimi(birim)}. Boş hücrede santral durur. Hücrenin üstünde durunca o saatin fiyatı, debisi ve geliri görünür. Saatin yalnız bir bölümünde çalışıyorsa süresi altında yazar.`)];
-}
+const planTablosu = (x) => { const p = tabloPlani(x.r, x.i); return [calismaTablosu(p, "plan-hafta"), h("h3", {}, "Gün gün özet"), gunOzeti(p, "plan-gunler")]; };
 function planOzellikleri(x) {
   const r = x.r, o = r.ozet, madde = (ad, deger) => h("li", {}, h("b", {}, ad + ": "), deger);
   return h("div", { id: "plan-ozellik" }, h("h3", {}, "Bu optimizasyonun özellikleri"), h("div", { class: "ikili dar" }, h("ul", {},
@@ -130,7 +120,7 @@ function planSonucu(l) {
     iyi.length > 0 && h("div", { class: "tablo", id: "hafta-santral" }, h("table", {}, h("thead", {}, h("tr", {}, ["Santral", `Gelir ${birimi("TL")}`, "Üretim MWh", `Geçen su ${birimi("hm³")}`, `Satış fiyatı ${birimi("TL/MWh")}`, "Çalışma, saat"].map((y) => h("th", {}, y)))), h("tbody", {},
       iyi.map((y, n) => { const o = y.r.ozet; return h("tr", { class: y === x && iyi.length > 1 ? "secili" : null }, h("td", {}, iyi.length > 1 ? h("button", { class: "sade", onclick: () => { bakilan = n; u.ciz(); } }, y.ad) : y.ad), [olcuDeger(o.gelir_tl, "TL"), sayi(o.mwh, 1), olcuDeger(o.su_hm3, "hm³", 3), o.satis_ptf == null ? "" : olcuDeger(o.satis_ptf, "TL/MWh"), sayi(o.calisma_saat, 1)].map((z) => h("td", {}, z))); }),
       iyi.length > 1 && h("tr", {}, [h("b", {}, "Toplam"), olcuDeger(top((o) => o.gelir_tl), "TL"), sayi(top((o) => o.mwh), 1), olcuDeger(top((o) => o.su_hm3), "hm³", 3), "", ""].map((z) => h("td", {}, z)))))),
-    x && [iyi.length > 1 && h("h3", {}, x.ad), ...planTablosu(x.r), planOzellikleri(x)]);
+    x && [iyi.length > 1 && h("h3", {}, x.ad), ...planTablosu(x), planOzellikleri(x)]);
 }
 async function planKarti(ilk) {
   const l = kumeler(), tek = u.proje().santraller.length === 1, bagli = l.filter((k) => k.length > 1), a = (tesis().optimizasyon ??= {}), p = planAyari(), rez = u.proje().santraller[u.secili()].rezervuar;

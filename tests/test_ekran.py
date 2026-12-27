@@ -3617,6 +3617,15 @@ def test_optimizasyon_ariza_ve_turle_calisir(sayfa):
     expect(sayfa.locator("#opt-saatler tbody tr")).to_have_count(24)
     sayfa.locator("#opt-adim-ac summary").click()
     expect(sayfa.locator("#opt-adimlar tbody tr")).to_have_count(48)
+
+    # Yarım saatlik adımların toplamı, saatlik satırların ve günün toplamıdır; Excel düğmesi günlük planda da vardır
+    def uretim(tablo):
+        return [_tam(x) for x in sayfa.locator(f"{tablo} td[data-k=mwh]").all_inner_texts()]
+
+    assert sum(uretim("#opt-adimlar")) == pytest.approx(sum(uretim("#opt-saatler")), abs=0.4)
+    kpi = sayfa.locator("#opt-sonuc .kpi > div", has_text="Üretim").locator("b").inner_text()
+    assert sum(uretim("#opt-saatler")) == pytest.approx(_tam(kpi.split()[0]), abs=0.2)
+    expect(sayfa.locator("#opt-sonuc").get_by_role("button", name="Excel dosyası")).to_be_visible()
     # Ünite kuralı kaydedilir ve öbür üniteye de uygulanır
     sayfa.locator("#opt-kurallar > summary").click()
     kutu = sayfa.locator("#ok0-Aralıksız-en-çok-çalışma")
@@ -3692,7 +3701,7 @@ def test_piyasa_haftalik_tahmin_ve_plan(sayfa):
     sayfa.get_by_role("group", name="Zaman adımı").get_by_role("button", name="1 saat").click()
     sayfa.locator("#hafta-calistir").click()
     plan = sayfa.locator("#plan-hafta")
-    expect(plan.locator("thead th")).to_have_count(8, timeout=60_000)
+    expect(plan.locator("thead th")).to_have_count(9, timeout=60_000)  # saat, 7 gün, toplam
     expect(sayfa.locator("#plan-ozellik")).to_contain_text("60 dakika")
 
     # Gün gelirlerinin toplamı, santral satırındaki gelirdir
@@ -3701,7 +3710,8 @@ def test_piyasa_haftalik_tahmin_ve_plan(sayfa):
 
     gelirler = plan.locator("tfoot tr", has_text="Gelir").locator("td").all_inner_texts()
     toplam = sayfa.locator("#hafta-santral tbody td").nth(1).inner_text()
-    assert sum(map(tam, gelirler)) == pytest.approx(tam(toplam), abs=4) and tam(toplam) > 0
+    assert sum(map(tam, gelirler[:7])) == pytest.approx(tam(toplam), abs=4) and tam(toplam) > 0
+    assert tam(gelirler[7]) == pytest.approx(tam(toplam), abs=1)  # toplam sütunu
     # Göldeki su değişince eski plan gösterilmez
     kutu = sayfa.get_by_label("Plan başında göldeki su")
     kutu.fill("4,5")
