@@ -618,6 +618,21 @@ def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
     assert {len(x) for x in satirlar} == {len(satirlar[0])}
 
 
+@pytest.mark.parametrize(
+    ("yol", "ayri", "artis"), [("baypas", 2.0, 0.018), ("turbin", 0.0, 0.0252)]
+)
+def test_can_suyu_kalemi_iki_kez_dusulmez(yol, ayri, artis):
+    """1 saat: gelen 20, türbin 10, savak 3, can suyu 2 m3/s. Türbin yolunda can suyu türbinin içindedir."""
+    s = replace(
+        senaryo(santral(A | {"debi_maks_m3s": 10}), [1000], 20, bas=1.0), can_suyu_m3s=(2.0,)
+    )
+    s = replace(s, santral=replace(s.santral, can_suyu_yolu=yol))
+    r = simule_et(s, [10], [3], [(10,)])
+    assert model._ayri_can_suyu(s) == [ayri]
+    assert r.hacim_hm3[0] - 1.0 == pytest.approx(artis)
+    assert (20 - 10 - 3 - ayri) * 0.0036 == pytest.approx(artis)
+
+
 def test_taranamayan_unite_girdisi_acik_hata_verir():
     santral_ = iki_uniteli_proje()["santraller"][0]["santral"]
     with pytest.raises(SenaryoHatasi, match="taranamaz"):

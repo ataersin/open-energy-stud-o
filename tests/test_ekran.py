@@ -552,6 +552,28 @@ def test_plan_exceli_kimligini_yazar_ve_oncekini_ezmez(sayfa):
     eski = Path(yol).read_bytes()
     yol2, _ = _excel(sayfa)
     assert yol2 != yol and Path(yol).read_bytes() == eski
+    # Aynı tarihli başka senaryo: debi yarıya iner, dosyanın adı, kapağı ve sayıları kendisinindir
+    sayfa.evaluate(
+        """async () => { const u = (await import('./uygulama.js')).ortak;
+        u.degistir((p) => { p.senaryolar.find((x) => x.id === p.senaryo).ad = "Kurak";
+          const s = p.santraller[u.secili()]; s.ad = "Öbür santral"; s.santral.turbin_maks_m3s /= 2; }); await u.ciz(); }"""
+    )
+    kadar(
+        sayfa,
+        "() => document.querySelector('#gun-tablosu') && !document.querySelector('.bilgi.suruyor')",
+    )
+    yeni = sayfa.evaluate(
+        "async () => (await import('./takvim.js')).sonPlan().sonuc.santraller[0].guc"
+    )
+    assert max(yeni) < 0.75 * max(guc)
+    yol3, kitap = _excel(sayfa)
+    kunye = {a.value: b.value for a, b in kitap["Kapak"].iter_rows(min_row=3, max_col=2)}
+    assert (kunye["Santral"], kunye["Senaryo"]) == ("Öbür santral", "Kurak")
+    assert "Öbür santral" in yol3 and "Kurak" in yol3 and Path(yol).read_bytes() == eski
+    satirlar = [
+        x for x in kitap["Güç MW"].iter_rows(min_row=4, max_col=2, values_only=True) if x[0]
+    ]
+    assert [x[1] for x in satirlar] == pytest.approx(yeni, abs=1e-3)
 
 
 def test_calisma_tablosu_saatten_kisa_adimlari_toplar(sayfa):
