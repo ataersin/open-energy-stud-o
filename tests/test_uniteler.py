@@ -1,6 +1,7 @@
 """Farklı üniteler (docs/kararlar/0033). Beklenen değerler elle veya buradaki bağımsız sayımla bulunur."""
 
 import json
+import math
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from itertools import pairwise, product
@@ -9,7 +10,7 @@ import numpy as np
 import pytest
 from test_fizibilite import girdi as _fizibilite_girdisi
 
-from hesplan import ceyrek, dinamik, fizibilite, gun_ici, masa, tarama
+from hesplan import ceyrek, degisken_dusu, dinamik, fizibilite, gun_ici, masa, tarama
 from hesplan.degisken_dusu import planla_degisken
 from hesplan.denetim import SenaryoHatasi
 from hesplan.formuller import iz
@@ -20,6 +21,7 @@ from hesplan.plan_denetimi import denetle
 from hesplan.planlayici import CozumYok, planla, planla_kaskat
 from hesplan.senaryo import Rezervuar, Santral, Senaryo
 from hesplan.simulator import duz_isletme, simule_et
+from hesplan.unite import zarf_plani
 from hesplan.uniteler import (
     Unite,
     olceklenmis,
@@ -493,6 +495,42 @@ def test_acma_kapama_giderleri_gelirden_duser():
     enerji = 9.81 * 50 / 1000 * (16 * 0.9 + 3 * 0.8)
     assert r.gelir_tl == pytest.approx(enerji * 1000 - r.start_gideri_tl)
     assert not r.ihlaller
+
+
+def _golu_kucuk_santral():
+    n = 72
+    fiyat = [2300 - 500 * math.cos(2 * math.pi * (k - 3) / 24) + 40 * (k % 5) for k in range(n)]
+    s = Santral(54, 0.9, 40, makine=Makine("francis", 4))
+    egri = [[0.9, 45], [1.8, 54], [3, 62]]
+    rez = Rezervuar(0.9, 3, 2.1, 1.95, dusu_egrisi=egri)
+    bas = datetime(2027, 1, 1, tzinfo=TR)
+    return Senaryo("k", bas, 1.0, s, rez, [18.0] * n, [1.8] * n, fiyat)
+
+
+def test_suresi_dolan_plan_kurallara_uyar_ve_yaklasik_oldugunu_soyler(monkeypatch):
+    """Son karar için süre kalmazsa eldeki en iyi plan verilir; plan yoksa ilk plan geçerlidir."""
+    k = Kaskat("k", (_golu_kucuk_santral(),))
+    tam = planla_kaskat(k)
+    monkeypatch.setattr(degisken_dusu, "SON_AYAR", (0.0, 0.3))
+    kisa = planla_kaskat(k)
+    for r in (tam, kisa):
+        assert not r.ihlal_var
+        assert r.santraller[0].hacim_hm3[-1] >= 1.95 - 1e-6
+        assert r.gelir_tl >= r.sabit_dusu_plani_tl
+    assert kisa.gelir_tl == kisa.sabit_dusu_plani_tl or kisa.sure_doldu
+    monkeypatch.setattr(degisken_dusu, "SON_AYAR", (0.0, 0.0))
+    hic = planla_kaskat(k)
+    assert hic.gelir_tl == hic.sabit_dusu_plani_tl and not hic.ihlal_var
+
+
+def test_unite_kararsiz_turlar_gereksiz_savak_sanmaz():
+    """Su boldur ve göl dolmaz: hızlı planın hacmi, su dengesinin verdiği hacimdir; savak yoktur."""
+    s = _golu_kucuk_santral()
+    ((q, v),) = zarf_plani(
+        Kaskat("k", (replace(s, rezervuar=replace(s.rezervuar, dusu_egrisi=None)),))
+    )
+    beklenen = 2.1 + np.cumsum(18.0 - 1.8 - q) * 0.0036
+    assert v == pytest.approx(beklenen, abs=1e-5)
 
 
 def test_degisken_dusude_paylasim_gercek_dusuyle_yapilir():

@@ -48,6 +48,7 @@ class UnitePlani:
     savak_m3s: list[np.ndarray]
     unite: list  # eş ünitede çalışan sayısı, farklı ünitelerde her ünitenin debisi; yoksa None
     ust_sinir_tl: float  # hiçbir plan bu gelirin üstüne çıkamaz
+    sure_doldu: bool = False  # çözücü istenen aralığa süre sınırından önce inemedi
 
 
 @dataclass(frozen=True)
@@ -81,13 +82,14 @@ def en_iyi_plan(
         cozum = _unite_sec(kaskat, durum, None, ayar)
         if cozum is None:
             return None
-        secim, ust_sinir = cozum.secim, cozum.ust_sinir_tl
+        secim, ust_sinir, sure_doldu = cozum.secim, cozum.ust_sinir_tl, cozum.sure_doldu
     else:
         zarf = _Model(kaskat, "zarf", 33 if n <= 2000 else 17)
         x = zarf.sirayla_coz(zarf.gelir_maliyeti()[None])
         if x is None:
             return None
         ust_sinir = -float(zarf.gelir_maliyeti() @ x) * zarf.olcek + zarf.egri_payi_tl()
+        sure_doldu = False
         secim = _pencerelerle_sec(kaskat, [x[_kaydir(b.hacim, bas)] for b, bas in zarf.yerler])
     son = _Model(kaskat, secim, SIK_NOKTA if n <= TEK_SEFERDE_ADIM else 17)
     x = son.sirayla_coz(np.vstack([son.gelir_maliyeti(), *son.ikincil_maliyetler()]))
@@ -109,7 +111,24 @@ def en_iyi_plan(
             for i, (s, k, q) in enumerate(zip(kaskat.santraller, secim, turbin, strict=True))
         ],
         ust_sinir_tl=ust_sinir,
+        sure_doldu=sure_doldu,
     )
+
+
+def zarf_plani(kaskat: Kaskat) -> list[tuple[np.ndarray, np.ndarray]] | None:
+    """Ünite aç kapa kararı olmadan hızlı plan: santral başına (türbin debisi m3/s, hacim hm3)."""
+    model = _Model(kaskat, "zarf", KABA_NOKTA)
+    # İkincil amaçlar gereksiz savağı önler; yoksa göl olduğundan boş görünür ve fiyat yanlış düzeltilir
+    x = model.sirayla_coz(np.vstack([model.gelir_maliyeti(), *model.ikincil_maliyetler()]))
+    if x is None:
+        return None
+    return [
+        (
+            np.maximum(0, x[_kaydir(b.turbin, bas)]),
+            s.rezervuar.baslangic_hm3 + x[_kaydir(b.hacim, bas)],
+        )
+        for s, (b, bas) in zip(kaskat.santraller, model.yerler, strict=True)
+    ]
 
 
 def _unite_serisi(s, sayilar: np.ndarray, turbin: np.ndarray, brut: np.ndarray | None):
@@ -297,6 +316,7 @@ class _Secim:
     secim: list[np.ndarray | None]  # her adımda eğri parçası; 0 ise bütün üniteler kapalı
     ust_sinir_tl: float
     hacim_farki: list[np.ndarray]
+    sure_doldu: bool = False
 
 
 def _unite_sec(
@@ -311,6 +331,8 @@ def _unite_sec(
         "mip_rel_gap": 5e-4 if hedef else GORELI_ARALIK * (1 if len(model.fiyat) <= 48 else 10),
         "time_limit": SURE_SINIRI_S / 2 if hedef else SURE_SINIRI_S,
     }
+    if kaskat.plan_ayari and not hedef:
+        ayar |= dict(zip(("mip_rel_gap", "time_limit"), kaskat.plan_ayari, strict=True))
     ayar |= ek_ayar or {}
     iptal.denetle()
     for on_cozum in (True, False):  # HiGHS ön çözümü bazı modellerde hata veriyor
@@ -338,6 +360,7 @@ def _unite_sec(
         secim=model.secim_oku(x),
         ust_sinir_tl=-float(sonuc.mip_dual_bound) * model.olcek + model.egri_payi_tl(),
         hacim_farki=[x[_kaydir(b.hacim, bas)] for b, bas in model.yerler],
+        sure_doldu=sonuc.status == 1,
     )
 
 
