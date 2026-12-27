@@ -546,6 +546,7 @@ def _sonuc(i: _Is, r, fark: float | None, sakla) -> dict:
     s = i.senaryo
     debiler = r.unite_debisi_m3s
     saat = i.adim_dk / 60
+    can = s.can_suyu_m3s if s.santral.can_suyu_yolu == "baypas" else [0.0] * s.adim_sayisi
     satirlar = [
         {
             "zaman": (i.bas + timedelta(minutes=i.adim_dk * t)).isoformat(timespec="minutes"),
@@ -553,11 +554,14 @@ def _sonuc(i: _Is, r, fark: float | None, sakla) -> dict:
             "gelen_m3s": s.giris_m3s[t],
             "turbin_m3s": r.turbin_m3s[t],
             "savak_m3s": r.savak_m3s[t],
+            "can_m3s": can[t],
             "uniteler_m3s": list(debiler[t]),
             "uniteler_mw": list(r.unite_gucu_mw[t]),
             "mw": r.guc_mw[t],
             "mwh": r.guc_mw[t] * saat,
-            "gelir_tl": r.gelir_adim_tl[t],
+            "gelir_tl": r.gelir_adim_tl[t],  # açma kapama gideri düşülmüş
+            "gider_tl": r.gider_adim_tl[t],
+            "acilis": r.start_adim[t],
             "hacim_hm3": r.hacim_hm3[t],
         }
         for t in range(s.adim_sayisi)

@@ -2,6 +2,7 @@
 import { acilir, baslik, bilgi, debiYaz, hesapGirdisi, kart, not, seviye, tesis } from "./ekranlar.js";
 import { aylar, egri, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { basligi, birimi, birimli, olcuDeger } from "./olcu.js";
+import { calismaTablosu, excelDugmesi, gunOzeti, gunTablosu, hazirla } from "./plantablo.js";
 import { girdi as planGirdisi, varsayilan as planAyari } from "./takvim.js";
 import { saatlikAkis } from "./yagmur.js";
 
@@ -134,30 +135,31 @@ function programi(r) {
     return [ad, parcalar];
   });
 }
+// Üstteki santralin planında bırakılan su da gelen suyun içindeyse kaynağında yazar
+export const suKaynagi = (r) => r.ustten ? `${r.su_kaynagi}; ${r.ustten.join(", ")} planında bırakılan su da eklendi` : r.su_kaynagi;
+// Plan, ortak sonuç tablolarının beklediği biçimde (plantablo.js); santral: adı, birden çoksa
+export function tabloPlani(r, i = u.secili()) {
+  const p = u.proje(), ad = p.santraller[i].ad, sen = p.senaryolar?.find((x) => x.id === p.senaryo)?.ad, bas = r.bas.slice(0, 10);
+  return hazirla({ saat: r.adim_dk / 60, ilk_hacim: r.ozet.ilk_hacim_hm3, adlar: r.unite_adlari, kota: (y) => seviye(i, y), adimlar: r.adimlar,
+    dosya: `Optimizasyon ${bas} ${r.gunler.length} gün ${r.adim_dk} dk - ${ad}${sen ? ` - ${sen}` : ""}`,
+    kunye: [["Santral", ad], ["Senaryo", sen], ["Dönem", `${bas} ${r.bas.slice(11, 16)}, ${r.gunler.length} gün`], ["Zaman adımı", `${r.adim_dk} dakika`], ["İşletme türü", r.mod], ["Fiyat kaynağı", r.fiyat_kaynagi], ["Su kaynağı", suKaynagi(r)]].filter(([, y]) => y) });
+}
 function sonucGorunumu(r) {
   const o = r.ozet, kpi = (ad, deger, birim, alt) => h("div", {}, h("span", {}, ad), h("b", {}, deger, " ", h("small", {}, birim)), h("em", {}, alt)), dk = r.adim_dk;
   seciliGun = Math.min(seciliGun, r.gunler.length - 1);
-  const g = r.gunler[seciliGun].tarih, gunun = (d) => d.filter((x) => x.zaman.startsWith(g)), i0 = r.adimlar.findIndex((x) => x.zaman.startsWith(g)), adimlar = gunun(r.adimlar);
-  const satir = (x, ad, ek = []) => [ad, olcuDeger(x.ptf, "TL/MWh"), debiYaz(x.gelen_m3s), debiYaz(x.turbin_m3s), ...ek, sayi(x.mw, 2), sayi(x.mwh, 2), olcuDeger(x.gelir_tl, "TL"), olcuDeger(x.hacim_hm3, "hm³", 3)];
-  const tablo = (id, bas, satirlar, uzun) => h("div", { class: "tablo" + (uzun ? " uzun" : ""), id }, h("table", {}, h("thead", {}, h("tr", {}, bas.map((x) => h("th", {}, basligi(x))))), h("tbody", {}, satirlar)));
-  const bitis = (z) => { const t = new Date(Date.parse(z.slice(0, 16) + "Z") + dk * 6e4).toISOString(); return t.slice(11, 16) === "00:00" ? "24:00" : t.slice(11, 16); };
-  const indir = u.dene(async () => {
-    const s = (x) => typeof x === "number" ? String(+x.toFixed(4)).replace(".", ",") : x, basSatir = ["Gün", "Başlangıç", "Bitiş", "PTF TL/MWh", "Gelen su m³/s", "Türbin debisi m³/s", ...r.unite_adlari.map((x) => `${x} m³/s`), ...r.unite_adlari.map((x) => `${x} MW`), "Savak m³/s", "Güç MW", "Üretim MWh", "Gelir TL", "Göl hm³"];
-    const d = await u.istek("belge_yaz", { proje_adi: u.proje().ad, ad: `optimizasyon-${r.bas.slice(0, 10)}-${dk}dk.csv`, metin: [basSatir, ...r.adimlar.map((x) => [x.zaman.slice(0, 10), saatAdi(x.zaman), bitis(x.zaman), x.ptf, x.gelen_m3s, x.turbin_m3s, ...x.uniteler_m3s, ...x.uniteler_mw, x.savak_m3s, x.mw, x.mwh, x.gelir_tl, x.hacim_hm3])].map((x) => x.map(s).join(";")).join("\r\n") + "\r\n", goster: true });
-    u.bildir(`Tablo yazıldı: ${d.dosya}`);
-  });
+  const g = r.gunler[seciliGun].tarih, gunun = (d) => d.filter((x) => x.zaman.startsWith(g)), adimlar = gunun(r.adimlar);
+  const p = tabloPlani(r), sec = (i, k) => { seciliGun = i; Promise.resolve(u.ciz()).then(() => document.getElementById("opt-gun-ayrinti")?.scrollIntoView({ block: "start", behavior: "smooth" })); };
   const renkler = [RENK.mavi, RENK.koyu, RENK.turuncu, "#4f8a3d", "#8a5aa8", "#2b8f8a"], basamak = Math.max(...r.adimlar.map((x) => x.turbin_m3s)) < 10 ? 2 : 1;
-  return [h("section", { class: "kart", id: "opt-sonuc" }, h("div", { class: "ust" }, h("h2", {}, `${r.mod} plan: ${gunAdi(r.bas)} ${saatAdi(r.bas)} ile başlar`), h("div", { class: "sag ust" }, h("button", { onclick: indir }, "Excel dosyası (CSV)"))),
+  return [h("section", { class: "kart", id: "opt-sonuc" }, h("div", { class: "ust" }, h("h2", {}, `${r.mod} plan: ${gunAdi(r.bas)} ${saatAdi(r.bas)} ile başlar`), h("div", { class: "sag ust" }, p.gunler.length === 1 && excelDugmesi(p))),
     h("div", { class: "kpi" }, kpi("Gelir", olcuDeger(o.gelir_tl, "TL"), birimi("TL"), o.ac_kapa_gideri_tl > 0 ? `Açma kapama gideri ${birimli(o.ac_kapa_gideri_tl, "TL")} düşüldü` : "Bu fiyat tahminiyle"), kpi("Üretim", sayi(o.mwh, 1), "MWh", `${saatYaz(o.calisma_saat)} çalışma`), kpi("Türbinden geçen su", olcuDeger(o.su_hm3, "hm³", 3), birimi("hm³"), o.savak_hm3 > 1e-6 ? `Savaktan ve açılışta ${birimli(o.savak_hm3, "hm³", 3)}` : "Savaklanan su yok"), kpi("Ortalama satış fiyatı", o.satis_ptf == null ? "Üretim yok" : olcuDeger(o.satis_ptf, "TL/MWh"), o.satis_ptf == null ? "" : birimi("TL/MWh"), o.fiyat_ustunlugu == null ? "" : `Dönemin ortalama PTF'sinden %${sayi(100 * Math.abs(o.fiyat_ustunlugu), 1)} ${o.fiyat_ustunlugu >= 0 ? "yüksek" : "düşük"}`), kpi("Ünite açılışı", sayi(o.baslatma), "kez", `Göl ${birimli(o.ilk_hacim_hm3, "hm³", 2)} ile başlar, ${birimli(o.hacim_hm3, "hm³", 2)} ile biter`)),
     h("h3", {}, "Saat kaçta ne yapılacak?"), h("ul", { class: "opt-program", id: "opt-program" }, programi(r).map(([ad, l]) => h("li", {}, h("b", {}, ad), l.length ? l.map(([b, s, once]) => h("span", {}, `${gunAdi(b)} ${once ? "zaten çalışıyor" : `${saatAdi(b)} başla`}, ${s ? `${s.slice(0, 10) === b.slice(0, 10) ? "" : gunAdi(s) + " "}${saatAdi(s)} dur` : "plan sonuna kadar çalış"}`)) : h("span", {}, "Bu planda hiç çalışmaz")))),
     r.uyari && bilgi(r.uyari), not(`Fiyat: ${r.fiyat_kaynagi}. Gelen su: ${r.su_kaynagi}. ${o.cozum_farki == null ? "Plan bütün kurallarla ayrıca denetlendi." : `Plan bütün kurallarla ayrıca denetlendi; bu fiyat ve suyla olabilecek en iyi gelire uzaklığı en çok %${sayi(100 * o.cozum_farki, 2)}.`} Gerçek gelir, fiyat ve su tahmini tutmadığı kadar değişir.`)),
-  kart("Gün gün", tablo("opt-gunler", ["Gün", "Ortalama PTF TL/MWh", "Satış fiyatı TL/MWh", "Çalışma", "Geçen su hm³", "Üretim MWh", "Gelir TL", "Gün sonu göl hm³"], [...r.gunler.map((x, i) => h("tr", { class: i === seciliGun ? "secili" : null }, h("td", {}, h("button", { class: "sade", onclick: () => { seciliGun = i; u.ciz(); } }, gunAdi(x.tarih))), [olcuDeger(x.ptf, "TL/MWh"), x.satis_ptf == null ? "" : olcuDeger(x.satis_ptf, "TL/MWh"), saatYaz(x.calisma_saat), olcuDeger(x.su_hm3, "hm³", 3), sayi(x.mwh, 1), olcuDeger(x.gelir_tl, "TL"), olcuDeger(x.hacim_hm3, "hm³", 2)].map((y) => h("td", {}, y)))),
-    r.gunler.length > 1 && h("tr", {}, [h("b", {}, "Toplam"), olcuDeger(o.ptf, "TL/MWh"), o.satis_ptf == null ? "" : olcuDeger(o.satis_ptf, "TL/MWh"), saatYaz(o.calisma_saat), olcuDeger(o.su_hm3, "hm³", 3), sayi(o.mwh, 1), olcuDeger(o.gelir_tl, "TL"), olcuDeger(o.hacim_hm3, "hm³", 2)].map((y) => h("td", {}, y)))]), r.gunler.length > 1 && not("Saatlerini görmek için güne basın.")),
-  kart(`${gunAdi(g)}: saat saat`, zamanGrafikleri(adimlar.map((x) => saatAdi(x.zaman)), [
+  p.gunler.length > 1 ? kart("Çalışma tablosu", calismaTablosu(p, "opt-hafta", { sec, secili: seciliGun }), h("h3", {}, "Gün gün özet"), gunOzeti(p, "opt-gunler", { sec, secili: seciliGun })) : kart("Günün özeti", gunOzeti(p, "opt-gunler")),
+  h("section", { class: "kart", id: "opt-gun-ayrinti" }, h("h2", {}, `${gunAdi(g)}: saat saat`), zamanGrafikleri(adimlar.map((x) => saatAdi(x.zaman)), [
     { ad: "PTF", birim: "TL/MWh", basamak: 0, boy: 120, seriler: [{ ad: "PTF", renk: RENK.turuncu, veri: adimlar.map((x) => x.ptf) }] },
     { ad: "Ünitelerin gücü", birim: "MW", basamak: 2, boy: 160, seriler: r.unite_adlari.map((ad, k) => ({ ad, renk: renkler[k % renkler.length], veri: adimlar.map((x) => x.uniteler_mw[k]) })) },
     { ad: "Su", birim: "m³/s", basamak, boy: 130, seriler: [{ ad: "Türbinden geçen", renk: RENK.koyu, veri: adimlar.map((x) => x.turbin_m3s) }, { ad: "Gelen", renk: "#2b8f8a", veri: adimlar.map((x) => x.gelen_m3s) }] },
     { ad: "Göl seviyesi", birim: "m", basamak: 2, boy: 100, seriler: [{ ad: "Göl seviyesi", renk: "#17635f", veri: adimlar.map((x) => seviye(u.secili(), x.hacim_hm3)) }] }]).el,
-    tablo("opt-saatler", ["Saat", "PTF TL/MWh", "Gelen su m³/s", "Türbin debisi m³/s", "Çalışma", "Ortalama güç MW", "Üretim MWh", "Gelir TL", "Göl hm³"], gunun(r.saatler).map((x) => h("tr", { class: x.turbin_m3s > 0 ? "calisir" : null }, satir(x, saatAdi(x.zaman).slice(0, 3) + "00", [x.calisma_saat ? `${sayi(60 * x.calisma_saat)} dk` : ""]).map((y) => h("td", {}, y))))),
-    dk < 60 && h("details", { id: "opt-adim-ac" }, h("summary", {}, `${dk} dakikalık adımlar ve ünite ünite`), tablo("opt-adimlar", ["Başlangıç", "Bitiş", "PTF TL/MWh", ...r.unite_adlari.map((x) => `${x} m³/s`), ...r.unite_adlari.map((x) => `${x} MW`), "Üretim MWh", "Gelir TL"], adimlar.map((x, i) => { const once = r.adimlar[i0 + i - 1]; return h("tr", { class: once && x.uniteler_m3s.some((q, k) => (q > 0) !== (once.uniteler_m3s[k] > 0)) ? "secili" : null }, [saatAdi(x.zaman), bitis(x.zaman), olcuDeger(x.ptf, "TL/MWh"), ...x.uniteler_m3s.map((q) => q ? debiYaz(q) : ""), ...x.uniteler_mw.map((q) => q ? sayi(q, 2) : ""), sayi(x.mwh, 2), olcuDeger(x.gelir_tl, "TL")].map((y) => h("td", {}, y))); }), true), not("İşaretli satırda bir ünite açılır veya durur.")))];
+    gunTablosu(p, seciliGun, "opt-saatler"),
+    dk < 60 && h("details", { id: "opt-adim-ac" }, h("summary", {}, `${dk} dakikalık adımlar ve ünite ünite`), gunTablosu(p, seciliGun, "opt-adimlar", { adim: true }), not("İşaretli satırda bir ünite açılır veya durur.")))].filter(Boolean);
 }

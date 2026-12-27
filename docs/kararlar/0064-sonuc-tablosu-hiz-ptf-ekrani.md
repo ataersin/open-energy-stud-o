@@ -1,6 +1,6 @@
 # 0064: Çalıştır sonucu, hız ve PTF ekranı
 
-Durum: ChatGPT ile konuşuldu (#89), Ata onayladı (27.12.2026). A uygulandı (`plantablo.js`); hız, optimizasyon ve PTF ekranı sırada. Kaynak: Ata'nın Üretim planı ekranı için geri bildirimi (27.12.2026).
+Durum: ChatGPT ile konuşuldu (#89), Ata onayladı (27.12.2026). A ve B uygulandı (`plantablo.js`); hız ve PTF ekranı sırada. Kaynak: Ata'nın Üretim planı ekranı için geri bildirimi (27.12.2026).
 
 ## Bugünkü sorunlar
 
@@ -9,7 +9,8 @@ Durum: ChatGPT ile konuşuldu (#89), Ata onayladı (27.12.2026). A uygulandı (`
 2. **Haftanın bütünü görünmüyor.** Yedi kutudan gün seçiliyor; hangi gün hangi saatte ne kadar üretildiği tek tabloda yok. Günlük su
    kullanımı (hm³) ve ünite ünite çalışma hiç yazmıyor.
 3. **Üç ayrı plan ekranı var.** Üretim planı, Optimizasyon ve Piyasa'daki haftalık optimizasyon benzer işi farklı kurallarla yapıyor.
-   Çalıştır düğmesinin seçenekleri arasında Optimizasyon yok, bu yüzden bulunamıyor.
+   Düzeltme: ilk yazımda "Çalıştır düğmesinin seçenekleri arasında Optimizasyon yok" denmişti; yanlıştı, seçenek
+   vardı. Eksik olan, adının ne işe yaradığını söylememesi ve Üretim planı sonucundan oraya bir yol olmamasıydı.
 4. **PTF tahmini ekranı eski biçimde.** İstenen gün x saat tablosu, eminlik rengi ve yöntem açıklaması yalnız Piyasa ekranında;
    PTF tahmini ekranı 1 günle ve uzun listeyle açılıyor.
 5. **Yavaş.** Tek çekirdekli bulut makinesinde haftalık plan (sentetik santraller):
@@ -40,6 +41,10 @@ ve her turda 1e-4 hassasiyet isteniyor. Yineleme zaten yaklaşık olduğundan bu
 **B. Optimizasyon'u bulunur yapmak.** Çalıştır düğmesinin listesine "Optimizasyon (ünite kurallarıyla)" eklenir. Adım sınırları seçilirken görünür: 15 dk en çok 2, 20 dk 3,
 30-60 dk 7 gün; sessizce adım değiştirilmez. Sonucu aynı
 tablolarla gösterilir. İki yöntemin farkı ekranda bir cümleyle yazar. Motorlar şimdilik birleştirilmez.
+Uygulanan: listedeki ad "Optimizasyon (ünite kurallarıyla)" oldu, Üretim planı sonucunda iki yöntemin farkını söyleyen bağlantı var.
+Optimizasyon ve Piyasa sonuçları A'daki tablolarla gösterilir; adım tablosu (15-60 dk) ayrıca durur.
+Bir saatin yalnız bir bölümü planda veya çalışmadaysa hücredeki güç, planın kapsadığı sürenin ortalamasıdır ve çalışma dakikası altında yazar
+(23:30'da başlayan planda 23:00 hücresi: 10 MW, 30 dk, 5 MWh). Savak ve ayrı bırakılan can suyu adım adım Excel'de her zaman vardır.
 
 **C. Hız.**
 

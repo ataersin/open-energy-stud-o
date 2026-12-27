@@ -244,7 +244,7 @@ async function girdiyeDon(metin, ad) {
   await ciz(); bildir(`${ad} girdilerine dönüldü. Geri al ile önceki hâle dönebilirsiniz.`);
 }
 // Sol alttaki kutu: seçilen hesap tek düğmeyle çalışır. Seçilmediyse açık ekranın hesabı önerilir.
-const HESAPLAR = { gun1: "Günlük plan", gun3: "3 günlük plan", gun7: "Haftalık plan", gun30: "Aylık plan", optimizasyon: "Optimizasyon", karar: "Kârlılık (yatırım)", saatlik: "Saatlik model" };
+const HESAPLAR = { gun1: "Günlük plan", gun3: "3 günlük plan", gun7: "Haftalık plan", gun30: "Aylık plan", optimizasyon: "Optimizasyon (ünite kurallarıyla)", karar: "Kârlılık (yatırım)", saatlik: "Saatlik model" };
 let secilenHesap = null;  // {tur, yer}: yer, seçimin yapıldığı ekran
 const ekraninHesabi = () => SAATLIK.includes(gorunum) ? "saatlik" : gorunum === "optimizasyon" ? "optimizasyon" : gorunum === "takvim" ? `gun${takvim.varsayilan().gun}` : ["fizibilite", "tasarim", "finans"].includes(gorunum) ? "karar" : null;
 const hesapTuru = () => (secilenHesap?.yer === gorunum ? null : ekraninHesabi()) ?? secilenHesap?.tur ?? (baslangic.yol() === "kur" ? "karar" : "gun1");
