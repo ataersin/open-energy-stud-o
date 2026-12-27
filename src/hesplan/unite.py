@@ -7,6 +7,7 @@ hızla düştüğü yerler) parçalara bölünür; yoksa model, eğrinin üstün
 bulunur, sonra bu karar sabitken debiler daha sık noktalarla yeniden hesaplanır.
 """
 
+import time
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import lru_cache
@@ -89,8 +90,9 @@ def en_iyi_plan(
         if x is None:
             return None
         ust_sinir = -float(zarf.gelir_maliyeti() @ x) * zarf.olcek + zarf.egri_payi_tl()
-        sure_doldu = False
-        secim = _pencerelerle_sec(kaskat, [x[_kaydir(b.hacim, bas)] for b, bas in zarf.yerler])
+        secim, sure_doldu = _pencerelerle_sec(
+            kaskat, [x[_kaydir(b.hacim, bas)] for b, bas in zarf.yerler]
+        )
     son = _Model(kaskat, secim, SIK_NOKTA if n <= TEK_SEFERDE_ADIM else 17)
     x = son.sirayla_coz(np.vstack([son.gelir_maliyeti(), *son.ikincil_maliyetler()]))
     if x is None:
@@ -226,9 +228,12 @@ def _unite_gruplari(makine) -> list[_Grup]:
     return sonuc
 
 
-def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.ndarray | None]:
+def _pencerelerle_sec(
+    kaskat: Kaskat, hedef_hacim: list[np.ndarray]
+) -> tuple[list[np.ndarray | None], bool]:
     """Uzun dönemi sırayla çözer. Her pencerenin sonunda, ünite kararı olmadan çözülen bütün
-    dönem planının hacmine (`hedef_hacim`, başlangıca göre fark) ulaşması istenir."""
+    dönem planının hacmine (`hedef_hacim`, başlangıca göre fark) ulaşması istenir.
+    İkinci değer: bir pencerede süre doldu mu."""
     n = kaskat.santraller[0].adim_sayisi
     basta = [_bastaki_sayilar(s.santral) for s in kaskat.santraller]
     unite = [np.zeros((n, len(b)), int) if b else None for b in basta]
@@ -236,6 +241,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
     birakilan = [np.zeros(n) for _ in kaskat.santraller]
     ustu = list(kaskat.onceki_ustu_m3s or [None] * len(kaskat.santraller))
     hacim = [s.rezervuar.baslangic_hm3 for s in kaskat.santraller]
+    sure_doldu = False
     for bas in range(0, n, PENCERE_ADIM):
         son = min(n, bas + PENCERE_ADIM + BINDIRME_ADIM)
         cekirdek = min(n, bas + PENCERE_ADIM)
@@ -292,6 +298,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
         cozum = _unite_sec(parca, durum, hedef)
         if cozum is None:
             raise RuntimeError(f"{bas + 1}. adımdan başlayan pencerede plan bulunamadı")
+        sure_doldu |= cozum.sure_doldu
         adet = cekirdek - bas
         for i, s in enumerate(kaskat.santraller):
             if unite[i] is not None:
@@ -306,7 +313,7 @@ def _pencerelerle_sec(kaskat: Kaskat, hedef_hacim: list[np.ndarray]) -> list[np.
             q = cozum.turbin_m3s[i][:adet] + cozum.savak_m3s[i][:adet]
             birakilan[i][bas:cekirdek] = np.maximum(0, q) + can_suyu
             hacim[i] = parcalar[i].rezervuar.baslangic_hm3 + float(cozum.hacim_farki[i][adet - 1])
-    return secim
+    return secim, sure_doldu
 
 
 @dataclass(frozen=True)
@@ -331,11 +338,17 @@ def _unite_sec(
         "mip_rel_gap": 5e-4 if hedef else GORELI_ARALIK * (1 if len(model.fiyat) <= 48 else 10),
         "time_limit": SURE_SINIRI_S / 2 if hedef else SURE_SINIRI_S,
     }
+    son_an = np.inf
     if kaskat.plan_ayari and not hedef:
-        ayar |= dict(zip(("mip_rel_gap", "time_limit"), kaskat.plan_ayari, strict=True))
+        ayar["mip_rel_gap"], ayar["time_limit"], son_an = kaskat.plan_ayari
     ayar |= ek_ayar or {}
+    sinir, sonuc = ayar["time_limit"], None
     iptal.denetle()
     for on_cozum in (True, False):  # HiGHS ön çözümü bazı modellerde hata veriyor
+        kalan = son_an - time.monotonic()
+        if kalan <= 0:
+            continue
+        ayar["time_limit"] = min(sinir, kalan)
         sonuc = milp(
             model.gelir_maliyeti(),
             integrality=model.tam_sayi,
@@ -348,7 +361,9 @@ def _unite_sec(
         if sonuc.x is not None:
             break
     else:
-        if sonuc.status == 1:  # süre doldu; kuralların olanaksız olduğu kanıtlanmadı
+        if (
+            sonuc is None or sonuc.status == 1
+        ):  # süre doldu; kuralların olanaksız olduğu kanıtlanmadı
             raise SureBitti(
                 "Süre içinde plan bulunamadı. Daha uzun zaman adımıyla veya daha az kuralla yeniden deneyin"
             )

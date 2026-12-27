@@ -4,26 +4,31 @@ Doğrusal planlayıcı düşüyü sabit alır. Burada aynı planlayıcı birkaç
 fiyatla çalıştırılır. Kurallar ve sınama: docs/kararlar/0010-degisken-dusu.md
 """
 
+import time
 from collections.abc import Callable
 from dataclasses import replace
 
 import numpy as np
 
-from hesplan.denetim import PlanBulunamadi
+from hesplan.denetim import PlanBulunamadi, SureBitti
 from hesplan.fizik import guc_mw
 from hesplan.kaskat import Kaskat, KaskatSonucu, yurut
 from hesplan.makine import guc_siniri_mw, santral_gucu_mw
 from hesplan.simulator import paylasimi_duzelt, simule_et
-from hesplan.unite import SURE_SINIRI_S, zarf_plani
+from hesplan.unite import zarf_plani
 
 EN_AZ_FIYAT_ORANI = 0.05  # düzeltilmiş fiyat bunun altına inmez; yoksa plan boşa su bırakabilir
 UZUN_DONEM_ADIM = 240
-# Ünite kararlı planın turları (0065): düzeltilmiş fiyat üç turda, ünite kararı olmadan bulunur; ünite
-# kararı en sonda bir kez, dar aralıkla verilir. İlk plan yalnız başlangıç noktasıdır, aralığı geniştir.
-ZARF_TURU = 3
-ILK_AYAR = (2e-3, SURE_SINIRI_S)  # kabul edilen göreli uzaklık, süre sınırı (s)
+TUR_BUTCESI_S = 12  # ünite planı zor çözülen santralde bu süreden sonra yeni tur açılmaz
+# Haftalık ünite planının hızlı yolu (0065). Yalnız bu uzunluklarda ölçüldü; daha kısa ve daha uzun plan ile
+# işletme kurallı üniteler bütün turlarda ünite kararı verir.
+HIZLI_EN_AZ_ADIM = 97
+ZARF_TURU = 3  # düzeltilmiş fiyat bu turlarda, ünite kararı olmadan bulunur
+SON_TUR = 2  # sonra ünite kararı verilir; fiyat oturmadıysa bir kez daha
+FIYAT_ESIGI = 5e-4  # fiyat ortalamada bundan az değişiyorsa oturmuştur
+ILK_AYAR = (2e-3, 8.0)  # kabul edilen göreli uzaklık, tek çözümün süre sınırı (s)
 SON_AYAR = (2e-4, 8.0)
-UZUN_SON_AYAR = (1e-3, 8.0)  # 10 günden uzun plan; dar aralık orada süre sınırına kadar aranırdı
+BUTCE_S = 20.0  # bütün çözümlerin ortak süresi
 
 
 def _farkli(s) -> bool:
@@ -111,8 +116,10 @@ def planla_degisken(
     s = kaskat.santraller
     n, dt, m = s[0].adim_sayisi, s[0].adim_saat, len(s)
     uniteli = any(x.santral.makine for x in s)
-    if tur is None:  # uzun dönemde kazancın çoğu ilk iki turda gelir
-        tur = ZARF_TURU + 1 if uniteli else 2 if n > UZUN_DONEM_ADIM else 4
+    hizli = tur is None and uniteli and HIZLI_EN_AZ_ADIM <= n <= UZUN_DONEM_ADIM
+    hizli = hizli and not _kuralli(kaskat)
+    if tur is None:  # uzun dönemde her tur saniyeler sürer; kazancın çoğu ilk iki turda gelir
+        tur = 2 if n > UZUN_DONEM_ADIM else 4
     p = np.array(s[0].fiyat_tl_mwh, float)
     sabit = replace(
         kaskat,
@@ -142,14 +149,24 @@ def planla_degisken(
     plan_dusu = [
         _yuvarla(x.rezervuar.dusu(x.rezervuar.baslangic_hm3)) if _farkli(x) else None for x in s
     ]
-    ilk = en_iyi = gercek(planla(replace(sabit, plan_dusu_m=tuple(plan_dusu), plan_ayari=ILK_AYAR)))
+    basla = time.monotonic()
+    ilk_aday, son_ayar, plan = replace(sabit, plan_dusu_m=tuple(plan_dusu)), None, None
+    if hizli:
+        son_ayar = (*SON_AYAR, basla + BUTCE_S)
+        try:
+            plan = planla(replace(ilk_aday, plan_ayari=(*ILK_AYAR, basla + BUTCE_S)))
+        except SureBitti:  # kısa sürede hiç plan çıkmadı: eski yol ve onun süre sınırı
+            hizli, son_ayar = False, None
+    plan = plan or planla(ilk_aday)
+    if hizli:
+        tur = ZARF_TURU + SON_TUR
+    ilk = en_iyi = gercek(plan)
+    sure_doldu = plan.sure_doldu  # herhangi bir arama yarım kaldıysa sonuç yaklaşıktır
     durum = _durum(ilk)
-    if _kuralli(kaskat):
-        son_ayar = (SON_AYAR[0], SURE_SINIRI_S)
-    else:
-        son_ayar = UZUN_SON_AYAR if n > UZUN_DONEM_ADIM else SON_AYAR
     fiyat = np.tile(p, (m, 1))
     for no in range(tur):
+        if not hizli and time.monotonic() - basla > TUR_BUTCESI_S:
+            break
         yeni, su_degeri, tavanlar = [None] * m, np.zeros((m, n)), []
         oranlar = np.ones((m, n))
         for i, (x, (v_son, guc)) in enumerate(zip(s, durum, strict=True)):
@@ -192,7 +209,14 @@ def planla_degisken(
             aday = p * oranlar[i] - (su_degeri[i] - alttaki) / mwh_hm3
             yeni[i] = np.maximum(aday, np.where(p > 0, EN_AZ_FIYAT_ORANI * p, p))
         # İlk turda eldeki fiyat düzeltilmemiştir; ünite kararsız turlarda onunla ortalanmaz
-        fiyat = np.array(yeni) if uniteli and no == 0 else (fiyat + np.array(yeni)) / 2
+        yeni = np.array(yeni)
+        if hizli and no > ZARF_TURU:
+            if np.abs(yeni - fiyat).mean() <= FIYAT_ESIGI * np.abs(p).mean():
+                break
+            if time.monotonic() >= basla + BUTCE_S:
+                sure_doldu = True
+                break
+        fiyat = yeni if hizli and no == 0 else (fiyat + yeni) / 2
         aday = replace(
             sabit,
             plan_fiyati=tuple(map(tuple, fiyat.tolist())),
@@ -200,7 +224,7 @@ def planla_degisken(
             plan_dusu_m=tuple(plan_dusu),
             plan_ayari=son_ayar,
         )
-        if uniteli and no < tur - 1:
+        if hizli and no < ZARF_TURU:
             zarf = _zarf_turu(kaskat, aday)
             if zarf is not None:
                 durum = zarf
@@ -210,12 +234,14 @@ def planla_degisken(
             try:
                 plan = planla(deneme)
                 break
-            except PlanBulunamadi:
+            except PlanBulunamadi as hata:
                 plan = None
+                sure_doldu |= isinstance(hata, SureBitti)
         if plan is None:  # önceki turların planı geçerlidir
             break
         son = gercek(plan)
+        sure_doldu |= plan.sure_doldu
         durum = _durum(son)
         if iyi_mi(son, en_iyi):
-            en_iyi = replace(son, sure_doldu=plan.sure_doldu)
-    return replace(en_iyi, sabit_dusu_plani_tl=ilk.gelir_tl)
+            en_iyi = son
+    return replace(en_iyi, sabit_dusu_plani_tl=ilk.gelir_tl, sure_doldu=sure_doldu)

@@ -7,7 +7,7 @@
       "Seçilen günün saat saat tablosu ünite güçlerini, suyu, geliri ve göl seviyesini tek tabloda gösterir; bütün tablolar tek Excel dosyasına yazılır",
       "Optimizasyon ve Piyasa ekranındaki haftalık plan da aynı tablolarla gösterilir; Üretim planı sonucundan Optimizasyon'a geçilir",
       "PTF tahmini ekranı gelecek 7 günün saat ve gün tablosuyla açılır: eminlik rengi, fiyatın kesin mi tahmin mi olduğu ve nasıl hesaplandığı; grafik, yöntem sınavı ve ayarlar altta konulara ayrıldı",
-      "Haftalık üretim planı yaklaşık yarı sürede bulunur; hesap süre sınırında durursa ekranda yazar"
+      "Haftalık üretim planı daha çabuk bulunur, en çok küçük göllü santrallerde; hesap süre sınırında durursa ekranda yazar"
     ]
   },
   {

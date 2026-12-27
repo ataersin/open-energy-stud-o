@@ -5,14 +5,15 @@ import math
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from itertools import pairwise, product
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from test_fizibilite import girdi as _fizibilite_girdisi
 
-from hesplan import ceyrek, degisken_dusu, dinamik, fizibilite, gun_ici, masa, tarama
+from hesplan import ceyrek, degisken_dusu, dinamik, fizibilite, gun_ici, masa, tarama, unite
 from hesplan.degisken_dusu import planla_degisken
-from hesplan.denetim import SenaryoHatasi
+from hesplan.denetim import SenaryoHatasi, SureBitti
 from hesplan.formuller import iz
 from hesplan.iz_rapor import izler
 from hesplan.kaskat import Kaskat, simule_kaskat
@@ -497,8 +498,7 @@ def test_acma_kapama_giderleri_gelirden_duser():
     assert not r.ihlaller
 
 
-def _golu_kucuk_santral():
-    n = 72
+def _golu_kucuk_santral(n=120):
     fiyat = [2300 - 500 * math.cos(2 * math.pi * (k - 3) / 24) + 40 * (k % 5) for k in range(n)]
     s = Santral(54, 0.9, 40, makine=Makine("francis", 4))
     egri = [[0.9, 45], [1.8, 54], [3, 62]]
@@ -507,20 +507,68 @@ def _golu_kucuk_santral():
     return Senaryo("k", bas, 1.0, s, rez, [18.0] * n, [1.8] * n, fiyat)
 
 
-def test_suresi_dolan_plan_kurallara_uyar_ve_yaklasik_oldugunu_soyler(monkeypatch):
-    """Son karar için süre kalmazsa eldeki en iyi plan verilir; plan yoksa ilk plan geçerlidir."""
+@pytest.mark.parametrize("olay", ["ilk_yarim", "son_yarim", "son_bos", "hepsi_tam"])
+def test_yarim_kalan_arama_uygun_plani_korur_ve_soylenir(olay):
+    """Yarım kalan arama hangi turda olursa olsun, dönen plan ilk uygun plandan kötü olmaz ve
+    yaklaşık olduğu yazar."""
     k = Kaskat("k", (_golu_kucuk_santral(),))
-    tam = planla_kaskat(k)
-    monkeypatch.setattr(degisken_dusu, "SON_AYAR", (0.0, 0.3))
-    kisa = planla_kaskat(k)
-    for r in (tam, kisa):
-        assert not r.ihlal_var
-        assert r.santraller[0].hacim_hm3[-1] >= 1.95 - 1e-6
-        assert r.gelir_tl >= r.sabit_dusu_plani_tl
-    assert kisa.gelir_tl == kisa.sabit_dusu_plani_tl or kisa.sure_doldu
-    monkeypatch.setattr(degisken_dusu, "SON_AYAR", (0.0, 0.0))
-    hic = planla_kaskat(k)
-    assert hic.gelir_tl == hic.sabit_dusu_plani_tl and not hic.ihlal_var
+    asil, cagri = [], []
+
+    def coz(aday):
+        cagri.append(aday)
+        if len(cagri) > 1 and olay == "son_bos":
+            raise SureBitti("süre")
+        if not asil:
+            asil.append(planla_kaskat(aday))
+        # Sonraki turlar ilk planı yineler: daha iyi değildir, yine de bayrağı kaybolmaz
+        return replace(
+            asil[0], sure_doldu=olay == ("ilk_yarim" if len(cagri) == 1 else "son_yarim")
+        )
+
+    r = planla_degisken(k, coz)
+    assert len(cagri) >= 2
+    assert not r.ihlal_var and r.gelir_tl == pytest.approx(r.sabit_dusu_plani_tl)
+    assert r.sure_doldu is (olay != "hepsi_tam")
+
+
+@pytest.mark.parametrize("ilk_deneme_bos", [False, True])
+def test_haftalik_planin_butun_cozumleri_tek_butceyi_paylasir(monkeypatch, ilk_deneme_bos):
+    """Her çözüm süresini sonuna kadar kullanırsa bile toplam BUTCE_S'yi aşmaz. Saat sahtedir."""
+    saat, sinirlar, gercek = [0.0], [], unite.milp
+    sahte = SimpleNamespace(monotonic=lambda: saat[0])
+
+    def milp(*a, options, **kw):
+        sinirlar.append(options["time_limit"])
+        saat[0] += options["time_limit"]
+        r = gercek(*a, options=options | {"time_limit": 20, "mip_rel_gap": 0.02}, **kw)
+        r.status = 1
+        if ilk_deneme_bos and options["presolve"]:
+            r.x = None
+        return r
+
+    for modul in (unite, degisken_dusu):
+        monkeypatch.setattr(modul, "time", sahte)
+    monkeypatch.setattr(unite, "milp", milp)
+    r = planla_kaskat(Kaskat("k", (_golu_kucuk_santral(),)))
+    assert sum(sinirlar) <= degisken_dusu.BUTCE_S + 1e-9 and len(sinirlar) >= 3
+    assert r.sure_doldu and not r.ihlal_var
+
+
+def test_uzun_planda_bir_pencerenin_suresi_dolarsa_soylenir(monkeypatch):
+    sayac, gercek = [], unite.milp
+
+    def milp(*a, options, **kw):
+        sayac.append(1)
+        r = gercek(*a, options=options | {"mip_rel_gap": 0.02}, **kw)
+        r.status = int(len(sayac) == 1 and yarim)
+        return r
+
+    monkeypatch.setattr(unite, "milp", milp)
+    k = Kaskat("k", (_golu_kucuk_santral(264),))
+    for yarim in (True, False):
+        sayac.clear()
+        r = planla_kaskat(k)
+        assert r.sure_doldu is yarim and not r.ihlal_var and len(sayac) > 1
 
 
 def test_unite_kararsiz_turlar_gereksiz_savak_sanmaz():
