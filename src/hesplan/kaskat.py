@@ -42,6 +42,9 @@ class Kaskat:
     sapma_orani: float | tuple[float, ...] = 0.0  # tek değer veya her satılan adım için
     # Rampa sınırı için, dönemden önceki son adımda en az debilerin üstünde akan su (Makine.en_az_ustu)
     onceki_ustu_m3s: tuple[float | None, ...] | None = None
+    # Ünite kararında kabul edilen göreli uzaklık, bir çözümün süre sınırı (s) ve bütün çözümlerin
+    # bitmesi gereken an (time.monotonic); None: çözücünün kendi ayarı
+    plan_ayari: tuple[float, float, float] | None = None
     egri_hatasi: float = 1e-3  # planın güç eğrisini en çok ne kadar yüksek sanabileceği, orana göre
 
     kollu: bool = False  # bağlantısı yazılmayan santral suyunu modelin dışına bırakır
@@ -141,6 +144,9 @@ class KaskatSonucu:
     sabit_dusu_plani_tl: float | None = None  # düşü sabit sanılarak yapılan planın gerçek geliri
     en_iyi: bool = False  # doğrusal modelde en yüksek gelir olduğunu çözücü kanıtladı
     ust_sinir_tl: float | None = None  # ünite kararlı planda hiçbir planın aşamayacağı gelir
+    sure_doldu: bool = (
+        False  # ünite kararı süre sınırında durdu; plan kurallara uyar ama yaklaşıktır
+    )
 
     @property
     def gelir_tl(self) -> float:

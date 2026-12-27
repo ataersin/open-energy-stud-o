@@ -48,7 +48,7 @@ const E = {
   turbinici: ["Türbinin iç ölçüleri, hız üçgeni ve kavitasyon.", "Emme yüksekliği izin verilenden büyükse türbin daha aşağıya konmalıdır."],
   dinamik: ["Yük birden değişince devir, basınç ve frekansın saniyelik davranışı.", "Devir artışı ve basınç birlikte sınırların altında kalmalıdır; biri düzelirken öbürü bozulur."],
   piyasa: ["Gelecek 7 günün saatlik PTF tahmini, ne kadar emin olunduğu ve bu fiyatlarla haftalık üretim planı. Altında gerçekleşen PTF, GİP ve SMF.", "Yeşil saate daha çok, turuncu saate daha az güvenin. Gerçek fiyat yoksa hesaplar örnek fiyatla yapılır ve sonuçta bu yazar."],
-  ptf: ["Önümüzdeki günlerin saatlik PTF tahmini.", "Yöntem, geçmişte en az yanılan olarak kendiliğinden seçilir. Hata payı yanında yazar."],
+  ptf: ["Gelecek 7 günün saatlik PTF tahmini tablosu; altında başka süreler, yöntemin sınavı ve ayarlar.", "Yöntem, geçmişte en az yanılan olarak kendiliğinden seçilir. Hata payı yanında yazar."],
   karne: ["Haftalık planın ve fiyat tahmininin gerçekleşen fiyatla karşılaştırılması.", "Kaçan gelir, fiyat önceden bilinseydi alınacak gelirle planınızın geliri arasındaki farktır. Ortalama hata büyüyorsa fiyat geçmişini yenileyin."],
   teklif: ["Ertesi gün için saatlik satış teklifi.", "Fiyat-miktar basamakları suyun değerinden çıkar."],
   gip: ["Gün içi piyasasında kalan suyla yapılabilecek alış ve satış.", "Makas ve ücret düşüldükten sonra kazanç kalıyorsa işlem önerilir."],

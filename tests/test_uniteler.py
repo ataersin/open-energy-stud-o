@@ -1,17 +1,29 @@
 """Farklı üniteler (docs/kararlar/0033). Beklenen değerler elle veya buradaki bağımsız sayımla bulunur."""
 
 import json
+import math
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from itertools import pairwise, product
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from test_fizibilite import girdi as _fizibilite_girdisi
 
-from hesplan import ceyrek, dinamik, fizibilite, gun_ici, masa, tarama
+from hesplan import (
+    ceyrek,
+    degisken_dusu,
+    dinamik,
+    dogrusal_model,
+    fizibilite,
+    gun_ici,
+    masa,
+    tarama,
+    unite,
+)
 from hesplan.degisken_dusu import planla_degisken
-from hesplan.denetim import SenaryoHatasi
+from hesplan.denetim import SenaryoHatasi, SureBitti
 from hesplan.formuller import iz
 from hesplan.iz_rapor import izler
 from hesplan.kaskat import Kaskat, simule_kaskat
@@ -20,6 +32,7 @@ from hesplan.plan_denetimi import denetle
 from hesplan.planlayici import CozumYok, planla, planla_kaskat
 from hesplan.senaryo import Rezervuar, Santral, Senaryo
 from hesplan.simulator import duz_isletme, simule_et
+from hesplan.unite import zarf_plani
 from hesplan.uniteler import (
     Unite,
     olceklenmis,
@@ -477,6 +490,8 @@ def test_acma_kapama_giderleri_gelirden_duser():
     # A iki kez açılır, iki kez durur; B başta durur (gideri yok), sonda açılır
     assert r.start_gideri_tl == 2 * 700 + 2 * 50 + 30
     assert r.start_sayisi == 3
+    assert r.start_adim == (1, 0, 1, 1)
+    assert r.gider_adim_tl == (700, 50, 700, 50 + 30)
     # Hesap izi açma ve durdurma giderini ayrı yazar: 2. saatte yalnız A durur
     seri = {"turbin": r.turbin_m3s, "savak": r.savak_m3s, "hacim": r.hacim_hm3, "guc": r.guc_mw}
     seri |= {"gelir": r.gelir_adim_tl, "unite": r.unite, "unite_debi": r.unite_debisi_m3s}
@@ -491,6 +506,126 @@ def test_acma_kapama_giderleri_gelirden_duser():
     enerji = 9.81 * 50 / 1000 * (16 * 0.9 + 3 * 0.8)
     assert r.gelir_tl == pytest.approx(enerji * 1000 - r.start_gideri_tl)
     assert not r.ihlaller
+
+
+def _golu_kucuk_santral(n=120):
+    fiyat = [2300 - 500 * math.cos(2 * math.pi * (k - 3) / 24) + 40 * (k % 5) for k in range(n)]
+    s = Santral(54, 0.9, 40, makine=Makine("francis", 4))
+    egri = [[0.9, 45], [1.8, 54], [3, 62]]
+    rez = Rezervuar(0.9, 3, 2.1, 1.95, dusu_egrisi=egri)
+    bas = datetime(2027, 1, 1, tzinfo=TR)
+    return Senaryo("k", bas, 1.0, s, rez, [18.0] * n, [1.8] * n, fiyat)
+
+
+@pytest.mark.parametrize("olay", ["ilk_yarim", "son_yarim", "son_bos", "hepsi_tam"])
+def test_yarim_kalan_arama_uygun_plani_korur_ve_soylenir(olay):
+    """Yarım kalan arama hangi turda olursa olsun, dönen plan ilk uygun plandan kötü olmaz ve
+    yaklaşık olduğu yazar."""
+    k = Kaskat("k", (_golu_kucuk_santral(),))
+    asil, cagri = [], []
+
+    def coz(aday):
+        cagri.append(aday)
+        if len(cagri) > 1 and olay == "son_bos":
+            raise SureBitti("süre")
+        if not asil:
+            asil.append(planla_kaskat(aday))
+        # Sonraki turlar ilk planı yineler: daha iyi değildir, yine de bayrağı kaybolmaz
+        return replace(
+            asil[0], sure_doldu=olay == ("ilk_yarim" if len(cagri) == 1 else "son_yarim")
+        )
+
+    r = planla_degisken(k, coz)
+    assert len(cagri) >= 2
+    assert not r.ihlal_var and r.gelir_tl == pytest.approx(r.sabit_dusu_plani_tl)
+    assert r.sure_doldu is (olay != "hepsi_tam")
+
+
+def _sahte_saat(monkeypatch, milp_s, lp_s):
+    """Saati yalnız çözücüler ilerletir. Verilen süre sınırına varan çözüm yarım kalır."""
+    saat, sinirlar = [0.0], []
+
+    def sar(asil, sure):
+        def coz(*a, options, **kw):
+            sinir = options.get("time_limit", math.inf)
+            sinirlar.append((saat[0], sinir))
+            gecen = sure(options)
+            saat[0] += min(gecen, sinir)
+            if asil is milp:
+                options = options | {"mip_rel_gap": 0.02}
+            r = asil(*a, options=options | {"time_limit": 60}, **kw)
+            if gecen >= sinir:
+                r.status = 1
+                if asil is linprog:
+                    r.x = None
+            return r
+
+        return coz
+
+    milp, linprog = unite.milp, dogrusal_model.linprog
+    for modul in (unite, degisken_dusu, dogrusal_model):
+        monkeypatch.setattr(modul, "time", SimpleNamespace(monotonic=lambda: saat[0]))
+    monkeypatch.setattr(unite, "milp", sar(milp, milp_s))
+    monkeypatch.setattr(dogrusal_model, "linprog", sar(linprog, lp_s))
+    return saat, sinirlar
+
+
+@pytest.mark.parametrize("milp_s, lp_s", [(99, 0), (3, 0.9), (0.5, 1.5), (7.5, 0.01)])
+def test_haftalik_planin_butun_cozumleri_tek_butceyi_paylasir(monkeypatch, milp_s, lp_s):
+    """Ünite kararı da doğrusal çözümler de aynı 20 saniyeden yer; biterse eldeki plan kalır."""
+    saat, sinirlar = _sahte_saat(monkeypatch, lambda _: milp_s, lambda _: lp_s)
+    r = planla_kaskat(Kaskat("k", (_golu_kucuk_santral(),)))
+    assert degisken_dusu.BUTCE_S == 20 and saat[0] <= 20 + 1e-9
+    assert all(an + sinir <= 20 + 1e-9 for an, sinir in sinirlar) and len(sinirlar) > 3
+    assert r.sure_doldu and not r.ihlal_var
+
+
+def test_ilk_plan_kisa_surede_cikmazsa_eski_yol_kendi_suresiyle_denenir(monkeypatch):
+    k = Kaskat("k", (_golu_kucuk_santral(),))
+    saat = [0.0]
+    sahte = SimpleNamespace(monotonic=lambda: saat[0])
+    monkeypatch.setattr(degisken_dusu, "time", sahte)
+    ayarlar, asil = [], planla_kaskat(k)
+
+    def coz(aday):
+        ayarlar.append(aday.plan_ayari)
+        if len(ayarlar) == 1:
+            saat[0] += 16  # eski yolun 12 saniyelik tur süresinden uzun
+            raise SureBitti("süre")
+        saat[0] += 5
+        return asil
+
+    r = planla_degisken(k, coz)
+    # Eski yol kendi başlangıcından ölçülür: 5, 10 ve 15. saniyede biten üç çözüm
+    assert ayarlar[0] is not None and ayarlar[1:] == [None] * 3
+    assert r.sure_doldu and not r.ihlal_var
+
+
+def test_uzun_planda_bir_pencerenin_suresi_dolarsa_soylenir(monkeypatch):
+    sayac, gercek = [], unite.milp
+
+    def milp(*a, options, **kw):
+        sayac.append(1)
+        r = gercek(*a, options=options | {"mip_rel_gap": 0.02}, **kw)
+        r.status = int(len(sayac) == 1 and yarim)
+        return r
+
+    monkeypatch.setattr(unite, "milp", milp)
+    k = Kaskat("k", (_golu_kucuk_santral(264),))
+    for yarim in (True, False):
+        sayac.clear()
+        r = planla_kaskat(k)
+        assert r.sure_doldu is yarim and not r.ihlal_var and len(sayac) > 1
+
+
+def test_unite_kararsiz_turlar_gereksiz_savak_sanmaz():
+    """Su boldur ve göl dolmaz: hızlı planın hacmi, su dengesinin verdiği hacimdir; savak yoktur."""
+    s = _golu_kucuk_santral()
+    ((q, v),) = zarf_plani(
+        Kaskat("k", (replace(s, rezervuar=replace(s.rezervuar, dusu_egrisi=None)),))
+    )
+    beklenen = 2.1 + np.cumsum(18.0 - 1.8 - q) * 0.0036
+    assert v == pytest.approx(beklenen, abs=1e-5)
 
 
 def test_degisken_dusude_paylasim_gercek_dusuyle_yapilir():
@@ -590,6 +725,16 @@ def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
     kayit = model.simulasyon(p, {})
     s = kayit["santraller"][0]
     assert s["unite_adlari"] == ["Büyük", "Küçük"]
+    # Sonuç tablosunun serileri: göl değişimi = gelen - türbin - savak - ayrı can suyu; gelir = satış - gider
+    onceki = s["ilk_hacim"]
+    for t, son in enumerate(s["hacim"]):
+        su = s["giris"][t] + s["ustten"][t] - s["turbin"][t] - s["savak"][t] - s["can_ayri"][t]
+        assert son - onceki == pytest.approx(su * 0.0036, abs=2e-5)
+        assert s["gelir"][t] == pytest.approx(
+            s["guc"][t] * kayit["fiyat"][t] - s["gider"][t], rel=1e-6, abs=0.01
+        )
+        onceki = son
+    assert sum(s["acilis"]) == s["ozet"]["start_sayisi"]
     for t, (q, g) in enumerate(zip(s["unite_debi"], s["unite_guc"], strict=True)):
         assert sum(q) == pytest.approx(
             s["turbin"][t], abs=2e-5
@@ -604,6 +749,21 @@ def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
     (csv,) = [y for y in klasor.rglob("*.csv") if "Büyük_m3s;Büyük_mw" in y.read_text("utf-8-sig")]
     satirlar = [x.split(";") for x in csv.read_text("utf-8-sig").splitlines()]
     assert {len(x) for x in satirlar} == {len(satirlar[0])}
+
+
+@pytest.mark.parametrize(
+    ("yol", "ayri", "artis"), [("baypas", 2.0, 0.018), ("turbin", 0.0, 0.0252)]
+)
+def test_can_suyu_kalemi_iki_kez_dusulmez(yol, ayri, artis):
+    """1 saat: gelen 20, türbin 10, savak 3, can suyu 2 m3/s. Türbin yolunda can suyu türbinin içindedir."""
+    s = replace(
+        senaryo(santral(A | {"debi_maks_m3s": 10}), [1000], 20, bas=1.0), can_suyu_m3s=(2.0,)
+    )
+    s = replace(s, santral=replace(s.santral, can_suyu_yolu=yol))
+    r = simule_et(s, [10], [3], [(10,)])
+    assert model._ayri_can_suyu(s) == [ayri]
+    assert r.hacim_hm3[0] - 1.0 == pytest.approx(artis)
+    assert (20 - 10 - 3 - ayri) * 0.0036 == pytest.approx(artis)
 
 
 def test_taranamayan_unite_girdisi_acik_hata_verir():

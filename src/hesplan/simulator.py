@@ -53,6 +53,9 @@ class Sonuc:
     start_gideri_tl: float = 0.0  # gelirden düşülmüştür; farklı ünitelerde durdurma gideri dahil
     unite_debisi_m3s: tuple[tuple[float, ...], ...] | None = None  # yalnız farklı ünitelerde
     unite_gucu_mw: tuple[tuple[float, ...], ...] | None = None  # satış noktasında
+    # Adım adım: açılan ünite sayısı ve gelirden düşülen açma kapama gideri
+    start_adim: tuple[int, ...] = ()
+    gider_adim_tl: tuple[float, ...] = ()
 
     @property
     def son_hacim_hm3(self) -> float:
@@ -192,6 +195,8 @@ def simule_et(senaryo: Senaryo, turbin_m3s, savak_m3s, unite=None) -> Sonuc:
         start_gideri_tl=math.fsum(giderler),
         unite_debisi_m3s=debiler,
         unite_gucu_mw=tuple(gucler) if debiler else None,
+        start_adim=tuple(startlar),
+        gider_adim_tl=tuple(giderler),
     )
 
 

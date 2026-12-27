@@ -71,8 +71,9 @@ export async function panoya(basliklar, satirlar) {
   }
   u.bildir(`${satirlar.length} satır kopyalandı. Excel'de Ctrl+V ile yapıştırın.`);
 }
-export async function excele(ad, parcalar) {
-  const r = await u.istek("belge", { belge: { baslik: ad, tarih: new Date().toLocaleDateString("tr-TR"), kunye: [["Proje", u.proje().ad]], bolumler: [{ ad, parcalar }] }, bicimler: ["xlsx"], proje_adi: u.proje().ad, ad, goster: true });
+// bolumler: her biri ayrı sayfa; yoksa parcalar tek sayfaya yazılır. ek: { dosya, kunye }; adı verilen dosya öncekini ezmez
+export async function excele(ad, parcalar, bolumler = [{ ad, parcalar }], ek = {}) {
+  const r = await u.istek("belge", { belge: { baslik: ad, tarih: new Date().toLocaleDateString("tr-TR"), kunye: [["Proje", u.proje().ad], ...(ek.kunye ?? [])], bolumler }, bicimler: ["xlsx"], proje_adi: u.proje().ad, ad: ek.dosya ?? ad, koru: !!ek.dosya, goster: true });
   u.bildir(`Excel dosyası yazıldı: ${r.dosyalar[0]}`);
 }
 
@@ -99,7 +100,7 @@ export function tabloOku(t) {
   const v = tumTablo(t), dugme = v.baslik.map((b, k) => !b && [...t.tBodies].every((g) => [...g.rows].every((r) => r.cells[k]?.querySelector("button") && !r.cells[k].querySelector("input, select"))));  // yalnız düğme olan sütun
   return dugme.some(Boolean) ? { baslik: v.baslik.filter((_, k) => !dugme[k]), satirlar: v.satirlar.map((r) => r.filter((_, k) => !dugme[k])) } : v;
 }
-const tumTablo = (t) => ({ baslik: [...(t.tHead?.rows[0]?.cells ?? [])].map(hucre), satirlar: [...t.tBodies].flatMap((b) => [...b.rows]).filter((r) => !r.hidden).map((r) => [...r.cells].map((c) => { const g = c.querySelector("input, select"); return g && !hucre(c) ? (g.type === "checkbox" ? (g.checked ? "Evet" : "Hayır") : g.value) : hucre(c); })) });
+const tumTablo = (t) => ({ baslik: [...(t.tHead?.rows[0]?.cells ?? [])].map(hucre), satirlar: [...t.tBodies, t.tFoot].flatMap((b) => [...(b?.rows ?? [])]).filter((r) => !r.hidden).map((r) => [...r.cells].map((c) => { const g = c.querySelector("input, select"); return g && !hucre(c) ? (g.type === "checkbox" ? (g.checked ? "Evet" : "Hayır") : g.value) : hucre(c); })) });
 // Sıralamada "1.234" bin iki yüz otuz dörttür: tablodaki sayıları uygulama yazar
 const deger = (m) => { const x = m.replace(/^([-−+]?)%/, "$1").replace(/\s?(MWh|MW|TL|hm³|m³\/s|m|sn|%|km|mm).*$/, ""); return belirsiz(x) ? Number(x.replace(".", "").replace("−", "-")) : sayiOku(x); };
 function sirala(t, k, yon) {

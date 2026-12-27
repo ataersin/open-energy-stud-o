@@ -230,6 +230,9 @@ def calistir(proje: dict) -> dict:
                 "hacim": _kisalt(r.hacim_hm3),
                 "guc": _kisalt(r.guc_mw),
                 "gelir": _kisalt(r.gelir_adim_tl),
+                "acilis": list(r.start_adim),
+                "gider": _kisalt(r.gider_adim_tl),
+                "can_ayri": _kisalt(_ayri_can_suyu(s)),
                 **_unite_serileri(s, r),
                 "ilk_hacim": s.rezervuar.baslangic_hm3,
                 "min_hacim": s.rezervuar.min_hm3,
@@ -264,6 +267,7 @@ def calistir(proje: dict) -> dict:
         },
         # Uzun dönemde sınır ünite kurallarını saymadığı için gevşektir, gösterilmez.
         "ust_sinir_tl": plan.ust_sinir_tl if _sinir_kanitli(kaskat) else None,
+        "yaklasik": plan.sure_doldu,
         "sabit_dusu_plani_tl": plan.sabit_dusu_plani_tl,  # düşü değişmez sanılarak yapılan planın gerçek geliri
         "ayri_gelir_tl": ayri.gelir_tl if ayri else None,
         "duz": {"gelir_tl": duz.gelir_tl, "ihlal": ihlal.tur if ihlal else None},
@@ -323,6 +327,12 @@ def hesap_izi(proje: dict, sonuc: dict, santral: int, adim: int) -> dict:
     return iz(
         kaskat, sonuc["santraller"], santral, adim, sonuc["ozet"]["gelir_tl"], sonuc.get("ekonomi")
     )
+
+
+def _ayri_can_suyu(senaryo: Senaryo) -> list[float]:
+    """Türbin ve savaktan ayrı yoldan bırakılan can suyu, m3/s."""
+    baypas = senaryo.santral.can_suyu_yolu == "baypas"
+    return list(senaryo.can_suyu_m3s) if baypas else [0.0] * senaryo.adim_sayisi
 
 
 def _su_gostergeleri(senaryo: Senaryo, sonuc) -> dict:

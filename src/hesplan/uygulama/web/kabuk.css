@@ -65,9 +65,14 @@ footer.hata .mod, footer.hata #cozucu { color: var(--soluk); font-weight: 400; }
 .kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 12px; margin-top: 12px; }
 .kpi > div { display: grid; grid-template-columns: 34px 1fr; gap: 0 12px; align-items: center; background: var(--kart); border: 1px solid var(--cizgi); border-radius: 7px; padding: 9px 14px; }
 .kpi .ikon { width: 32px; height: 32px; grid-row: span 2; } .kpi span { color: var(--soluk); font-size: 13.5px; } .kpi b { font-size: 21px; font-weight: 700; white-space: nowrap; } .kpi b small { font-size: 14px; font-weight: 600; } .kpi em { grid-column: 2; font-style: normal; font-size: 12.8px; color: var(--soluk); }
-.saat-tablolari { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 0 18px; margin-top: 12px; }
-.saat-tablolari th { background: var(--ustune); } .saat-tablolari td, .saat-tablolari th { padding: 3px 9px; font-size: 13.3px; } .saat-tablolari tbody tr { cursor: pointer; } .saat-tablolari tbody tr:hover td { background: var(--ustune); } .saat-tablolari tr.secili td { background: var(--secili); }
-.saat-tablolari button { all: unset; } .saat-tablolari button:focus-visible { outline: 3px solid var(--odak); }
+/* Plan sonucunun tabloları (plantablo.js) */
+.calisma td.durur { color: var(--soluk); } .calisma td.sec, .calisma thead button { cursor: pointer; } .calisma td.sec:hover { outline: 2px solid var(--mavi-y); outline-offset: -2px; }
+.calisma .toplam { border-left: 2px solid var(--kenar); font-weight: 600; } .calisma thead th, .calisma tbody th { background: var(--ustune); } .calisma thead [aria-pressed=true] { color: var(--mavi-y); text-decoration: underline; }
+.calisma tfoot tr:first-child > * { border-top: 2px solid var(--kenar); } .calisma table button, .gun-tablosu tbody button, .gun-ozeti tbody button { all: unset; cursor: pointer; } .calisma table button:focus-visible, .gun-tablosu tbody button:focus-visible, .gun-ozeti tbody button:focus-visible { outline: 3px solid var(--odak); }
+.gun-tablosu { max-height: none; } .gun-tablosu th, .gun-ozeti th { background: var(--ustune); white-space: normal; vertical-align: bottom; } .gun-tablosu td, .gun-tablosu th, .gun-ozeti td, .gun-ozeti th { padding: 3px 9px; font-size: 13.3px; font-variant-numeric: tabular-nums; }
+.gun-tablosu tbody tr { cursor: pointer; } .gun-tablosu tbody tr:hover td { background: var(--ustune); } .gun-tablosu tr.secili td, .gun-ozeti tr.secili td { background: var(--secili); } .gun-tablosu tr.durur td { color: var(--soluk); }
+.gun-tablosu tfoot td, .gun-ozeti tfoot td { font-weight: 700; border-top: 2px solid var(--kenar); } .gun-ozeti td span { white-space: nowrap; } .gun-ozeti td:nth-child(2), .gun-ozeti th:nth-child(2) { text-align: left; white-space: normal; min-width: 110px; }
+.tablo-arac { grid-column: 1 / -1; }
 @media (max-width: 1399px) { #panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 5; max-width: 90vw; box-shadow: -8px 0 28px #14233a2e; } #govde > nav { width: 222px; } #cubuk { gap: 8px 11px; } #cubuk input, #cubuk select { width: 138px; } }
 @media (max-width: 1000px) { #govde > nav { width: 200px; } footer .mod { display: none; } }
 /* Senaryolar */

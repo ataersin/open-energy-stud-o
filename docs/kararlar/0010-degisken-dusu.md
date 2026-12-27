@@ -26,7 +26,8 @@ su_degeri(t) = o adımdan sonraki adımlarda, 1 hm3 fazla suyun düşüyü artı
 Kaskatta fiyat her santral için ayrı düzeltilir. Bırakılan su alttaki göle ulaştığı saatten sonra oradaki
 düşüyü de artırıyorsa, alttaki `su_degeri` geri eklenir.
 
-Fiyat her turda öncekiyle ortalanır; 240 adıma kadar dört, daha uzunda iki tur yapılır. Her turun planı
+Üniteli haftalık planda ara turlar ünite kararı olmadan yapılır (0065). Ötekilerde
+fiyat her turda öncekiyle ortalanır; 240 adıma kadar dört, daha uzunda iki tur yapılır. Her turun planı
 değişken düşüyle yeniden hesaplanır ve gerçek geliri en yüksek olan seçilir. İlk aday sabit düşü planıdır, bu
 yüzden sonuç ondan kötü olamaz. Bu bir yaklaşıktır, en iyi olduğu kanıtlanmaz.
 
