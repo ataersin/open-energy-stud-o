@@ -477,6 +477,8 @@ def test_acma_kapama_giderleri_gelirden_duser():
     # A iki kez açılır, iki kez durur; B başta durur (gideri yok), sonda açılır
     assert r.start_gideri_tl == 2 * 700 + 2 * 50 + 30
     assert r.start_sayisi == 3
+    assert r.start_adim == (1, 0, 1, 1)
+    assert r.gider_adim_tl == (700, 50, 700, 50 + 30)
     # Hesap izi açma ve durdurma giderini ayrı yazar: 2. saatte yalnız A durur
     seri = {"turbin": r.turbin_m3s, "savak": r.savak_m3s, "hacim": r.hacim_hm3, "guc": r.guc_mw}
     seri |= {"gelir": r.gelir_adim_tl, "unite": r.unite, "unite_debi": r.unite_debisi_m3s}
@@ -590,6 +592,16 @@ def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
     kayit = model.simulasyon(p, {})
     s = kayit["santraller"][0]
     assert s["unite_adlari"] == ["Büyük", "Küçük"]
+    # Sonuç tablosunun serileri: göl değişimi = gelen - türbin - savak - ayrı can suyu; gelir = satış - gider
+    onceki = s["ilk_hacim"]
+    for t, son in enumerate(s["hacim"]):
+        su = s["giris"][t] + s["ustten"][t] - s["turbin"][t] - s["savak"][t] - s["can_ayri"][t]
+        assert son - onceki == pytest.approx(su * 0.0036, abs=2e-5)
+        assert s["gelir"][t] == pytest.approx(
+            s["guc"][t] * kayit["fiyat"][t] - s["gider"][t], rel=1e-6, abs=0.01
+        )
+        onceki = son
+    assert sum(s["acilis"]) == s["ozet"]["start_sayisi"]
     for t, (q, g) in enumerate(zip(s["unite_debi"], s["unite_guc"], strict=True)):
         assert sum(q) == pytest.approx(
             s["turbin"][t], abs=2e-5
@@ -604,6 +616,21 @@ def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
     (csv,) = [y for y in klasor.rglob("*.csv") if "Büyük_m3s;Büyük_mw" in y.read_text("utf-8-sig")]
     satirlar = [x.split(";") for x in csv.read_text("utf-8-sig").splitlines()]
     assert {len(x) for x in satirlar} == {len(satirlar[0])}
+
+
+@pytest.mark.parametrize(
+    ("yol", "ayri", "artis"), [("baypas", 2.0, 0.018), ("turbin", 0.0, 0.0252)]
+)
+def test_can_suyu_kalemi_iki_kez_dusulmez(yol, ayri, artis):
+    """1 saat: gelen 20, türbin 10, savak 3, can suyu 2 m3/s. Türbin yolunda can suyu türbinin içindedir."""
+    s = replace(
+        senaryo(santral(A | {"debi_maks_m3s": 10}), [1000], 20, bas=1.0), can_suyu_m3s=(2.0,)
+    )
+    s = replace(s, santral=replace(s.santral, can_suyu_yolu=yol))
+    r = simule_et(s, [10], [3], [(10,)])
+    assert model._ayri_can_suyu(s) == [ayri]
+    assert r.hacim_hm3[0] - 1.0 == pytest.approx(artis)
+    assert (20 - 10 - 3 - ayri) * 0.0036 == pytest.approx(artis)
 
 
 def test_taranamayan_unite_girdisi_acik_hata_verir():
