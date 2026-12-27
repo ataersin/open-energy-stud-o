@@ -30,3 +30,8 @@ class PlanBulunamadi(Exception):
 
 class SureBitti(PlanBulunamadi):
     """Çözücü süre sınırında hiç plan bulamadı; plan olmadığı kanıtlanmadı."""
+
+
+SURE_BITTI = (
+    "Süre içinde plan bulunamadı. Daha uzun zaman adımıyla veya daha az kuralla yeniden deneyin"
+)

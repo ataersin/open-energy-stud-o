@@ -151,17 +151,18 @@ def planla_degisken(
     ]
     basla = time.monotonic()
     ilk_aday, son_ayar, plan = replace(sabit, plan_dusu_m=tuple(plan_dusu)), None, None
+    sure_doldu = False  # herhangi bir arama yarım kaldıysa sonuç yaklaşıktır
     if hizli:
         son_ayar = (*SON_AYAR, basla + BUTCE_S)
         try:
             plan = planla(replace(ilk_aday, plan_ayari=(*ILK_AYAR, basla + BUTCE_S)))
-        except SureBitti:  # kısa sürede hiç plan çıkmadı: eski yol ve onun süre sınırı
-            hizli, son_ayar = False, None
+        except SureBitti:  # kısa sürede hiç plan çıkmadı: eski yol, kendi süresiyle baştan
+            hizli, son_ayar, sure_doldu, basla = False, None, True, time.monotonic()
     plan = plan or planla(ilk_aday)
     if hizli:
         tur = ZARF_TURU + SON_TUR
     ilk = en_iyi = gercek(plan)
-    sure_doldu = plan.sure_doldu  # herhangi bir arama yarım kaldıysa sonuç yaklaşıktır
+    sure_doldu |= plan.sure_doldu
     durum = _durum(ilk)
     fiyat = np.tile(p, (m, 1))
     for no in range(tur):
@@ -225,7 +226,11 @@ def planla_degisken(
             plan_ayari=son_ayar,
         )
         if hizli and no < ZARF_TURU:
-            zarf = _zarf_turu(kaskat, aday)
+            try:
+                zarf = _zarf_turu(kaskat, aday)
+            except SureBitti:  # eldeki plan geçerlidir
+                sure_doldu = True
+                break
             if zarf is not None:
                 durum = zarf
                 continue
