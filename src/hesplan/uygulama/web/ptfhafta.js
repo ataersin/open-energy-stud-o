@@ -4,16 +4,17 @@ import { h, sayi } from "./grafik.js";
 import { sakla as karneyeSakla } from "./haftakarne.js";
 import { birimi, birimli, olcuDeger } from "./olcu.js";
 import { haftaGirdisi, MODLAR } from "./optimizasyon.js";
+import { gunBasligi, gunSaat, SAATLER } from "./plantablo.js";
 import { dosyaDugmesi, gunEkle, tarihYaz } from "./ptf.js";
 import { varsayilan as planAyari } from "./takvim.js";
 import { baglar } from "./topoloji.js";
 
-const GUN = 7, KISA = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"], SAATLER = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, "0")}:00`);
+const GUN = 7;
 let u, renk = "eminlik", pay = 300, adim = 30, hepsi = true, olcut = "mwh", bakilan = 0, calisan = null;
 const DURUM = { kesin: "kesin", on: "ön fiyat" };
 const tablolar = new Map(), planlar = new Map();
 export const bagla = (uygulama) => { u = uygulama; };
-const yuzde = (x) => `%${sayi(100 * x)}`, gunBasligi = (t) => `${KISA[new Date(t + "T00:00Z").getUTCDay()]} ${t.slice(8)}.${t.slice(5, 7)}`;
+const yuzde = (x) => `%${sayi(100 * x)}`;
 const sakla = (harita, k, v) => { if (harita.size > 8) harita.clear(); harita.set(k, v); return v; };
 const secmeli = (ad, liste, secili, sec) => h("div", { class: "secmeli", role: "group", "aria-label": ad }, liste.map(([v, metin]) => h("button", { "aria-pressed": String(v === secili), onclick: () => { sec(v); u.ciz(); } }, metin)));
 const csv = (ad, satirlar) => u.dene(async () => {
@@ -21,13 +22,6 @@ const csv = (ad, satirlar) => u.dene(async () => {
   u.bildir(`Tablo yazıldı: ${(await u.istek("belge_yaz", { proje_adi: u.proje().ad, ad, metin: satirlar.map((s) => s.map(yaz).join(";")).join("\r\n") + "\r\n", goster: true })).dosya}`);
 });
 
-// Excel gibi: üstte günler, solda saatler. hucre(gün, saat): {deger, alt, stil, baslik}; dipler: [[ad, [gün başına yazı]], ...]
-function gunSaat(id, gunler, hucre, dipler) {
-  const td = (c) => h("td", { style: c.stil, title: c.baslik }, c.deger, c.alt != null && h("small", {}, c.alt));
-  return h("div", { class: "tablo hafta-tablo", id }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Saat"), gunler.map((t) => h("th", { scope: "col" }, gunBasligi(t))))),
-    h("tbody", {}, SAATLER.map((s, i) => h("tr", {}, h("th", { scope: "row" }, s), gunler.map((_, g) => td(hucre(g, i)))))),
-    h("tfoot", {}, dipler.map(([ad, l]) => h("tr", {}, h("th", { scope: "row" }, ad), l.map((x) => h("td", {}, x)))))));
-}
 // Yarıdan emin saat yeşil, yarıdan az emin saat turuncu; %50'de renksiz
 const eminRengi = (e) => `background:rgba(${e >= 0.5 ? "46,140,87" : "209,94,20"},${(0.9 * Math.abs(e - 0.5)).toFixed(2)})`;
 const fiyatRengi = (x, a, b) => { const o = b > a ? 2 * (x - a) / (b - a) - 1 : 0; return `background:rgba(${o > 0 ? "194,81,12" : "26,120,160"},${(0.38 * Math.abs(o)).toFixed(2)})`; };

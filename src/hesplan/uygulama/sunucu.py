@@ -147,6 +147,7 @@ DOSYALAR = {
     "/piyasa.js": "text/javascript",
     "/ptfgun.js": "text/javascript",
     "/ptfhafta.js": "text/javascript",
+    "/plantablo.js": "text/javascript",
     "/optimizasyon.js": "text/javascript",
     "/turkiye.json": "application/json",
     "/akarsular.json": "application/json",

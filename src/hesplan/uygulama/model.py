@@ -230,6 +230,9 @@ def calistir(proje: dict) -> dict:
                 "hacim": _kisalt(r.hacim_hm3),
                 "guc": _kisalt(r.guc_mw),
                 "gelir": _kisalt(r.gelir_adim_tl),
+                "acilis": list(r.start_adim),
+                "gider": _kisalt(r.gider_adim_tl),
+                "disari": _kisalt(_turbin_disi(s, r)),
                 **_unite_serileri(s, r),
                 "ilk_hacim": s.rezervuar.baslangic_hm3,
                 "min_hacim": s.rezervuar.min_hm3,
@@ -323,6 +326,13 @@ def hesap_izi(proje: dict, sonuc: dict, santral: int, adim: int) -> dict:
     return iz(
         kaskat, sonuc["santraller"], santral, adim, sonuc["ozet"]["gelir_tl"], sonuc.get("ekonomi")
     )
+
+
+def _turbin_disi(senaryo: Senaryo, sonuc) -> list[float]:
+    """Türbinden geçmeden bırakılan su, m3/s: savak ve ayrı yoldan verilen can suyu."""
+    baypas = senaryo.santral.can_suyu_yolu == "baypas"
+    can = senaryo.can_suyu_m3s if baypas else [0.0] * senaryo.adim_sayisi
+    return [a + b for a, b in zip(sonuc.savak_m3s, can, strict=True)]
 
 
 def _su_gostergeleri(senaryo: Senaryo, sonuc) -> dict:

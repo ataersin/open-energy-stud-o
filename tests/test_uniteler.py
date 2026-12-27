@@ -477,6 +477,8 @@ def test_acma_kapama_giderleri_gelirden_duser():
     # A iki kez açılır, iki kez durur; B başta durur (gideri yok), sonda açılır
     assert r.start_gideri_tl == 2 * 700 + 2 * 50 + 30
     assert r.start_sayisi == 3
+    assert r.start_adim == (1, 0, 1, 1)
+    assert r.gider_adim_tl == (700, 50, 700, 50 + 30)
     # Hesap izi açma ve durdurma giderini ayrı yazar: 2. saatte yalnız A durur
     seri = {"turbin": r.turbin_m3s, "savak": r.savak_m3s, "hacim": r.hacim_hm3, "guc": r.guc_mw}
     seri |= {"gelir": r.gelir_adim_tl, "unite": r.unite, "unite_debi": r.unite_debisi_m3s}
@@ -590,6 +592,16 @@ def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
     kayit = model.simulasyon(p, {})
     s = kayit["santraller"][0]
     assert s["unite_adlari"] == ["Büyük", "Küçük"]
+    # Sonuç tablosunun serileri: göl değişimi = gelen - türbin - türbin dışı; gelir = satış - gider
+    onceki = s["ilk_hacim"]
+    for t, son in enumerate(s["hacim"]):
+        su = s["giris"][t] + s["ustten"][t] - s["turbin"][t] - s["disari"][t]
+        assert son - onceki == pytest.approx(su * 0.0036, abs=2e-5)
+        assert s["gelir"][t] == pytest.approx(
+            s["guc"][t] * kayit["fiyat"][t] - s["gider"][t], abs=0.05
+        )
+        onceki = son
+    assert sum(s["acilis"]) == s["ozet"]["start_sayisi"]
     for t, (q, g) in enumerate(zip(s["unite_debi"], s["unite_guc"], strict=True)):
         assert sum(q) == pytest.approx(
             s["turbin"][t], abs=2e-5

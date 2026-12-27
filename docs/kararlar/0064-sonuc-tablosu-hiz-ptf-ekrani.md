@@ -1,6 +1,6 @@
-# 0064: Çalıştır sonucu, hız ve PTF ekranı (öneri, henüz uygulanmadı)
+# 0064: Çalıştır sonucu, hız ve PTF ekranı
 
-Durum: ChatGPT ile konuşuldu (#89), Ata'nın onayı bekleniyor. Kaynak: Ata'nın Üretim planı ekranı için geri bildirimi (27.12.2026).
+Durum: ChatGPT ile konuşuldu (#89), Ata onayladı (27.12.2026). A uygulandı (`plantablo.js`); hız, optimizasyon ve PTF ekranı sırada. Kaynak: Ata'nın Üretim planı ekranı için geri bildirimi (27.12.2026).
 
 ## Bugünkü sorunlar
 
