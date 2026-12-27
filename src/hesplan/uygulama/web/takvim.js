@@ -6,7 +6,7 @@ import { neden } from "./neden.js";
 import { aylar, cubuk, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { sayiUyarisi } from "./sayioku.js";
 import { saatTablosu } from "./uniteler.js";
-import { calismaTablosu, gunOzeti, gunTablosu, hazirla } from "./plantablo.js";
+import { calismaTablosu, excelDugmesi, gunOzeti, gunTablosu, hazirla } from "./plantablo.js";
 import { baglar } from "./topoloji.js";
 import { birimli, birimIkili, birimi, carpani, basligi, olcuDeger } from "./olcu.js";
 
@@ -196,9 +196,11 @@ export function takvimEkrani() {
 
 // Hesabın saatlik serileri, sonuç tablolarının beklediği adımlar olarak
 export function tabloPlani(v, santral = 0) {
-  const x = v.sonuc.santraller[santral];
-  return hazirla({ saat: v.sonuc.adim_saat, ilk_hacim: x.ilk_hacim, adlar: x.unite_guc ? x.unite_adlari : null, kota: (y) => seviye(u.secili(), y),
-    adimlar: x.guc.map((mw, t) => ({ zaman: `${v.gunler[Math.floor(t / 24)].tarih}T${String(t % 24).padStart(2, "0")}:00`, ptf: v.sonuc.fiyat[t], gelen_m3s: x.giris[t], turbin_m3s: x.turbin[t], disari_m3s: x.disari[t], mw, gelir_tl: x.gelir[t], gider_tl: x.gider[t], acilis: x.acilis[t], hacim_hm3: x.hacim[t], uniteler_mw: x.unite_guc?.[t], calisan: x.unite?.[t] })) });
+  const x = v.sonuc.santraller[santral], pr = u.proje(), ad = pr.santraller[u.secili()].ad, sen = pr.senaryolar?.find((y) => y.id === pr.senaryo)?.ad, ilk = v.gunler[0].tarih;
+  return hazirla({ dosya: `Üretim planı ${ilk} ${v.gunler.length} gün - ${ad}${sen ? ` - ${sen}` : ""}`,
+    kunye: [["Santral", ad], ["Senaryo", sen], ["Dönem", `${ilk}, ${v.gunler.length} gün`], ["Zaman adımı", `${60 * v.sonuc.adim_saat} dakika`], ["Fiyat kaynağı", v.fiyat_kaynagi], ["Su kaynağı", v.su_kaynagi]].filter(([, y]) => y),
+    saat: v.sonuc.adim_saat, ilk_hacim: x.ilk_hacim, adlar: x.unite_guc ? x.unite_adlari : null, kota: (y) => seviye(u.secili(), y),
+    adimlar: x.guc.map((mw, t) => ({ zaman: `${v.gunler[Math.floor(t / 24)].tarih}T${String(t % 24).padStart(2, "0")}:00`, ptf: v.sonuc.fiyat[t], gelen_m3s: x.giris[t], turbin_m3s: x.turbin[t], savak_m3s: x.savak[t], can_m3s: x.can_ayri[t], mw, gelir_tl: x.gelir[t], gider_tl: x.gider[t], acilis: x.acilis[t], hacim_hm3: x.hacim[t], uniteler_mw: x.unite_guc?.[t], calisan: x.unite?.[t] })) });
 }
 function plan(v, s, a, degis) {
   const g = v.gunler, o = v.sonuc.ozet, enCok = Math.max(1, ...g.map((x) => x.gelir_tl)), sn = v.sonuc.santraller[0], kap = h("div", {});
@@ -211,13 +213,13 @@ function plan(v, s, a, degis) {
       h("span", { class: "serit", "aria-hidden": "true" }, Array.from({ length: 24 }, (_, k) => h("i", { class: x.araliklar.some(([b, c]) => k >= b && k < c) ? "acik" : null }))), h("small", {}, `PTF ${olcuDeger(x.fiyat_tl_mwh, "TL/MWh")}`), h("small", {}, `Su ${debiYaz(x.gelen_m3s)} ${birimi("m³/s")}`));
   });
   const p = tabloPlani(v), tablolar = h("div", {}), gunluk = h("div", {}), saatlik = h("div", {}), aciklama = h("div", { class: "neden", "aria-live": "polite" });
-  const acikla = (k) => { saat = k; saatlik.querySelectorAll("tbody tr").forEach((e, j) => e.classList.toggle("secili", j === k)); const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` }), saatTablosu(sn, 24 * secili + k) ?? ""); };
+  const acikla = (k) => { saat = k; saatlik.querySelectorAll("tbody tr").forEach((e) => e.classList.toggle("secili", +e.dataset.sira === k)); const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` }), saatTablosu(sn, 24 * secili + k) ?? ""); };
   function sec(i) {
     secili = i; kutular.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
     const x = g[i], d = (dizi) => dizi.slice(24 * i, 24 * i + 24);
     const ss = (k) => `${String(k).padStart(2, "0")}:00`;
     const grafik = zamanGrafikleri(Array.from({ length: 24 }, (_, k) => ss(k)), [{ ad: "Güç", birim: "MW", boy: 140, seriler: [{ ad: "Güç", renk: RENK.mavi, dolgu: true, veri: d(sn.guc) }] }, { ad: "PTF", birim: "TL/MWh", basamak: 0, boy: 120, seriler: [{ ad: "PTF", renk: RENK.turuncu, veri: d(v.sonuc.fiyat) }] }, { ad: "Gelen su", birim: "m³/s", basamak: 1, boy: 95, seriler: [{ ad: "Gelen su", renk: "#2b8f8a", dolgu: true, veri: d(sn.giris) }] }, { ad: "Göl seviyesi", birim: "m", basamak: 1, boy: 110, seriler: [{ ad: "Göl seviyesi", renk: "#17635f", veri: d(sn.hacim).map((y) => seviye(u.secili(), y)) }] }], { secili: saat, secim: acikla });
-    gunluk.replaceChildren(h("h2", {}, `${kisa(x.tarih)} ${GUNLER[haftaGunu(x.tarih)]}, saat saat`), h("p", {}, `Çalışma saatleri: ${saatler(x)}. Üretim ${sayi(x.enerji_mwh, 1)} MWh, gün sonunda göl ${birimli(x.son_hacim_hm3, "hm³", 2)} (dereden ${sayi(seviye(u.secili(), x.son_hacim_hm3), 1)} m).`),
+    gunluk.replaceChildren(h("div", { class: "ust" }, h("h2", {}, `${kisa(x.tarih)} ${GUNLER[haftaGunu(x.tarih)]}, saat saat`), g.length === 1 && h("div", { class: "sag ust" }, excelDugmesi(p))), h("p", {}, `Çalışma saatleri: ${saatler(x)}. Üretim ${sayi(x.enerji_mwh, 1)} MWh, gün sonunda göl ${birimli(x.son_hacim_hm3, "hm³", 2)} (dereden ${sayi(seviye(u.secili(), x.son_hacim_hm3), 1)} m).`),
       grafik.el, aciklama, saatlik);
     saatlik.replaceChildren(gunTablosu(p, i, "gun-tablosu", { secili: saat, sec: (k) => { grafik.imlec(k); acikla(k); } }));
     if (g.length > 1) tablolar.replaceChildren(calismaTablosu(p, "calisma-tablosu", { secili: i, sec: git }), h("h3", {}, "Gün gün özet"), gunOzeti(p, "gun-ozeti", { secili: i, sec: git }));

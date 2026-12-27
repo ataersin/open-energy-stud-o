@@ -592,13 +592,13 @@ def test_proje_sonucu_hesap_izi_ve_dosyalari(tmp_path, monkeypatch):
     kayit = model.simulasyon(p, {})
     s = kayit["santraller"][0]
     assert s["unite_adlari"] == ["Büyük", "Küçük"]
-    # Sonuç tablosunun serileri: göl değişimi = gelen - türbin - türbin dışı; gelir = satış - gider
+    # Sonuç tablosunun serileri: göl değişimi = gelen - türbin - savak - ayrı can suyu; gelir = satış - gider
     onceki = s["ilk_hacim"]
     for t, son in enumerate(s["hacim"]):
-        su = s["giris"][t] + s["ustten"][t] - s["turbin"][t] - s["disari"][t]
+        su = s["giris"][t] + s["ustten"][t] - s["turbin"][t] - s["savak"][t] - s["can_ayri"][t]
         assert son - onceki == pytest.approx(su * 0.0036, abs=2e-5)
         assert s["gelir"][t] == pytest.approx(
-            s["guc"][t] * kayit["fiyat"][t] - s["gider"][t], abs=0.05
+            s["guc"][t] * kayit["fiyat"][t] - s["gider"][t], rel=1e-6, abs=0.01
         )
         onceki = son
     assert sum(s["acilis"]) == s["ozet"]["start_sayisi"]

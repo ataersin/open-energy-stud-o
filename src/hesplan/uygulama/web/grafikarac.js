@@ -71,9 +71,9 @@ export async function panoya(basliklar, satirlar) {
   }
   u.bildir(`${satirlar.length} satır kopyalandı. Excel'de Ctrl+V ile yapıştırın.`);
 }
-// bolumler: her biri ayrı sayfa; yoksa parcalar tek sayfaya yazılır
-export async function excele(ad, parcalar, bolumler = [{ ad, parcalar }], dosya = ad) {
-  const r = await u.istek("belge", { belge: { baslik: ad, tarih: new Date().toLocaleDateString("tr-TR"), kunye: [["Proje", u.proje().ad]], bolumler }, bicimler: ["xlsx"], proje_adi: u.proje().ad, ad: dosya, goster: true });
+// bolumler: her biri ayrı sayfa; yoksa parcalar tek sayfaya yazılır. ek: { dosya, kunye }; adı verilen dosya öncekini ezmez
+export async function excele(ad, parcalar, bolumler = [{ ad, parcalar }], ek = {}) {
+  const r = await u.istek("belge", { belge: { baslik: ad, tarih: new Date().toLocaleDateString("tr-TR"), kunye: [["Proje", u.proje().ad], ...(ek.kunye ?? [])], bolumler }, bicimler: ["xlsx"], proje_adi: u.proje().ad, ad: ek.dosya ?? ad, koru: !!ek.dosya, goster: true });
   u.bildir(`Excel dosyası yazıldı: ${r.dosyalar[0]}`);
 }
 

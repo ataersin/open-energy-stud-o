@@ -294,6 +294,10 @@ def _belge(istek: dict) -> dict:
     """Ekranlardan toplanan raporu veya tabloyu PDF ve Excel olarak yazar."""
     ad = depo.dosya_adi(istek["ad"] + (f" - {istek['senaryo']}" if istek.get("senaryo") else ""))
     klasor = depo.rapor_klasoru(istek["proje_adi"])
+    if istek.get("koru"):  # önceki dosya ezilmez
+        ilk, k = ad, 2
+        while any((klasor / f"{ad}.{b}").exists() for b in istek["bicimler"]):
+            ad, k = f"{ilk} ({k})", k + 1
     yollar = belge.yaz(istek["belge"], istek["bicimler"], klasor, ad)
     _goster(istek, klasor)
     return {"dosyalar": [str(y) for y in yollar]}
