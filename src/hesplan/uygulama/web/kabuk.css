@@ -293,3 +293,18 @@ th .sirala { border: 0; background: none; padding: 0; font: inherit; color: inhe
 .katman-panel { position: absolute; top: 50px; right: 58px; display: grid; gap: 6px; padding: 10px 14px; background: var(--kart); border: 1px solid var(--kenar); border-radius: 4px; box-shadow: 0 6px 18px rgb(0 0 0 / .18); font-size: 13.5px; }
 .katman-panel[hidden] { display: none; } .katman-panel label, .katman-panel span { display: flex; align-items: center; gap: 8px; } .katman-panel svg { flex: none; width: 22px; height: 14px; } .katman-panel { max-height: calc(100% - 62px); overflow: auto; white-space: nowrap; } .katman-panel b:not(:first-child) { margin-top: 5px; }
 .gizli-yazi { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Sonuçta önce ortak zaman grafiği; her seri kendi ölçeğinde ve aynı saat imlecinde. */
+.plan-ana-grafik { margin-top: 6px; padding: 8px 12px; min-width: 0; }
+.plan-ana-grafik > .ust { gap: 4px 12px; }
+.plan-ana-grafik h2 { margin: 0; }
+.plan-ana-grafik output { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--soluk); }
+.plan-ana-grafik .grafik { margin-top: 3px; }
+.plan-ana-grafik .grafik .baslik { gap: 4px 10px; }
+.plan-ana-grafik .grafik svg { width: 100%; }
+.plan-ana-grafik > input[type=range] { width: 100%; margin: 0; }
+.calisma, .calisma .hafta-tablo { min-width: 0; max-width: 100%; }
+.calisma .hafta-tablo { overflow-x: auto; }
+.calisma .hafta-tablo .toplam { position: sticky; right: 0; background: var(--kart); z-index: 1; }
+.calisma .hafta-tablo thead .toplam { background: var(--ustune); }
+.calisma .hafta-tablo:focus-visible { outline: 2px solid var(--odak); outline-offset: -2px; }

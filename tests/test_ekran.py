@@ -2714,6 +2714,8 @@ def test_f5_hesaplar_gostergeler_ve_gunluk(sayfa):
     deger = sayfa.locator("[data-gosterge^='Üretim'] b")
     expect(deger).to_have_text(f"{ozet['enerji_mwh']:,.0f} MWh".replace(",", "."))
     gunluk = sayfa.locator("#gunluk")
+    expect(gunluk).to_be_hidden()
+    sayfa.keyboard.press("Control+j")
     expect(gunluk).to_contain_text("Simülasyon hazır.")
     sayfa.keyboard.press("Control+j")
     expect(gunluk).to_be_hidden()
@@ -2741,6 +2743,8 @@ def test_plan_hesabi_durdurulur(sayfa, monkeypatch):
     expect(sayfa.locator("#ilerleme")).to_contain_text("Üretim planı")
     sayfa.keyboard.press("Shift+F5")
     expect(sayfa.locator("main .bilgi.hata")).to_contain_text("Hesap durduruldu")
+    expect(sayfa.locator("#gunluk")).to_be_hidden()
+    sayfa.locator("#gunluk-dugme").click()
     expect(sayfa.locator("#gunluk")).to_contain_text("Hesap durduruldu")
     expect(sayfa.locator("#ilerleme")).to_be_hidden()
     birak.set()
@@ -4070,6 +4074,8 @@ def test_haftalik_hesap_birakilinca_oteki_santrale_gecmez(sayfa, monkeypatch, ol
     expect(sayfa.locator("main")).not_to_contain_text("(1 / 2)")
     sayfa.wait_for_timeout(500)
     assert len(gelen) == 1
+    sayfa.locator("#gunluk-dugme").click()
+    expect(sayfa.locator("#gunluk")).to_be_visible()
     expect(sayfa.locator("#gunluk")).not_to_contain_text("Haftalık plan hazır")
 
 
@@ -4428,3 +4434,67 @@ def test_turbin_kesiti_her_tipte_cizilir(sayfa, tip):
     cizim = sayfa.locator(".teknik svg")
     expect(cizim).to_contain_text("Çark çapı")
     assert "NaN" not in cizim.evaluate("(e) => e.outerHTML")
+
+
+def test_plan_ana_grafik_ve_genis_calisma_alani(sayfa):
+    sayfa.set_viewport_size({"width": 1366, "height": 768})
+    ekrana_git(sayfa, "plan", "takvim")
+    grafik = sayfa.locator("#plan-ana-grafik")
+    expect(grafik.locator("svg[role=img]")).to_have_count(3, timeout=60_000)
+    expect(sayfa.locator("#gunluk")).to_be_hidden()
+    k = grafik.bounding_box()
+    assert k is not None and k["y"] >= 0 and k["y"] + k["height"] <= 768
+    veri = sayfa.evaluate(
+        """async () => {
+        const t = await import('./takvim.js');
+        const { planGrafikVerisi } = await import('./plantablo.js');
+        const v = t.sonPlan(), p = t.tabloPlani(v);
+        const g = planGrafikVerisi(p);
+        const cizilen = [...document.querySelectorAll('#plan-ana-grafik .grafik')]
+          .map(e => e.veri.tablo().satirlar.map(r => r[1]));
+        return { g, cizilen, fiyat: v.sonuc.fiyat, guc: v.sonuc.santraller[0].guc };
+        }"""
+    )
+    assert veri["g"]["ptf"] == pytest.approx(veri["fiyat"])
+    assert veri["g"]["guc"] == pytest.approx(veri["guc"])
+    for i, k in enumerate(("ptf", "guc", "gol")):
+        assert veri["cizilen"][i] == pytest.approx(veri["g"][k])
+    sayfa.set_viewport_size({"width": 1440, "height": 768})
+    expect(sayfa.locator("#panel")).to_be_visible()
+    tablo = sayfa.locator("#calisma-tablosu")
+    expect(tablo.locator("thead .toplam")).to_be_visible()
+    tablo.scroll_into_view_if_needed()
+    assert tablo.evaluate(
+        """e => {
+        e.scrollLeft = e.scrollWidth;
+        const a = e.getBoundingClientRect(), b = e.querySelector('thead .toplam').getBoundingClientRect();
+        return b.right <= a.right + 1 && b.left >= a.left - 1;
+        }"""
+    )
+
+
+def test_plan_gol_ekseni_veriye_gore_daralir(sayfa):
+    """Barajlı örneğin 75–76 m düzeyindeki değişimi sıfır ekseninde ezilmez."""
+    ekrana_git(sayfa, "plan", "takvim")
+    grafik = sayfa.locator("#plan-ana-grafik")
+    expect(grafik).to_be_visible(timeout=60_000)
+    expect(grafik).to_contain_text("Göl ekseni veri aralığına göre ölçeklenir")
+    # Gerçek plan grafiği, sıfırdan başlatılmayan eksenle aynı işaretleri üretir.
+    sonuc = sayfa.evaluate(
+        """async () => {
+        const { zamanGrafikleri } = await import('./grafik.js');
+        const g = document.querySelector('#plan-ana-grafik svg[aria-label="Göl seviyesi"]');
+        const kutu = g.closest('.grafik');
+        const veri = kutu.veri.tablo().satirlar;
+        const isaretler = e => [...e.querySelectorAll('text[text-anchor="end"]')]
+          .filter(t => +t.getAttribute('x') < 100).map(t => t.textContent);
+        const c = zamanGrafikleri(veri.map(r => r[0]), [{ ad: 'Göl seviyesi', birim: 'm',
+          boy: 100, sinirlar: [], seriler: [{ ad: 'Göl seviyesi', veri: veri.map(r => r[1]) }] }]);
+        const sentetik = zamanGrafikleri(['1', '2'], [{ ad: 'Göl seviyesi', birim: 'm',
+          boy: 100, sinirlar: [], seriler: [{ ad: 'Göl seviyesi', veri: [75, 76] }] }]);
+        return { gercek: isaretler(g), beklenen: isaretler(c.el.querySelector('svg')),
+          sentetik: isaretler(sentetik.el.querySelector('svg')) };
+        }"""
+    )
+    assert sonuc["gercek"] == sonuc["beklenen"]
+    assert sonuc["sentetik"] and min(float(x.replace(",", ".")) for x in sonuc["sentetik"]) > 0

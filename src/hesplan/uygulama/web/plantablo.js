@@ -37,6 +37,13 @@ export function hazirla(plan) {
   return { ...plan, gunler, saatler: new Map(grupla(13).map((x) => [x.anahtar, x])), toplam: topla(adimlar, saat, plan.ilk_hacim) };
 }
 
+// Ana çizimdeki değerler çalışma tablosunun saatlik toplamasından gelir; göl kotu adım sonuna aittir.
+export function planGrafikVerisi(p) {
+  const saatler = [...p.saatler.values()];
+  return { zaman: saatler.map((x) => x.zaman.slice(8, 10) + "." + x.zaman.slice(5, 7) + " " + x.zaman.slice(11, 16)),
+    ptf: saatler.map((x) => x.ptf), guc: saatler.map((x) => x.mw), gol: saatler.map((x) => p.kota(x.hacim_hm3)) };
+}
+
 // ---- Saat × gün ----
 // Excel gibi: üstte günler, solda saatler. hucre(gün, saat): {deger, alt, stil, baslik, sinif}; dipler: [[ad, [gün başına yazı]], ...]
 // ek: {baslik, deger(saat)} sağdaki toplam sütunu; sec(gün, saat): güne veya hücreye basınca
@@ -44,7 +51,7 @@ export function gunSaat(id, gunler, hucre, dipler, { ek, sec, secili } = {}) {
   const td = (c, d, s) => h("td", { style: c.stil, title: c.baslik, class: [c.sinif, sec && "sec"].filter(Boolean).join(" ") || null, onclick: sec && (() => sec(d, s)) }, c.deger, c.alt != null && h("small", {}, c.alt));
   const bas = (t, d) => h("th", { scope: "col" }, sec ? h("button", { type: "button", "aria-pressed": String(d === secili), title: "Bu günün ayrıntısı", onclick: () => sec(d) }, gunBasligi(t)) : gunBasligi(t));
   // Başlığı gün seçen tabloya sıralama düğmesi konmaz
-  return h("div", { class: "tablo hafta-tablo", id }, h("table", { "data-donandi": sec ? "1" : null }, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Saat"), gunler.map(bas), ek && h("th", { scope: "col", class: "toplam" }, ek.baslik))),
+  return h("div", { class: "tablo hafta-tablo", id, tabindex: 0, role: "region", "aria-label": "Saat ve gün tablosu; yatay kaydırılabilir" }, h("table", { "data-donandi": sec ? "1" : null }, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Saat"), gunler.map(bas), ek && h("th", { scope: "col", class: "toplam" }, ek.baslik))),
     h("tbody", {}, SAATLER.map((s, i) => h("tr", {}, h("th", { scope: "row" }, s), gunler.map((_, g) => td(hucre(g, i), g, i)), ek && h("td", { class: "toplam" }, ek.deger(i))))),
     h("tfoot", {}, dipler.map(([ad, l]) => h("tr", {}, h("th", { scope: "row" }, ad), l.map((x, i) => h("td", { class: ek && i === gunler.length ? "toplam" : null }, x)))))));
 }

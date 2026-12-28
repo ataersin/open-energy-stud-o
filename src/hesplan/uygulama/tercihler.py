@@ -8,7 +8,7 @@ from hesplan.uygulama import depo
 DOSYA = "tercihler.json"
 SECENEKLER = {
     "tema": ("sistem", "acik", "koyu"),
-    "gunluk": (True, False),
+    "gunluk": (False, True),
     "aciklama": (True, False),  # ekranlardaki açıklama paragrafları
     "guncelleme": (True, False),  # açılışta yeni sürüme bakılsın mı
     # Gösterim birimleri; hesap ve proje dosyası bunlardan etkilenmez
