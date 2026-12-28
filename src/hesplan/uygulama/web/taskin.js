@@ -9,7 +9,7 @@ const TEKERRUR = [[100, "100 yıllık"], [500, "500 yıllık"], [1000, "1.000 y�
 let u, calisiyor = false;
 export const bagla = (uygulama) => { u = uygulama; };
 const santral = (i = u.secili()) => u.proje().santraller[i];
-const haritaBaraji = (i) => u.proje().harita?.barajlar.find((x) => x.ad === santral(i).ad);
+const haritaBaraji = (i = u.secili()) => u.proje().harita?.barajlar.find((x) => x.ad === santral(i).ad);
 const konum = () => { const t = tesis(), d = haritaBaraji(); return t.konum ?? (d ? { enlem: d.enlem, boylam: d.boylam } : null); };
 const alan = (o, k, ek) => u.sayiAlani({ yaz: (x) => { if (x === null) delete o[k]; else o[k] = x; setTimeout(u.ciz, 0); }, ...ek, deger: o[k] });
 
@@ -18,8 +18,8 @@ export function yagisAlani(i) {
   // Harita yoksa yılda 300 mm akış kabulüyle kaba alan
   return (t.havza ??= { alan_km2: r3(d?.alan_km2 ?? Math.max(0.1, ort(t.akis_m3s) * 31.536 / 0.3)), varsayim: !d, sediment_t_km2_yil: 170 });
 }
-function ayar() {
-  const t = tesis(), A = yagisAlani().alan_km2;
+function ayar(i = u.secili()) {
+  const t = tesis(i), A = yagisAlani(i).alan_km2;
   return (t.taskin ??= { cn: 78, boy_km: r3(1.27 * A ** 0.6), egim: 0.02, savak_genisligi_m: 20, tepe_payi_m: 4, hava_payi_m: 1, tekerrur: 1000, yagis_100_mm: 100, yagis_carpani: 1.5 });
 }
 export const varsayilan = ayar;
@@ -35,13 +35,13 @@ async function gecmisAl() {
 const fuller = (alan) => +(1 + 2.66 * alan ** -0.3).toFixed(2);
 const DAGILIM = { gumbel: "Gumbel", lognormal: "Log-normal", lp3: "Log-Pearson III", gev: "GEV" };
 const KAYNAK = { glofas: "GloFAS akarsu modelinin her yıldaki en büyük günlük debisi. Ölçüm değildir; taşkının tepesini olduğundan küçük gösterebilir.", gunluk: "Yüklediğiniz günlük ölçümlerin yıllık en büyükleri.", dosyadan: "Dosyadan alınan yıllık en büyük debiler." };
-function kayitGirdisi(t) {
+function kayitGirdisi(t, i) {
   const k = t.taskin_kaydi;
-  return k ? { yillik_m3s: k.yillik_m3s, dagilim: k.dagilim ?? null, anlik_carpani: k.anlik_carpani ?? (k.kaynak === "dosyadan" ? 1 : fuller(yagisAlani().alan_km2)), kullan: k.kullan !== false } : null;
+  return k ? { yillik_m3s: k.yillik_m3s, dagilim: k.dagilim ?? null, anlik_carpani: k.anlik_carpani ?? (k.kaynak === "dosyadan" ? 1 : fuller(yagisAlani(i).alan_km2)), kullan: k.kullan !== false } : null;
 }
-export function taskinGirdisi() {
-  const t = tesis(), hv = yagisAlani();
-  return { ...ayar(), alan_km2: hv.alan_km2, taban_m3s: Math.max(...t.akis_m3s), gol_egrisi: golEgrisi(), dolu_hm3: santral().rezervuar.maks_hm3, yillik_yagis_mm: t.gecmis?.en_yagisli_gun_mm ?? null, debi_kaydi: kayitGirdisi(t) };
+export function taskinGirdisi(i = u.secili()) {
+  const t = tesis(i), hv = yagisAlani(i);
+  return { ...ayar(i), alan_km2: hv.alan_km2, taban_m3s: Math.max(...t.akis_m3s), gol_egrisi: golEgrisi(i), dolu_hm3: santral(i).rezervuar.maks_hm3, yillik_yagis_mm: t.gecmis?.en_yagisli_gun_mm ?? null, debi_kaydi: kayitGirdisi(t, i) };
 }
 const kayitAl = async () => {
   const yer = konum(), t = tesis();

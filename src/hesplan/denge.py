@@ -10,7 +10,7 @@ import numpy as np
 
 from hesplan.denetim import SenaryoHatasi, _sayi
 from hesplan.fizibilite import _oku, et_kalinligi_m
-from hesplan.su_yolu import G, dalga_hizi, kayiplar, su_darbesi
+from hesplan.su_yolu import G, dalga_hizi, darbe_ya_da_hata, kayiplar
 
 OLAYLAR = {"kapanma": (1.0, 0.0), "acilma": (0.0, 1.0), "yarim": (0.5, 1.0)}
 BACA_GUVENLIK = 1.6  # Thoma kesitinin katı; İTÜ ders notu 1,5-1,8 önerir
@@ -128,7 +128,15 @@ def denge(g: dict) -> dict:
     for ad, uzun in (("bacasiz", toplam_boy), ("bacali", toplam_boy - boy)):
         k = kayiplar(bir, o["cap"], uzun, o["puruz"], 0.0, o["sicaklik"])["surtunme_m"]
         hiz = 4 * bir / math.pi / o["cap"] ** 2
-        d = su_darbesi(brut, bir, o["cap"], uzun, min(k, 0.45 * brut), a, kapanma)
+        d = darbe_ya_da_hata(
+            brut_m=brut,
+            debi_m3s=bir,
+            cap_m=o["cap"],
+            boy_m=uzun,
+            kayip_m=min(k, 0.45 * brut),
+            a=a,
+            kapanma_s=kapanma,
+        )
         darbe[ad] = {
             "yukselme_orani": d["yukselme_orani"],
             "hizlanma_s": uzun * hiz / (G * brut),

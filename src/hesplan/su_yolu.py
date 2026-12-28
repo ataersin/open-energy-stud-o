@@ -29,6 +29,9 @@ MALZEMELER = {
     "beton": ("Düzgün beton", 0.6),
 }
 DARBE_PARCA = 40
+DARBE_ADIM = 40_000  # kapanma çok yavaşsa parça sayısı, adım sayısı bunu aşmasın diye azaltılır
+DARBE_EN_AZ_PARCA = 8
+DARBE_ADIM_SINIRI = 200_000
 VAKUM_M = -7.0  # bunun altında su buharlaşıp kolon kopabilir
 
 
@@ -99,12 +102,17 @@ def su_darbesi(
     """Türbin vanası düzgün kapanırken borudaki basınç: karakteristikler yöntemi.
 
     Üst uç sabit seviyeli göl, alt uç açıklığı doğrusal azalan vana. Kot, borunun ağzından santrale
-    doğrusal iner. Basınç yükü ve seviye metre sudur."""
+    doğrusal iner. Basınç yükü ve seviye metre sudur.
+
+    Yavaş kapanan kısa boruda parça sayısı azaltılır ki istenen sürenin tamamı hesaplansın. Yine de
+    bitmiyorsa `tamam` False olur, basınç artışı ve en düşük basınç None döner."""
     alan = math.pi * cap_m**2 / 4
     v0, net = debi_m3s / alan, brut_m - kayip_m
-    dt = boy_m / parca / a
     sure = max(kapanma_s, 2 * boy_m / a) + 8 * boy_m / a
-    adim = min(200_000, math.ceil(sure / dt))
+    parca = max(min(parca, DARBE_EN_AZ_PARCA), min(parca, int(DARBE_ADIM * boy_m / a / sure)))
+    dt = boy_m / parca / a
+    adim = min(DARBE_ADIM_SINIRI, math.ceil(sure / dt))
+    tamam = adim * dt >= sure - 1e-9 * sure
     b, r = a / G, kayip_m / v0**2 / parca if v0 else 0.0  # r: parça başına kayıp / V|V|
     x = np.linspace(0, 1, parca + 1)
     kot = (brut_m - agiz_derinligi_m) * (1 - x)
@@ -142,16 +150,28 @@ def su_darbesi(
         "en_cok_m": en_cok.tolist(),
         "en_az_m": en_az.tolist(),
         "dalga": dalga,
-        "yukselme_orani": float(en_cok[-1] / brut_m - 1),
-        "en_dusuk_basinc_m": float((en_az - kot).min()),
+        "tamam": tamam,
+        "yukselme_orani": float(en_cok[-1] / brut_m - 1) if tamam else None,
+        "en_dusuk_basinc_m": float((en_az - kot).min()) if tamam else None,
     }
+
+
+def darbe_ya_da_hata(**g) -> dict:
+    """`su_darbesi`, ama istenen süre bitmediyse yarım sonuç yerine hata verir."""
+    d = su_darbesi(**g)
+    if not d["tamam"]:
+        raise SenaryoHatasi(
+            f"{g['boy_m']:g} m boruda {g['kapanma_s']:g} saniyelik kapanma hesaplanamıyor, "
+            "basınç sonucu yok. Kapanma süresini kısaltın"
+        )
+    return d
 
 
 def en_az_kapanma(izin: float, **boru) -> float | None:
     """Basınç artışını brüt düşünün izin katında tutan en kısa kapanma süresi, s."""
 
     def oran(t):
-        return su_darbesi(kapanma_s=t, **boru)["yukselme_orani"]
+        return darbe_ya_da_hata(kapanma_s=t, **boru)["yukselme_orani"]
 
     alt, ust = 0.0, 4.0
     if oran(alt) <= izin:
@@ -193,7 +213,7 @@ def incele(g: dict) -> dict:
     a = dalga_hizi(cap, g["kalinlik_mm"] / 1000)
     boru = {"brut_m": brut, "debi_m3s": debi, "cap_m": cap, "boy_m": boy, "kayip_m": kayip, "a": a}
     boru["agiz_derinligi_m"] = min(g.get("agiz_derinligi_m", 5.0), brut)
-    darbe = su_darbesi(kapanma_s=kapanma, kare=360, **boru)
+    darbe = darbe_ya_da_hata(kapanma_s=kapanma, kare=360, **boru)
     oranlar = np.linspace(0, 1.2, 25)
     egri = [kayiplar(debi * o, cap, boy, puruz, k, sicak) for o in oranlar]
     re = np.logspace(math.log10(600), 8.5, 60)

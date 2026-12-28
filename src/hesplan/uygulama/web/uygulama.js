@@ -57,6 +57,7 @@ import * as topoloji from "./topoloji.js";
 import * as uniteler from "./uniteler.js";
 import * as temel from "./temel.js";
 import * as taskin from "./taskin.js";
+import * as tasarimdenetimi from "./tasarimdenetimi.js";
 import * as olcum from "./olcu.js";
 import { birimli, birimIkili, birimi, carpani, basligi, olcuDeger } from "./olcu.js";
 
@@ -913,7 +914,7 @@ Object.assign(ortak, {
 });
 Object.assign(ortak, { seriYaz: dosyaSerisiYaz, donemOnayi, baglamNo: () => `${gecisNo}-${secimNo}-${degisimNo}`, yerNo, veriAl: verial.ac, calismaTuru: baslangic.yol, girdiyeDon, durumYaz: durumMetni, otomatikKaydet: () => istek("otomatik", { proje }), tercih: komutlar.tercih, tercihYaz: komutlar.tercihYaz });
 olcum.bagla(komutlar.tercih, () => proje.fizibilite?.kur_tl_usd ?? 51.4);
-komutlar.bagla(ortak); gunluk.bagla(ortak); kosular.bagla(ortak); yenilikler.bagla(ortak); grafikarac.bagla(ortak); cizelge.bagla(ortak); verial.bagla(ortak); denetci.bagla(ortak); kilavuz.bagla(ortak); alanbilgi.bagla(ortak);
+komutlar.bagla(ortak); gunluk.bagla(ortak); kosular.bagla(ortak); yenilikler.bagla(ortak); grafikarac.bagla(ortak); cizelge.bagla(ortak); verial.bagla(ortak); denetci.bagla(ortak); tasarimdenetimi.bagla(ortak); kilavuz.bagla(ortak); alanbilgi.bagla(ortak);
 // Raporda ve yandaki ekranda PTF ayrıntısı sonradan gelmez, bitince çizilir
 const tamCiz = (ekran) => ekran === "ptf" ? ptf.ptfEkrani({ tam: true }) : CIZIMLER[ekran]();
 rapor.bagla(ortak, tamCiz, dene(raporCikar));

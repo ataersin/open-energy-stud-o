@@ -1,11 +1,12 @@
 // Model denetimi: bütün santrallerin girdileri tek listede denetlenir; her satır ilgili ekrana götürür.
 // Kurallar: docs/kararlar/0049-kilavuz-ve-denetim.md
 import { aralikDisi } from "./alanbilgi.js";
-import { EKRANLAR } from "./baslangic.js";
+import { EKRANLAR, yol } from "./baslangic.js";
 import { kollar } from "./topoloji.js";
 import { baslik, bilgi, guc, gucAl, kart, not, olcu, ort, tesis } from "./ekranlar.js";
 import { h, sayi } from "./grafik.js";
 import { dizi, oneriler } from "./temel.js";
+import { satirlar } from "./tasarimdenetimi.js";
 import { birimli } from "./olcu.js";
 
 let u;
@@ -51,7 +52,8 @@ export async function denetle() {
   for (const x of u.hataliAlanlar?.() ?? []) ekle("hata", null, u.gorunum(), `Kutudaki değer geçersiz: ${x}.`);
   for (let i = 0; i < p.santraller.length; i++) {
     santralDenetle(i, ekle);
-    try { await gucAl(p.santraller[i]); } catch (e) { ekle("hata", i, "turbin", `Hesap motoru bu santrali kabul etmiyor: ${e.message}`); }
+    try { await gucAl(p.santraller[i]); } catch (e) { ekle("hata", i, "turbin", `Hesap motoru bu santrali kabul etmiyor: ${e.message}`); continue; }
+    if (yol() === "kur") for (const x of await satirlar(i).catch(() => [])) if (x.tamam !== true) ekle("uyari", i, x.ekran, x.tamam === null ? `${x.ad}: hesaplanamadı. ${x.neden}` : `${x.ad}: ${x.deger}, sınır ${x.sinir}. ${x.neden}`);
   }
   for (const x of oneriler("piyasa")) ekle("uyari", null, "piyasa", x.metin);
   const adlar = p.santraller.map((s) => s.ad); if (new Set(adlar).size < adlar.length) ekle("uyari", null, "ag", "Aynı adlı iki santral var. Sonuçları ayırt edebilmek için adlarını değiştirin.");
