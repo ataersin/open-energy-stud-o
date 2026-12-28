@@ -42,6 +42,8 @@ export const acilir = (id, baslik, acik, ...ic) => {
   return d;
 };
 export const not = (metin) => h("p", { class: "not" }, metin);
+// Açıklama yazıları gizlense de görünen soluk yazı: hesabın geçerli olmadığı yeri söyler
+export const sinirNotu = (metin) => h("p", { class: "not kalir" }, metin);
 export const bilgi = (metin) => h("p", { class: "bilgi" }, metin);
 export function baslik(simge, ad, ...sag) { return h("div", { class: "ust" }, h("h1", {}, ad), p().santraller.length > 1 && h("span", { class: "not" }, santral().ad), h("div", { class: "sag ust" }, ...sag)); }
 

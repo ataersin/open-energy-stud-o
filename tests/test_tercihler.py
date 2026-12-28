@@ -8,6 +8,7 @@ from hesplan.uygulama.sunucu import ISLEMLER, _isler
 VARSAYILAN = {
     "tema": "sistem",
     "gunluk": True,
+    "aciklama": True,
     "guncelleme": True,
     "debi": "m3s",
     "hacim": "hm3",

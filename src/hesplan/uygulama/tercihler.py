@@ -9,6 +9,7 @@ DOSYA = "tercihler.json"
 SECENEKLER = {
     "tema": ("sistem", "acik", "koyu"),
     "gunluk": (True, False),
+    "aciklama": (True, False),  # ekranlardaki açıklama paragrafları
     "guncelleme": (True, False),  # açılışta yeni sürüme bakılsın mı
     # Gösterim birimleri; hesap ve proje dosyası bunlardan etkilenmez
     "debi": ("m3s", "ls"),

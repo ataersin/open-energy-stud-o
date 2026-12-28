@@ -42,6 +42,7 @@ function komutlariKur() {
     gunluk: { ad: "İşlem kaydı", tus: "Ctrl+J", is: gunluk.degistir, acik: projede, secili: gunluk.acikMi },
     panel: { ad: "Denetim ve özellik paneli", tus: "Ctrl+B", is: () => $("#panel-dugme").click(), acik: kurulu, secili: () => $("#panel-dugme").getAttribute("aria-expanded") === "true" },
     ...Object.fromEntries(Object.entries(TEMALAR).map(([k, ad]) => [`tema-${k}`, { ad, is: () => temaSec(k), secili: () => tema === k }])),
+    aciklama: { ad: "Açıklama yazıları", is: aciklamaDegistir, secili: () => tercihler.aciklama !== false },
     birimler: { ad: "Birimler ve dil", is: birimSec },
     yardim: { ad: "Bu ekranın kılavuzu", tus: "F1", is: () => kilavuz.ekranYardimi(u.gorunum()) },
     kisayollar: { ad: "Klavye kısayolları", is: kisayollar },
@@ -59,7 +60,7 @@ const e = (...l) => l.map((x) => "e-" + x);
 const MENULER = [
   ["Dosya", ["yeni", "ac", "ornek", "-", "kaydet", "e-gecmis", "-", "veriAl", "rapor", "paylas"]],
   ["Düzen", ["geri", "yinele", "-", "ara", "-", "e-ayarlar"]],
-  ["Görünüm", ["yan", "panel", "gunluk", "-", "tema-acik", "tema-koyu", "tema-sistem", "-", "birimler"]],
+  ["Görünüm", ["yan", "panel", "gunluk", "aciklama", "-", "tema-acik", "tema-koyu", "tema-sistem", "-", "birimler"]],
   ["Model", [...e("genel", "temel", "harita", "ag"), "-", ...e("hidroloji", "yagmur", "mevsim", "suozellik"), "-", ...e("baraj", "suyolu", "turbin", "sebeke", "kotlar"), "-", ...e("piyasa", "izin"), "-", "santralEkle", "santralSil"]],
   ["Çalıştır", ["e-denetci", "-", "calistir", "durdur", "-", "gun1", "gun3", "gun7", "gun30", "optimize", "-", "karar", "saatlik", "toplu"]],
   ["Sonuçlar", [...e("takvim", "optimizasyon", "grafikler", "gunici", "fiyatriski", "sudegeri", "sonuc"), "-", ...e("fizibilite", "tasarim", "finans", "ekonomi"), "-", ...e("senaryolar", "kiyas", "tarama", "kosular"), "-", ...e("takip", "karne")]],
@@ -171,8 +172,12 @@ export const tercih = (ad) => tercihler[ad];
 export async function tercihYaz(ad, deger) { tercihler = await u.istek("tercih_yaz", { ad, deger }); }
 export async function tercihleriAl() {
   const t = await u.istek("tercihler");
-  tercihler = t; tema = t.tema; temaUygula(); gunluk.ac(t.gunluk); await dil.sec(t.dil);
+  tercihler = t; tema = t.tema; temaUygula(); aciklamaUygula(); gunluk.ac(t.gunluk); await dil.sec(t.dil);
 }
+
+// Bilenler için: ekranlardaki soluk açıklama paragrafları gizlenir; uyarılar, tablolar ve değerler kalır
+function aciklamaUygula() { document.documentElement.toggleAttribute("data-aciklamasiz", tercihler.aciklama === false); }
+async function aciklamaDegistir() { await tercihYaz("aciklama", tercihler.aciklama === false); aciklamaUygula(); }
 
 // ---- Birimler ve dil ----
 const BIRIMLER = {

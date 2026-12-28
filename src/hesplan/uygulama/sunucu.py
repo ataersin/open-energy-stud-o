@@ -146,6 +146,7 @@ DOSYALAR = {
     "/ayarlar.js": "text/javascript",
     "/taskin.js": "text/javascript",
     "/tasarimdenetimi.js": "text/javascript",
+    "/teknikcizim.js": "text/javascript",
     "/piyasa.js": "text/javascript",
     "/ptfgun.js": "text/javascript",
     "/ptfhafta.js": "text/javascript",
