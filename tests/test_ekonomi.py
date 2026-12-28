@@ -3,6 +3,7 @@
 import math
 
 import pytest
+from scipy.optimize import brentq
 
 from hesplan.ekonomi import Proje, degerlendir, duyarlilik, geri_odeme, irr, nakit_akisi, npv
 from hesplan.senaryo import SenaryoHatasi
@@ -130,3 +131,25 @@ def test_duyarlilik_yonleri():
 def test_hatali_girdi(alan, mesaj):
     with pytest.raises(SenaryoHatasi, match=mesaj):
         proje(**alan)
+
+
+def test_yakin_koklerde_tek_irr_verilmez():
+    # -100 (1 - 1,1001x)(1 - 1,1002x)(1 - 1,2x) açılımı: üç kök %10,01, %10,02 ve %20
+    a, b, c = 1.1001, 1.1002, 1.2
+    akis = [-100, 100 * (a + b + c), -100 * (a * b + a * c + b * c), 100 * a * b * c]
+    assert akis == pytest.approx([-100, 340.03, -385.069002, 145.2396024], abs=1e-6)
+    oran, notu = irr([-100, 340.03, -385.069002, 145.2396024])
+    assert oran is None and "%20,00" in notu and "NPV kullanın" in notu
+
+
+def test_npv_sifira_degip_donerse_tek_irr_verilmez():
+    # -100 (1 - 1,1x)²: %10'da sıfır, başka her oranda eksi
+    oran, notu = irr([-100, 220, -121])
+    assert oran is None and "%10,00" in notu and "NPV kullanın" in notu
+
+
+def test_birden_cok_isaret_degisse_de_tek_kok_bulunur():
+    # Yenileme yılında eksiye düşen akış: NPV'yi sıfır yapan oran ayrı bir kökbulucuyla aynı
+    akis = [-1000.0, *[150.0] * 9, -100.0, *[150.0] * 10]
+    x = brentq(lambda r: sum(a / (1 + r) ** t for t, a in enumerate(akis)), 0.01, 1)
+    assert irr(akis)[0] == pytest.approx(x, abs=1e-9)

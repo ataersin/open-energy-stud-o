@@ -43,6 +43,7 @@ from hesplan import (
     su_ozellikleri,
     su_yolu_onerisi,
     tarama,
+    tasarim_denetimi,
     taskin,
     turbin_secimi,
     uzlastirma,
@@ -144,6 +145,7 @@ DOSYALAR = {
     "/ptf.js": "text/javascript",
     "/ayarlar.js": "text/javascript",
     "/taskin.js": "text/javascript",
+    "/tasarimdenetimi.js": "text/javascript",
     "/piyasa.js": "text/javascript",
     "/ptfgun.js": "text/javascript",
     "/ptfhafta.js": "text/javascript",
@@ -548,6 +550,8 @@ ISLEMLER = {
     "risk": risk.risk,
     "dolma": risk.dolma,
     "taskin": taskin.deneme,
+    "tasarim_denetimi": tasarim_denetimi.denetle,
+    "tasarim_tuttur": tasarim_denetimi.tuttur,
     "akis_dosya": lambda i: yagis_akis.tablo_oku(
         fiyat.dosya_metni(i["ad"], base64.b64decode(i["veri"], validate=True))
     ),

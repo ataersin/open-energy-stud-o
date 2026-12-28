@@ -73,6 +73,20 @@ def test_vana_oynamazsa_basinc_degismez():
     assert max(d["vana_m"]) == pytest.approx(99, abs=1e-3) == min(d["vana_m"])
 
 
+def test_kisa_boruda_yavas_kapanma_sonuna_kadar_hesaplanir():
+    """20 m boru, 300 s kapanma: yükselme L V / (g T H) = 20 x 2 / (9,81 x 300 x 100) = 1,36e-4."""
+    d = su_yolu.su_darbesi(**BORU | {"boy_m": 20, "kayip_m": 0.02}, kapanma_s=300)
+    assert d["tamam"] and d["saat_s"][-1] >= 300
+    assert d["yukselme_orani"] == pytest.approx(1.36e-4, rel=0.03)
+
+
+def test_bitmeyen_hesap_sonuc_vermez():
+    d = su_yolu.su_darbesi(**BORU | {"boy_m": 5}, kapanma_s=300)
+    assert not d["tamam"] and d["yukselme_orani"] is None and d["en_dusuk_basinc_m"] is None
+    with pytest.raises(SenaryoHatasi, match="basınç sonucu yok"):
+        su_yolu.incele(G | {"boy_m": 1, "kapanma_s": 600})
+
+
 def test_en_az_kapanma_izin_sinirinda():
     t = su_yolu.en_az_kapanma(0.3, **BORU)
     assert su_yolu.su_darbesi(kapanma_s=t, **BORU)["yukselme_orani"] <= 0.3

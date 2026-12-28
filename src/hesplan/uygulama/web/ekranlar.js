@@ -10,6 +10,7 @@ import { riskKarti } from "./taskin.js";
 import { sayiUyarisi } from "./sayioku.js";
 import { debiVer, kaynagi } from "./uniteler.js";
 import { altindakiler, kollar, ustundekiler } from "./topoloji.js";
+import { denetimKarti } from "./tasarimdenetimi.js";
 import { DURUM_ADI, dizi, eksikleriDoldur, oneriler, ozetSatirlari } from "./temel.js";
 import { EKRANLAR } from "./baslangic.js";
 import { birimli, birimIkili, birimi, basligi, olcuDeger } from "./olcu.js";
@@ -259,6 +260,7 @@ export function genelEkrani() {
   const dolabilir = dizi().some((e) => oneriler(e).some((o) => o.oto));
   return [h("div", { class: "ust" }, h("h1", {}, s.ad)),
     h("div", { class: "olculer" }, olcu("Hesaplanan en büyük güç", ...birimIkili(guc(s), "MW", guc(s) < 10 ? 2 : 1)), t.etiket_mw && olcu("Etiket gücü", ...birimIkili(t.etiket_mw, "MW", 1)), olcu("Ortalama akış", debiYaz(ort(t.akis_m3s)), birimi("m³/s")), olcu("Düşü", sayi(st.net_dusu_m, 1), "m"), olcu("Göl hacmi", ...birimIkili(r.maks_hm3, "hm³", r.maks_hm3 < 10 ? 2 : 0)), f && olcu("NPV", ...birimIkili(f.ekonomi.npv_tl / MN, "milyon TL"))),
+    denetimKarti(),
     h("div", { class: "ozet" }, h("section", { class: "kart" }, h("div", { class: "ust" }, h("h2", {}, "Verilerin durumu"), h("span", { class: "not sag" }, `${say("tamam")} tamam, ${say("kontrol")} kontrol edilecek, ${say("eksik")} eksik`)),
       h("div", { class: "tablo" }, h("table", { id: "veri-durumu" }, h("tbody", {}, l.map((x) => h("tr", { "data-ekran": x.ekran }, h("td", {}, EKRANLAR[x.ekran]), h("td", {}, x.metin), h("td", {}, h("span", { class: `durum-im ${x.durum}` }, DURUM_ADI[x.durum])), h("td", {}, h("button", { class: "sade", "aria-label": `${EKRANLAR[x.ekran]} ekranını aç`, onclick: () => u.git(x.ekran) }, "Aç"))))))),
       dolabilir && h("div", { class: "ust" }, h("button", { class: "ana", onclick: u.dene(eksikleriDoldur) }, "Eksikleri uygulama doldursun"), h("span", { class: "not" }, "Boru, türbin, açma gideri ve iletim kaybı gibi hesaplanabilen eksikler dolar.")),

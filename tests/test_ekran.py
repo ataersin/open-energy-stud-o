@@ -2852,6 +2852,28 @@ def test_sablondan_baslanir(sayfa):
     expect(sayfa.locator("#gostergeler")).to_contain_text("25,0 MW")
 
 
+def test_tasarim_denetimi_bozulan_boruyu_yakalar_ve_duzeltir(sayfa):
+    sayfa.get_by_role("button", name="HES Planlayıcı").click()
+    sayfa.get_by_role("button", name="Küçük HES").click()
+    devam = sayfa.get_by_role("button", name="Kaydetmeden devam et")
+    if devam.is_visible():
+        devam.click()
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(sayfa.locator("#durum")).to_contain_text("kuruldu", timeout=30_000)
+    ekrana_git(sayfa, "proje", "genel")
+    satir = sayfa.locator("#tasarim-denetimi tbody tr")
+    expect(satir).to_have_count(7, timeout=20_000)
+    expect(sayfa.locator("#tasarim-denetimi tr[data-tamam=true]")).to_have_count(7)
+    ekrana_git(sayfa, "model", "suyolu")
+    sayfa.get_by_label("Boru çapı").first.fill("1")
+    sayfa.keyboard.press("Tab")
+    ekrana_git(sayfa, "proje", "genel")
+    # 3 MW, 55 m: yaklaşık 6,6 m3/s 1 m boruda 8 m/s'yi geçer
+    expect(satir.filter(has_text="Borudaki su hızı")).to_contain_text("Uygun değil")
+    sayfa.get_by_role("button", name="Uygunsuzları düzelt").click()
+    expect(sayfa.locator("#tasarim-denetimi tr[data-tamam=true]")).to_have_count(7, timeout=20_000)
+
+
 def test_paylasilan_dosya_suruklenince_acilir(sayfa, tmp_path, monkeypatch):
     monkeypatch.setattr(depo, "klasoru_goster", lambda k: None)
     ornegi_ac(sayfa)

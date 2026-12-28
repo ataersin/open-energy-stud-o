@@ -6,9 +6,12 @@ Kurallar: docs/kararlar/0002-ekonomik-analiz.md
 import math
 from dataclasses import dataclass, fields, replace
 
+import numpy as np
+
 from hesplan.senaryo import SenaryoHatasi
 
-IRR_ALT, IRR_UST, IRR_NOKTA = -0.99, 10.0, 4000
+IRR_ALT, IRR_UST = -0.99, 10.0
+IRR_AYRIM = 1e-6  # (1+r) bu orandan yakınsa iki kök ayrılmaz, çakışık sayılır
 
 
 @dataclass(frozen=True)
@@ -129,37 +132,78 @@ def npv(akis, oran: float) -> float:
 
 def irr(akis) -> tuple[float | None, str]:
     """Tek bir iç verim oranı varsa onu, yoksa None ile nedenini verir."""
-    # Taramada (1+r) eşit oranlı büyütülür; düşük oranlar daha sık denenir.
-    son = len(akis) - 1
-
-    def f(oran):  # NPV ile aynı işaret; negatif oranda taşmasın diye son yıla taşınır
-        if oran < 0:
-            return math.fsum(x * (1 + oran) ** (son - t) for t, x in enumerate(akis))
-        return npv(akis, oran)
-
-    kat = ((1 + IRR_UST) / (1 + IRR_ALT)) ** (1 / IRR_NOKTA)
-    oranlar = [(1 + IRR_ALT) * kat**i - 1 for i in range(IRR_NOKTA + 1)]
-    isaret = [f(r) > 0 for r in oranlar]
-    kokler = []
-    for i in range(IRR_NOKTA):
-        if isaret[i] == isaret[i + 1]:
-            continue
-        alt, ust = oranlar[i], oranlar[i + 1]
-        for _ in range(80):
-            orta = (alt + ust) / 2
-            if (f(orta) > 0) == isaret[i]:
-                alt = orta
-            else:
-                ust = orta
-        kokler.append((alt + ust) / 2)
     if not any(x < 0 for x in akis) or not any(x > 0 for x in akis):
         return None, "Nakit akışı hiç işaret değiştirmediği için IRR yok."
+    kokler, katli = _irr_kokleri(akis)
     if not kokler:
         return None, "Aranan aralıkta NPV'yi sıfır yapan oran yok."
+    liste = ", ".join(f"%{100 * k:.2f}".replace(".", ",") for k in kokler)
     if len(kokler) > 1:
-        liste = ", ".join(f"%{100 * k:.1f}".replace(".", ",") for k in kokler)
         return None, f"Birden çok IRR var ({liste}); karar için NPV kullanın."
+    if katli:
+        return (
+            None,
+            f"NPV {liste} oranında sıfıra değiyor, tek bir IRR yok; karar için NPV kullanın.",
+        )
     return kokler[0], ""
+
+
+def _irr_kokleri(akis) -> tuple[list[float], bool]:
+    """[IRR_ALT, IRR_UST] içinde NPV'yi sıfır yapan oranlar ve ayrılamayan (çakışık) kök var mı.
+
+    NPV, x = 1/(1+r) için polinomdur. Aralık, Bernstein katsayılarının işaret değişimi 0 (kök yok)
+    veya 1 (tek kök) olana kadar ikiye bölünür (Descartes kuralı): birbirine yakın kökler atlanmaz."""
+    akis = [float(x) for x in akis]
+    while akis[-1] == 0:
+        akis.pop()
+    n, son_x = len(akis) - 1, 1 / (1 + IRR_ALT)
+    b = [
+        math.fsum(math.comb(j, i) / math.comb(n, i) * akis[i] * son_x**i for i in range(j + 1))
+        for j in range(n + 1)
+    ]
+    ilk_x = 1 / (1 + IRR_UST)
+    kokler, katli = [], False
+    yigin = [(ilk_x, son_x, _bol(np.array(b), ilk_x / son_x)[1])]
+    while yigin:
+        alt, ust, b = yigin.pop()
+        isaret = np.sign(b[b != 0])
+        degisim = int((isaret[1:] != isaret[:-1]).sum())
+        if b[0] == 0 and alt > ilk_x:  # kök tam bölme noktasında
+            kokler.append(alt)
+        if degisim == 0:
+            continue
+        if degisim == 1:
+            kokler.append(_ikiye_bol(akis, alt, ust, isaret[0]))
+            continue
+        if ust / alt - 1 < IRR_AYRIM:
+            kokler.append((alt + ust) / 2)
+            katli = True
+            continue
+        orta = math.sqrt(alt * ust)
+        sol, sag = _bol(b, (orta - alt) / (ust - alt))
+        yigin += [(alt, orta, sol), (orta, ust, sag)]
+    return sorted(1 / x - 1 for x in kokler), katli
+
+
+def _ikiye_bol(akis, alt, ust, isaret):
+    """[alt, ust] içindeki tek kök; `isaret`, NPV'nin alt uçtaki işareti."""
+    for _ in range(80):
+        orta = (alt + ust) / 2
+        if (math.fsum(a * orta**t for t, a in enumerate(akis)) > 0) == (isaret > 0):
+            alt = orta
+        else:
+            ust = orta
+    return (alt + ust) / 2
+
+
+def _bol(b, t):
+    """Bernstein katsayılarını t noktasında ikiye böler (de Casteljau)."""
+    sol, sag = [b[0]], [b[-1]]
+    while len(b) > 1:
+        b = (1 - t) * b[:-1] + t * b[1:]
+        sol.append(b[0])
+        sag.append(b[-1])
+    return np.array(sol), np.array(sag[::-1])
 
 
 def geri_odeme(akis) -> float | None:
