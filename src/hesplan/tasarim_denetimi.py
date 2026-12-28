@@ -19,6 +19,7 @@ CAP_ADIMI, CAP_KATI = 1.05, 1.5  # boru bu adımlarla, önerinin en çok bu kat�
 SAVAK_PAYI = 0.8  # savağın net genişliği / tepe uzunluğu; kalanı orta ayak ve yanlar
 KAPAK_ORANI, KAPAK_ALT_M, KAPAK_UST_M = 0.6, 2.0, 15.0  # kapak yüksekliği / gövde yüksekliği
 KAPAK_ENI_M = 12.0
+EN_GENIS_SAVAK_M = 2000.0  # taşkın hesabının kabul ettiği en geniş savak
 
 
 def _boru(g):
@@ -104,7 +105,9 @@ def denetle(g: dict) -> dict:
             f"{_m(s['kalan_m'])} m",
             f"en az {_m(r['hava_payi_m'])} m",
             s["kalan_m"] >= r["hava_payi_m"] - 0.05,
-            "Savağı genişletin, kapaklı yapın veya tepeyi yükseltin.",
+            "Savağı genişletin, kapaklı yapın veya tepeyi yükseltin."
+            if s["genislik_m"]
+            else "2 km genişlikte savak da yetmiyor. Tepeyi yükseltin veya taşkın girdisini denetleyin.",
         ),
         _satir(
             "taskin",
@@ -210,6 +213,7 @@ def _govde_ve_savagi_tuttur(g, yaz, degisen):
         or t["savak_genisligi_m"] > SAVAK_PAYI * b["tepe_boyu_m"]
     ):
         _savak(t, b, s, yaz, degisen)
+        t |= yaz["taskin"]
     r = _govde(g, taskin.deneme(t)["secili"]["yukselme_m"])
     if r["guvenli"]:
         return
@@ -230,14 +234,14 @@ def _govde_ve_savagi_tuttur(g, yaz, degisen):
 
 
 def _savak(t, b, s, yaz, degisen):
-    genislik = s["genislik_m"]
+    genislik, t = s["genislik_m"], dict(t)
     kapakli = genislik is None or genislik > SAVAK_PAYI * b["tepe_boyu_m"]
     if kapakli and not t.get("kapak_m"):  # kapaksız savak gövdeye sığmıyor
         kapak = min(KAPAK_UST_M, max(KAPAK_ALT_M, round(KAPAK_ORANI * b["yukseklik_m"])))
         t |= {"kapak_m": kapak, "kapak_sayisi": 1, "kapali_kapak": 0}
         genislik = taskin.deneme(t)["secili"]["genislik_m"]
-        if genislik is None:
-            return
+    if genislik is None or genislik > EN_GENIS_SAVAK_M:
+        return  # hiçbir savak yetmiyor: ölçü değişmez, denetimde uygunsuz kalır
     genislik = math.ceil(genislik * 10) / 10
     yeni = {"savak_genisligi_m": genislik}
     if t.get("kapak_m"):
@@ -247,7 +251,6 @@ def _savak(t, b, s, yaz, degisen):
         degisen.append(f"{adet} kapaklı savak: toplam {_m(genislik)} m, {t['kapak_m']:g} m yüksek")
     else:
         degisen.append(f"Savak genişliği {_m(genislik)} m")
-    t |= yeni
     yaz["taskin"] |= yeni
     # Haritadan gelen tepe uzunluğu araziden ölçülmüştür, değiştirilmez
     if genislik > SAVAK_PAYI * b["tepe_boyu_m"] and b["tip"] == "beton" and not b.get("egri"):

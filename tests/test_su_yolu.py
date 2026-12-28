@@ -134,3 +134,16 @@ def test_hatali_girdi():
         su_yolu.incele(G | {"cap_m": 0})
     with pytest.raises(SenaryoHatasi, match="çapını büyütün"):
         su_yolu.incele(G | {"cap_m": 0.6})
+
+
+def test_az_parcali_boru_yavas_kapanmada_ayni_basinci_verir():
+    """Yavaş kapanmada parça sayısı azaltılır: 40 ve 8 parçanın ikisi de süreyi tamamlar."""
+    ince, kaba = (
+        su_yolu.su_darbesi(**BORU | {"boy_m": 100, "kayip_m": 0.1}, kapanma_s=60, parca=n)
+        for n in (40, 8)
+    )
+    for d in (ince, kaba):
+        assert d["tamam"] and d["saat_s"][-1] >= 60
+    # L V / (g T) = 100 x 2 / (9,81 x 60) = 0,34 m; iki çözüm arasındaki fark bunun %5'inden az
+    for ad in ("en_cok_m", "en_az_m"):
+        assert kaba[ad][-1] == pytest.approx(ince[ad][-1], abs=0.05 * 0.34)

@@ -34,9 +34,9 @@ export function denetimKarti() {
   if (yol() !== "kur" || u.proje().taslak) return null;
   const i = u.secili(), yer = h("div", {}, not("Denetleniyor"));
   satirlar(i).then((l) => {
-    const kotu = l.filter((x) => x.tamam === false).length, notlar = tesis(i).tasarim_notu;
+    const kotu = l.filter((x) => x.tamam === false).length, eksik = l.filter((x) => x.tamam === null).length, notlar = tesis(i).tasarim_notu;
     yer.replaceChildren(...[
-      h("p", { class: kotu ? "bilgi" : "bilgi iyi" }, kotu ? `${kotu} satır sınırın dışında. Bu hâliyle tasarım yapılabilir sayılmaz.` : "Bakılan bütün satırlar sınırın içinde."),
+      h("p", { class: kotu || eksik ? "bilgi" : "bilgi iyi" }, kotu ? `${kotu} satır sınırın dışında. Bu hâliyle tasarım yapılabilir sayılmaz.` : eksik ? `${eksik} satır hesaplanamadı. Tasarımın uygun olup olmadığı bu girdilerle söylenemez.` : "Bakılan bütün satırlar sınırın içinde."),
       h("div", { class: "tablo" }, h("table", { id: "tasarim-denetimi" }, h("thead", {}, h("tr", {}, ["Neye bakıldı", "Bu tasarımda", "Sınır", "Sonuç", ""].map((x) => h("th", { class: "yazi" }, x)))), h("tbody", {}, l.map((x) => h("tr", { "data-tamam": String(x.tamam) }, h("td", { class: "yazi genis" }, x.ad, x.neden && h("small", { class: "not" }, ` ${x.neden}`)), h("td", { class: "yazi" }, x.deger), h("td", { class: "yazi" }, x.sinir), h("td", {}, h("span", { class: `durum-im ${DURUM[x.tamam][0]}` }, DURUM[x.tamam][1])), h("td", {}, h("button", { class: "sade", "aria-label": `${EKRANLAR[x.ekran]} ekranını aç`, onclick: () => u.git(x.ekran) }, "Aç"))))))),
       kotu > 0 && h("div", { class: "ust" }, h("button", { class: "ana", onclick: u.dene(async () => { const d = await u.beklerken(tuttur(i)); await u.ciz(); u.bildir(d.length ? `Değişti: ${d.join("; ")}.` : "Uygulama bu satırları kendisi düzeltemedi. Ölçüleri ekranlarından değiştirin."); }) }, "Uygunsuzları düzelt"), h("span", { class: "not" }, "Boru çapı, kapanma süresi, savak ve gövde ölçüsü değişir. Geri al ile dönülür.")),
       notlar?.length > 0 && h("details", {}, h("summary", {}, "Uygulamanın seçtiği ölçüler"), h("ul", {}, notlar.map((x) => h("li", {}, x)))),

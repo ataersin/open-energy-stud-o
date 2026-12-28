@@ -149,3 +149,14 @@ def test_haritadan_gelen_tepe_uzunlugu_degismez():
     g = girdi("nehir")
     g["hesap"]["baraj"] |= {"egri": [[0, 0], [12, 2]]}
     assert "tepe_boyu_m" not in td.tuttur(g)["baraj"]
+
+
+@pytest.mark.parametrize("ek", [{"kapali_kapak": 0}, {"kapali_kapak": 1, "kapak_sayisi": 2}])
+def test_hicbir_savak_yetmezse_olcu_yazilmaz(ek):
+    g = girdi("barajli")
+    # Göle sığmayacak kadar büyük taşkın: 200.000 km2, tekerrür 1.000 yıl
+    g["taskin"] |= {"alan_km2": 200_000, "boy_km": 200, "yagis_100_mm": 400, "kapak_m": 3} | ek
+    r = td.tuttur(g)
+    assert "savak_genisligi_m" not in r["taskin"] and "kapak_m" not in r["taskin"]
+    [x] = [x for x in td.denetle(uygula(g, r))["satirlar"] if x["ekran"] == "taskin"][:1]
+    assert x["tamam"] is False and "2 km" in x["neden"]

@@ -53,7 +53,7 @@ export async function denetle() {
   for (let i = 0; i < p.santraller.length; i++) {
     santralDenetle(i, ekle);
     try { await gucAl(p.santraller[i]); } catch (e) { ekle("hata", i, "turbin", `Hesap motoru bu santrali kabul etmiyor: ${e.message}`); continue; }
-    if (yol() === "kur") for (const x of await satirlar(i).catch(() => [])) if (x.tamam === false) ekle("uyari", i, x.ekran, `${x.ad}: ${x.deger}, sınır ${x.sinir}. ${x.neden}`);
+    if (yol() === "kur") for (const x of await satirlar(i).catch(() => [])) if (x.tamam !== true) ekle("uyari", i, x.ekran, x.tamam === null ? `${x.ad}: hesaplanamadı. ${x.neden}` : `${x.ad}: ${x.deger}, sınır ${x.sinir}. ${x.neden}`);
   }
   for (const x of oneriler("piyasa")) ekle("uyari", null, "piyasa", x.metin);
   const adlar = p.santraller.map((s) => s.ad); if (new Set(adlar).size < adlar.length) ekle("uyari", null, "ag", "Aynı adlı iki santral var. Sonuçları ayırt edebilmek için adlarını değiştirin.");

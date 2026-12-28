@@ -2,10 +2,20 @@
 
 import math
 
+import numpy as np
 import pytest
 from scipy.optimize import brentq
 
-from hesplan.ekonomi import Proje, degerlendir, duyarlilik, geri_odeme, irr, nakit_akisi, npv
+from hesplan.ekonomi import (
+    Proje,
+    _irr_kokleri,
+    degerlendir,
+    duyarlilik,
+    geri_odeme,
+    irr,
+    nakit_akisi,
+    npv,
+)
 from hesplan.senaryo import SenaryoHatasi
 
 
@@ -153,3 +163,38 @@ def test_birden_cok_isaret_degisse_de_tek_kok_bulunur():
     akis = [-1000.0, *[150.0] * 9, -100.0, *[150.0] * 10]
     x = brentq(lambda r: sum(a / (1 + r) ** t for t, a in enumerate(akis)), 0.01, 1)
     assert irr(akis)[0] == pytest.approx(x, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("akis", "kok"),
+    [
+        ([-100, 1], -0.99),  # aralığın alt ucu
+        ([-100, 1100], 10),  # üst ucu
+        ([-100, 1.001], -0.98999),
+        ([-100, 0.999], None),  # -0,99001: aralığın dışında
+        ([-100, 1100.1], None),
+    ],
+)
+def test_irr_araligin_uclari(akis, kok):
+    oran = irr(akis)[0]
+    assert oran is None if kok is None else oran == pytest.approx(kok, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("akis", "kok"),
+    [
+        ([16, -24, 1, -15, 25], 0.25),  # (5x - 4)² (1 + x + x²)
+        (np.convolve([16, -8, 1], [1] * 49).tolist(), -0.75),  # (x - 4)² (1 + x + ... + x^48)
+    ],
+)
+def test_cift_kok_tek_kume_sayilir(akis, kok):
+    kokler, katli = _irr_kokleri(akis)
+    assert kokler == pytest.approx([kok], abs=1e-6) and katli
+    assert irr(akis)[0] is None
+
+
+def test_ayri_kokler_kumelenmez():
+    # (1+r) olarak 1e-5 aralıklı iki kök: 1,1 ve 1,100011
+    a, b = 1.1, 1.1 * (1 + 1e-5)
+    kokler, katli = _irr_kokleri([-100, 100 * (a + b), -100 * a * b])
+    assert kokler == pytest.approx([a - 1, b - 1], abs=1e-8) and not katli

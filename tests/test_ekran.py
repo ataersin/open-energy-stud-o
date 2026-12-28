@@ -4251,3 +4251,32 @@ def test_ornek_fiyatla_karlilik_acikca_soylenir(sayfa):
     kutu.press("Tab")
     expect(uyari).to_have_count(0)
     expect(sayfa.locator("main").get_by_label("Ortalama satış fiyatı").first).to_have_value("2500")
+
+
+@pytest.mark.parametrize(
+    ("sonuc", "yazi", "iyi"),
+    [
+        ([True, None], "1 satır hesaplanamadı", False),
+        ([None], "1 satır hesaplanamadı", False),
+        ([True, True], "sınırın içinde", True),
+    ],
+)
+def test_hesaplanamayan_satir_yesil_gosterilmez(sayfa, monkeypatch, sonuc, yazi, iyi):
+    satir = {"ekran": "dinamik", "deger": "-", "sinir": "", "neden": "Neden yazısı"}
+    satirlar = [satir | {"ad": f"Satır {k}", "tamam": x} for k, x in enumerate(sonuc)]
+    monkeypatch.setitem(
+        sunucu_modulu.ISLEMLER, "tasarim_denetimi", lambda i: {"satirlar": satirlar}
+    )
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Düşü").fill("50")
+    guc_yaz(sayfa, "12")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(sayfa.locator("footer")).to_contain_text("kuruldu", timeout=30_000)
+    ekrana_git(sayfa, "proje", "genel")
+    kart = sayfa.locator("section.kart", has=sayfa.locator("#tasarim-denetimi"))
+    expect(kart.locator(".bilgi")).to_contain_text(yazi)
+    expect(kart.locator(".bilgi.iyi")).to_have_count(1 if iyi else 0)
+    ekrana_git(sayfa, "proje", "denetci")
+    expect(sayfa.locator("#denetim-listesi", has_text="hesaplanamadı")).to_have_count(
+        0 if iyi else 1
+    )

@@ -11,6 +11,7 @@ import numpy as np
 from hesplan.senaryo import SenaryoHatasi
 
 IRR_ALT, IRR_UST = -0.99, 10.0
+IRR_UC = 1e-9  # aralığın ucundaki kök için bağıl yuvarlama payı
 IRR_AYRIM = 1e-6  # (1+r) bu orandan yakınsa iki kök ayrılmaz, çakışık sayılır
 
 
@@ -156,12 +157,13 @@ def _irr_kokleri(akis) -> tuple[list[float], bool]:
     akis = [float(x) for x in akis]
     while akis[-1] == 0:
         akis.pop()
-    n, son_x = len(akis) - 1, 1 / (1 + IRR_ALT)
+    n = len(akis) - 1
+    # Uçtaki kök de bulunsun diye aralık biraz geniş taranır, taşan kök sonra elenir
+    ilk_x, son_x = (1 - IRR_AYRIM) / (1 + IRR_UST), (1 + IRR_AYRIM) / (1 + IRR_ALT)
     b = [
         math.fsum(math.comb(j, i) / math.comb(n, i) * akis[i] * son_x**i for i in range(j + 1))
         for j in range(n + 1)
     ]
-    ilk_x = 1 / (1 + IRR_UST)
     kokler, katli = [], False
     yigin = [(ilk_x, son_x, _bol(np.array(b), ilk_x / son_x)[1])]
     while yigin:
@@ -182,7 +184,17 @@ def _irr_kokleri(akis) -> tuple[list[float], bool]:
         orta = math.sqrt(alt * ust)
         sol, sag = _bol(b, (orta - alt) / (ust - alt))
         yigin += [(alt, orta, sol), (orta, ust, sag)]
-    return sorted(1 / x - 1 for x in kokler), katli
+    ayri = []
+    for r in sorted(1 / x - 1 for x in kokler):
+        if not (1 + IRR_ALT) * (1 - IRR_UC) <= 1 + r <= (1 + IRR_UST) * (1 + IRR_UC):
+            continue
+        if (
+            ayri and (1 + r) / (1 + ayri[-1]) - 1 < IRR_AYRIM
+        ):  # yuvarlama çift kökü ikiye ayırabilir
+            katli = True
+            continue
+        ayri.append(min(IRR_UST, max(IRR_ALT, r)))
+    return ayri, katli
 
 
 def _ikiye_bol(akis, alt, ust, isaret):
