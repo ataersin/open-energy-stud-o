@@ -5,7 +5,7 @@ import { EKRANLAR } from "./baslangic.js";
 import { baslik, not } from "./ekranlar.js";
 import { h } from "./grafik.js";
 import { simge } from "./formul.js";
-import { AGAC } from "./kabuk.js";
+import { AGAC, grupEkranlari } from "./kabuk.js";
 
 let u, acik = { bolum: "basla", madde: null }, arama = "";
 export const bagla = (uygulama) => { u = uygulama; };
@@ -58,8 +58,8 @@ const E = {
   izin: ["Lisans, ÇED, su kullanım hakkı ve diğer izinlerin takibi.", "Liste yol göstericidir, hukuki görüş değildir."],
   finans: ["Kredi, YEKDEM, vergi ve kesintilerle yıllık nakit akışı.", "Borç karşılama oranı bankanın istediği değerin altına inmemelidir."],
   ekonomi: ["Saatlik model sonucuna dayanan ayrıntılı yatırım hesabı.", "Dönem geliri yıla ölçeklendiği için dönemin yılı temsil etmesi gerekir."],
-  takvim: ["Saat saat üretim planı: hangi saatte ne kadar üretilmeli.", "Gün kutusuna basınca o günün saatleri açılır. Neden satırı, seçilen saatin kararını açıklar."],
-  optimizasyon: ["Şu andan başlayarak hangi ünitenin saat kaçta çalışıp duracağı; 15, 20, 30 veya 60 dakikalık adımlarla.", "Ünite kurallarını bir kez yazın, arızalı üniteyi işaretleyin, koruyucu, dengeli veya agresif türü seçip En iyi planı bul düğmesine basın."],
+  takvim: ["Saat saat üretim planı: hangi saatte ne kadar üretilmeli.", "Süre, zaman adımı ve ünite kuralları üstteki satırdan seçilir. Gün kutusuna basınca o günün saatleri açılır. Neden satırı, seçilen saatin kararını açıklar."],
+  optimizasyon: ["Üretim planı ekranının ünite kuralları açık hâli. Şu andan başlayarak hangi ünitenin saat kaçta çalışıp duracağı; 15, 20, 30 veya 60 dakikalık adımlarla.", "Ünite kurallarını bir kez yazın, arızalı üniteyi işaretleyin, koruyucu, dengeli veya agresif türü seçip En iyi planı bul düğmesine basın."],
   grafikler: ["Plan sonuçlarının seçtiğiniz serilerle iki eksende çizimi.", "Sürükleyerek dönem seçin; imleç altındaki değerler Okuma tablosuna yazılır."],
   gunici: ["Şu andaki göl, ünite ve akışla günün kalanının yeniden planlanması.", "Gerçekleşen değer plandan saptıkça yeniden çalıştırın."],
   sudegeri: ["Göldeki bir metreküp suyun gelecekte kazandıracağı para.", "Fiyat bu değerin üstündeyse üretin, altındaysa bekletin."],
@@ -99,7 +99,7 @@ const KAYNAK = [
   ["Havza akışları", "DSİ, Türkiye Çevre Durum Raporu", "Yıllık akış"], ["Barajlar, hatlar, akarsular", "OpenStreetMap ve Overture Maps (ODbL)", "Harita"], ["PTF", "EPİAŞ Şeffaflık Platformu, sizin hesabınızla", "Fiyat ve tahmin"], ["Döviz kuru", "TCMB satış kuru, elle yazılır", "Yatırım"],
 ];
 
-const ekranSirasi = () => AGAC.flatMap((g) => [...g.ekranlar, ...g.ek].map((e) => [g.ad, e]));
+const ekranSirasi = () => AGAC.flatMap((g) => grupEkranlari(g).map((e) => [g.ad, e]));
 const sade = (x) => x.toLocaleLowerCase("tr");
 function bolumler() {
   const madde = (ad, metin, icerik, id = ad) => ({ ad, metin, icerik, id });

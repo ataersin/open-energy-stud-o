@@ -1,10 +1,10 @@
 // Üst menü, araç çubuğu, klavye kısayolları ve komut arama. Hepsi aynı komut listesini kullanır.
-import { EKRANLAR } from "./baslangic.js";
+import { EKRANLAR, ESKI_ADLAR } from "./baslangic.js";
 import { h } from "./grafik.js";
 import * as gunluk from "./gunluk.js";
 import * as kilavuz from "./kilavuz.js";
 import { ikon } from "./ikon.js";
-import { AGAC } from "./kabuk.js";
+import { AGAC, grupEkranlari } from "./kabuk.js";
 import * as sekmeler from "./sekmeler.js";
 import { acikMi } from "./temel.js";
 import * as yenilikler from "./yenilikler.js";
@@ -50,7 +50,7 @@ function komutlariKur() {
     guncelle: { ad: "Yeni sürüme bak", is: yenilikler.guncelle },
     hakkinda: { ad: "HES Planlayıcı hakkında", is: hakkinda },
   };
-  for (const g of AGAC) for (const e of [...g.ekranlar, ...g.ek]) KOMUTLAR["e-" + e] = { ad: EKRANLAR[e], grup: g.ad, is: () => u.git(e), acik: () => projede() && ekranEngeli(e) === null, secili: () => u.gorunum() === e };
+  for (const g of AGAC) for (const e of grupEkranlari(g)) KOMUTLAR["e-" + e] = { ad: EKRANLAR[e], grup: g.ad, eski: ESKI_ADLAR[e], is: () => u.git(e), acik: () => projede() && ekranEngeli(e) === null, secili: () => u.gorunum() === e };
 }
 export function ekranEngeli(ekran) {
   const p = u.proje();
@@ -148,10 +148,10 @@ function komutAra() {
   const isaretle = () => { [...liste.children].forEach((x, i) => { x.setAttribute("aria-selected", String(i === sira)); if (i === sira) x.scrollIntoView({ block: "nearest" }); }); };
   const suz = () => {
     const parca = sade(kutu.value.trim()).split(/\s+/).filter(Boolean);
-    bulunan = Object.entries(KOMUTLAR).filter(([kod, k]) => kod !== "ara" && (!k.acik || k.acik()) && parca.every((x) => sade(`${k.ad} ${k.grup ?? ""}`).includes(x)));
+    bulunan = Object.entries(KOMUTLAR).filter(([kod, k]) => kod !== "ara" && (!k.acik || k.acik()) && parca.every((x) => sade(`${k.ad} ${k.grup ?? ""} ${k.eski ?? ""}`).includes(x)));
     if (parca.length) bulunan.sort(([, a], [, b]) => sade(b.ad).startsWith(parca[0]) - sade(a.ad).startsWith(parca[0]));
     sira = 0;
-    liste.replaceChildren(...(bulunan.length ? bulunan.map(([kod, k]) => h("button", { role: "option", tabindex: -1, onclick: () => calis(kod) }, h("span", {}, k.ad), h("small", {}, k.grup ?? ""), k.tus && h("kbd", {}, k.tus))) : [h("p", { class: "not" }, "Bu adda komut veya ekran yok.")]));
+    liste.replaceChildren(...(bulunan.length ? bulunan.map(([kod, k]) => h("button", { role: "option", tabindex: -1, onclick: () => calis(kod) }, h("span", {}, k.ad), h("small", {}, k.grup ?? "", k.eski && [" · ", "eski adı: ", h("span", {}, k.eski)]), k.tus && h("kbd", {}, k.tus))) : [h("p", { class: "not" }, "Bu adda komut veya ekran yok.")]));
     isaretle();
   };
   kutu.addEventListener("input", suz);

@@ -4,6 +4,7 @@ import { aylar, egri, h, RENK, sayi, zamanGrafikleri } from "./grafik.js";
 import { basligi, birimi, birimli, olcuDeger } from "./olcu.js";
 import { calismaTablosu, excelDugmesi, gunOzeti, gunTablosu, hazirla } from "./plantablo.js";
 import { girdi as planGirdisi, varsayilan as planAyari } from "./takvim.js";
+import { planSecimi } from "./plansecimi.js";
 import { saatlikAkis } from "./yagmur.js";
 
 let u, zaman = null, calisan = null, seciliGun = 0;
@@ -11,14 +12,17 @@ const sonuclar = new Map(), kiyaslar = new Map(), uniteBilgisi = new Map();
 export const bagla = (uygulama) => { u = uygulama; };
 const iki = (x) => String(x).padStart(2, "0"), simdi = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 16), ekleGun = (iso, g) => new Date(Date.parse(iso.slice(0, 10) + "T00:00Z") + g * 864e5).toISOString().slice(0, 10);
 const gunAdi = (iso) => `${+iso.slice(8, 10)} ${aylar[+iso.slice(5, 7) - 1]}`, saatAdi = (iso) => iso.slice(11, 16), saatYaz = (x) => `${sayi(x, Number.isInteger(+x.toFixed(2)) ? 0 : 2)} saat`;
-const ADIMLAR = [15, 20, 30, 60], EN_COK_GUN = { 15: 2, 20: 3, 30: 7, 60: 7 };
+export const EN_COK_GUN = { 15: 2, 20: 3, 30: 7, 60: 7 };
 export const MODLAR = {
   koruyucu: ["Koruyucu", "Makineyi yormaz.", ["Her ünite günde en çok 1 kez açılır", "Açılınca en az 4 saat çalışır, durunca en az 2 saat bekler", "Yalnız verimin iyi olduğu yüklerde çalışır (en iyisinin %95'i ve üstü)", "Açma kapama gideri kararda iki kat sayılır"]],
   dengeli: ["Dengeli", "Günlük işletme için.", ["Her ünite günde en çok 2 kez açılır", "Süreler, ünite kurallarında yazdığınız gibidir", "Ünitenin izin verdiğiniz bütün yüklerinde çalışabilir"]],
   agresif: ["Agresif", "Pahalı saatlerin peşinden gider.", ["Her ünite günde en çok 4 kez açılır", "Süreler, ünite kurallarında yazdığınız gibidir", "Ünitenin izin verdiğiniz bütün yüklerinde çalışabilir"]],
 };
 
-function ayar(i) {
+// Plan ekranı süreyi ve başlangıcı buraya taşır; geçmiş saatle başlamaz
+export const basla = (gun) => { zaman = gun > simdi().slice(0, 10) ? `${gun}T00:00` : simdi(); };
+export const baslangic = () => (zaman ??= simdi());
+export function ayar(i) {
   const a = (tesis(i).optimizasyon ??= {});
   a.adim_dk ??= 15; a.gun ??= 2; a.mod ??= "dengeli"; a.kurallar ??= []; a.bugun ??= [];
   a.gun = Math.min(a.gun, EN_COK_GUN[a.adim_dk]);
@@ -55,7 +59,7 @@ export const calistir = (tur) => u.dene(async () => {
 
 export async function ekran() {
   const a = ayar(), l = await uniteleriAl(), k = anahtar(await gonderilecek()), r = sonuclar.get(k), kiyas = kiyaslar.get(k);
-  return [baslik("optimizasyon", "Optimizasyon", h("button", { disabled: !!calisan, onclick: calistir("kiyas") }, calisan === "kiyas" ? "Karşılaştırılıyor…" : "Üç türü karşılaştır"), h("button", { class: "ana", id: "opt-calistir", disabled: !!calisan, onclick: calistir("plan") }, calisan === "plan" ? "Aranıyor…" : "En iyi planı bul")),
+  return [baslik("optimizasyon", `Üretim planı · ${a.gun === 1 ? "24 saat" : `${a.gun} gün`}`, h("button", { disabled: !!calisan, onclick: calistir("kiyas") }, calisan === "kiyas" ? "Karşılaştırılıyor…" : "Üç türü karşılaştır"), h("button", { class: "ana", id: "opt-calistir", disabled: !!calisan, onclick: calistir("plan") }, calisan === "plan" ? "Aranıyor…" : "En iyi planı bul")), planSecimi(true),
     not("Tahmin edilen fiyat ve gelen suyla, hangi ünitenin saat kaçta başlayıp duracağını ve ne kadar su geçireceğini bulur. Aşağıda bugünün durumunu ve işletme türünü seçin, sonra En iyi planı bul düğmesine basın."),
     calisan ? h("p", { class: "bilgi suruyor" }, "Hesaplanıyor. Zor durumlarda bir dakikayı bulabilir.") : !r && sonuclar.size > 0 && bilgi("Girdiler değişti. Planı yeniden bulun."),
     kiyas && kiyasKarti(kiyas, a), ...(r ? sonucGorunumu(r) : []),
@@ -72,7 +76,6 @@ function zamanKarti(a) {
   const amac = h("select", { id: "opt-son", onchange: () => degis(() => { if (amac.value === "oto") delete p.son_hacim_hm3; else if (amac.value !== "hedef") p.son_hacim_hm3 = amac.value === "koru" ? p.hacim_hm3 : r.min_hm3; }) }, [["oto", "Mevsime göre"], ["koru", "Şimdiki kadar su kalsın"], ["bos", "Bütün suyu kullanabilir"], ...(p.son_hacim_hm3 > r.min_hm3 && p.son_hacim_hm3 !== p.hacim_hm3 ? [["hedef", `${birimli(p.son_hacim_hm3, "hm³", 1)} kalsın`]] : [])].map(([v, ad]) => h("option", { value: v, selected: v === (p.son_hacim_hm3 == null ? "oto" : p.son_hacim_hm3 <= r.min_hm3 ? "bos" : p.son_hacim_hm3 === p.hacim_hm3 ? "koru" : "hedef") }, ad)));
   return kart("1. Ne zaman başlasın?", h("div", { class: "alan genis" }, h("label", { for: "opt-gun" }, "Başlangıç günü"), gun), h("div", { class: "alan genis" }, h("label", { for: "opt-saat" }, "Başlangıç saati"), saat),
     h("div", { class: "ust" }, h("button", { class: "sade", onclick: () => { zaman = simdi(); ciz(); } }, "Şu an"), h("button", { class: "sade", onclick: () => { zaman = `${ekleGun(simdi(), 1)}T00:00`; ciz(); } }, "Yarın 00:00 (teklif için)")),
-    grup("Zaman adımı", ADIMLAR.map((x) => [x, x === 60 ? "1 saat" : `${x} dk`]), a.adim_dk, (v) => degis(() => { a.adim_dk = v; a.gun = Math.min(a.gun, EN_COK_GUN[v]); })),
     grup("Kaç gün?", Array.from({ length: EN_COK_GUN[a.adim_dk] }, (_, i) => [i + 1, String(i + 1)]), a.gun, (v) => degis(() => { a.gun = v; })),
     not(`Üniteler bu adımlarda açılıp durabilir; örneğin 15 dakikada 12:30'da başlayıp 15:15'te durabilir. Plan son günün 24:00'ünde biter. ${a.adim_dk} dakikalık adımla en çok ${EN_COK_GUN[a.adim_dk]} gün çözülür. PTF saatliktir: aynı saatin adımlarında fiyat aynıdır.`),
     u.sayiAlani({ ad: "Göldeki su", birim: "hm³", onEk: "opt", alt: r.min_hm3, ust: r.maks_hm3, deger: Math.min(r.maks_hm3, Math.max(r.min_hm3, p.hacim_hm3)), yaz: (x) => { p.hacim_hm3 = x; ciz(); } }), h("div", { class: "alan genis" }, h("label", { for: "opt-son" }, "Plan bitince göl"), amac));
