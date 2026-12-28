@@ -160,3 +160,15 @@ def test_hicbir_savak_yetmezse_olcu_yazilmaz(ek):
     assert "savak_genisligi_m" not in r["taskin"] and "kapak_m" not in r["taskin"]
     [x] = [x for x in td.denetle(uygula(g, r))["satirlar"] if x["ekran"] == "taskin"][:1]
     assert x["tamam"] is False and "2 km" in x["neden"]
+
+
+@pytest.mark.parametrize(
+    ("genislik", "adet"), [(600, 50), (612, 50), (740, 50), (751, None), (2500, None)]
+)
+def test_kapak_sayisi_taskin_hesabinin_sinirini_asmaz(genislik, adet):
+    t = {"kapak_m": 3, "kapak_sayisi": 1, "kapali_kapak": 0, "savak_genisligi_m": 20}
+    b = {"tepe_boyu_m": 3000, "tip": "beton", "yukseklik_m": 30}
+    yaz = {"taskin": {}, "baraj": {}}
+    td._savak(t, b, {"genislik_m": genislik}, yaz, [])
+    assert yaz["taskin"].get("kapak_sayisi") == adet
+    assert yaz["taskin"].get("savak_genisligi_m") == (genislik if adet else None)

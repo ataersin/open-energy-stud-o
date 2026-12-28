@@ -18,7 +18,7 @@ VOLAN_KATI = 1.5  # volanla artırılabilecek atalet
 CAP_ADIMI, CAP_KATI = 1.05, 1.5  # boru bu adımlarla, önerinin en çok bu katına kadar genişletilir
 SAVAK_PAYI = 0.8  # savağın net genişliği / tepe uzunluğu; kalanı orta ayak ve yanlar
 KAPAK_ORANI, KAPAK_ALT_M, KAPAK_UST_M = 0.6, 2.0, 15.0  # kapak yüksekliği / gövde yüksekliği
-KAPAK_ENI_M = 12.0
+KAPAK_ENI_M, EN_GENIS_KAPAK_M, EN_COK_KAPAK = 12.0, 15.0, 50
 EN_GENIS_SAVAK_M = 2000.0  # taşkın hesabının kabul ettiği en geniş savak
 
 
@@ -245,7 +245,10 @@ def _savak(t, b, s, yaz, degisen):
     genislik = math.ceil(genislik * 10) / 10
     yeni = {"savak_genisligi_m": genislik}
     if t.get("kapak_m"):
-        adet = max(int(t.get("kapak_sayisi") or 1), math.ceil(genislik / KAPAK_ENI_M))
+        adet = min(EN_COK_KAPAK, math.ceil(genislik / KAPAK_ENI_M))
+        adet = max(int(t.get("kapak_sayisi") or 1), adet)
+        if genislik / adet > EN_GENIS_KAPAK_M:
+            return  # bu kadar geniş kapak yapılamaz
         yeni |= {"kapak_m": t["kapak_m"], "kapak_sayisi": adet}
         yeni["kapali_kapak"] = t.get("kapali_kapak") or 0
         degisen.append(f"{adet} kapaklı savak: toplam {_m(genislik)} m, {t['kapak_m']:g} m yüksek")

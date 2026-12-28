@@ -26,7 +26,7 @@ Model kurulunca ve "Uygunsuzları düzelt" düğmesiyle çalışır. Geçen öl�
    veya başka bir yol gerekir.
 2. **Tepe payı.** Dalganın gerektirdiği hava payı eklenir, suyun yükselebileceği pay korunur.
 3. **Savak.** Kapaksız genişlik gövdeye sığmıyorsa kapaklı savak konur: kapak yüksekliği gövdenin 0,6 katı, 2 ile 15 m arası; her
-   kapak yaklaşık 12 m. O da sığmazsa beton bağlamanın tepesi uzatılır. Haritadan gelen tepe uzunluğu araziden ölçüldüğü için değişmez.
+   kapak yaklaşık 12 m, en çok 50 kapak. 50 kapakta kapak eni 15 m'yi geçiyorsa savak değiştirilmez. O da sığmazsa beton bağlamanın tepesi uzatılır. Haritadan gelen tepe uzunluğu araziden ölçüldüğü için değişmez.
 4. **Gövde.** Gövde hesabının verdiği yeterli en küçük taban veya eğim yazılır.
 
 0,6, 12 m, %80 ve 1,5 kat ön tasarım için bizim kabulümüzdür, bir yönetmelikten alınmadı.

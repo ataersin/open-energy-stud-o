@@ -198,3 +198,10 @@ def test_ayri_kokler_kumelenmez():
     a, b = 1.1, 1.1 * (1 + 1e-5)
     kokler, katli = _irr_kokleri([-100, 100 * (a + b), -100 * a * b])
     assert kokler == pytest.approx([a - 1, b - 1], abs=1e-8) and not katli
+
+
+@pytest.mark.parametrize("dis", [11.0000022, 0.009999998])
+def test_aralik_disindaki_cift_kok_icerideki_tek_koku_etkilemez(dis):
+    # (1 - dis x)² (1 - 1,1x): çift kök aralığın hemen dışında, %10 içeride
+    akis = np.convolve(np.convolve([1, -dis], [1, -dis]), [1, -1.1]).tolist()
+    assert irr(akis)[0] == pytest.approx(0.1, abs=1e-8)

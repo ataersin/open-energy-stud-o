@@ -164,33 +164,32 @@ def _irr_kokleri(akis) -> tuple[list[float], bool]:
         math.fsum(math.comb(j, i) / math.comb(n, i) * akis[i] * son_x**i for i in range(j + 1))
         for j in range(n + 1)
     ]
-    kokler, katli = [], False
+    kokler = []  # (x, çakışık mı)
     yigin = [(ilk_x, son_x, _bol(np.array(b), ilk_x / son_x)[1])]
     while yigin:
         alt, ust, b = yigin.pop()
         isaret = np.sign(b[b != 0])
         degisim = int((isaret[1:] != isaret[:-1]).sum())
         if b[0] == 0 and alt > ilk_x:  # kök tam bölme noktasında
-            kokler.append(alt)
+            kokler.append((alt, False))
         if degisim == 0:
             continue
         if degisim == 1:
-            kokler.append(_ikiye_bol(akis, alt, ust, isaret[0]))
+            kokler.append((_ikiye_bol(akis, alt, ust, isaret[0]), False))
             continue
         if ust / alt - 1 < IRR_AYRIM:
-            kokler.append((alt + ust) / 2)
-            katli = True
+            kokler.append(((alt + ust) / 2, True))
             continue
         orta = math.sqrt(alt * ust)
         sol, sag = _bol(b, (orta - alt) / (ust - alt))
         yigin += [(alt, orta, sol), (orta, ust, sag)]
-    ayri = []
-    for r in sorted(1 / x - 1 for x in kokler):
+    ayri, katli = [], False
+    for r, cakisik in sorted((1 / x - 1, k) for x, k in kokler):
         if not (1 + IRR_ALT) * (1 - IRR_UC) <= 1 + r <= (1 + IRR_UST) * (1 + IRR_UC):
             continue
-        if (
-            ayri and (1 + r) / (1 + ayri[-1]) - 1 < IRR_AYRIM
-        ):  # yuvarlama çift kökü ikiye ayırabilir
+        katli |= cakisik
+        # Yuvarlama çift kökü ikiye ayırabilir
+        if ayri and (1 + r) / (1 + ayri[-1]) - 1 < IRR_AYRIM:
             katli = True
             continue
         ayri.append(min(IRR_UST, max(IRR_ALT, r)))
