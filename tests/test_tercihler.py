@@ -7,7 +7,7 @@ from hesplan.uygulama.sunucu import ISLEMLER, _isler
 
 VARSAYILAN = {
     "tema": "sistem",
-    "gunluk": True,
+    "gunluk": False,
     "guncelleme": True,
     "debi": "m3s",
     "hacim": "hm3",
@@ -22,8 +22,8 @@ def test_bozuk_dosya_varsayilana_doner(tmp_path, monkeypatch):
     assert tercihler.oku() == VARSAYILAN
     tercihler.yaz("tema", "koyu")
     assert tercihler.oku() == VARSAYILAN | {"tema": "koyu"}
-    (tmp_path / "yok" / tercihler.DOSYA).write_text('{"tema": "mor", "gunluk": false, "x": 1}')
-    assert tercihler.oku() == VARSAYILAN | {"gunluk": False}
+    (tmp_path / "yok" / tercihler.DOSYA).write_text('{"tema": "mor", "gunluk": true, "x": 1}')
+    assert tercihler.oku() == VARSAYILAN | {"gunluk": True}
     (tmp_path / "yok" / tercihler.DOSYA).write_text("[")
     assert tercihler.oku() == VARSAYILAN
 
