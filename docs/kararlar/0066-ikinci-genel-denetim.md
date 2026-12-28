@@ -35,7 +35,7 @@ fiyat tablosunun kaynağı ve "örnek" olduğu yazsın. "Araştırma ve eğitim"
 | No | Bulgu | Denetim | Claude'un derecesi |
 |---|---|---|---|
 | F1 | Su darbesi hesabı 200.000 adımda sessizce kesiliyor (`su_yolu.py`, `su_darbesi`) | **Doğru.** 20 m boru, 300 s kapanma: hesap 85,2 s'de bitiyor. 44 m boruda 188 s'yi geçen, 100 m boruda 426 s'yi geçen hesapta olur; başlangıçtaki 6 s etkilenmez | Gerçek hata, seyrek |
-| F2 | IRR iki yakın kökü kaçırıp üçüncüyü tek sonuç gibi veriyor (`ekonomi.py`, `irr`) | **Doğru.** [-100; 340,03; -385,069; 145,24] için %20 veriyor, kökler %10,01, %10,02 ve %20. [-100; 220; -121] için "yok" diyor, %10 çift kök | Gerçek hata; işareti birden çok değişen akışta olur, olağan HES yatırımında beklenmez |
+| F2 | IRR iki yakın kökü kaçırıp üçüncüyü tek sonuç gibi veriyor (`ekonomi.py`, `irr`) | **Doğru.** [-100; 340,03; -385,069002; 145,2396024] için %20 veriyor, kökler %10,01, %10,02 ve %20. [-100; 220; -121] için "yok" diyor, %10 çift kök | Gerçek hata; işareti birden çok değişen akışta olur, olağan HES yatırımında beklenmez |
 | F3 | YEKDEM ve yıllık gelir | Yıllık plan üç saatlik ortalama fiyat kullanıyor (0008'de yazılı, denemede gelir farkı %0,4). YEKDEM endeksi resmî dönem örneğiyle sınanmadı | Hata değil, doğrulama eksiği |
 
 Güç, boru kaybı, göl dengesi ve su itkisi için ChatGPT bağımsız sayı verdi; teste eklenebilir. Bu bir kod incelemesidir: ChatGPT programı çalıştırmadı.
