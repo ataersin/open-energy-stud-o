@@ -63,3 +63,16 @@ Güç, boru kaybı, göl dengesi ve su itkisi için ChatGPT bağımsız sayı ve
 8. Yıllık beklenti / gerçekleşen ve birden çok santral raporu; YEKDEM'i resmî dönemle sınama.
 
 Fark: ChatGPT F1 ve F2'yi tek başına ilk sıraya koydu; Claude ikisi de seyrek olduğu için 1. maddeyle birlikte alır.
+
+## Seçim ve iş bölümü (Ata, 28.12.2026)
+
+Claude: 1 ve 5, ayrıca türbin gibi parçaların daha profesyonel çizimi. ChatGPT: 2, 3, 4 ve 6. 7 ve 8 seçilmedi. Aynı anda çalışılır, dosyalar ayrılır:
+
+| Kim | Dosyalar |
+|---|---|
+| Claude | `su_yolu.py`, `ekonomi.py`, `finansman.py`; web: `baslangic.js` (şablon ve kurulum), `temel.js`, `ekranlar.js`, `kesit.js`, `suyolu.js`, `govde.js`, `taskin.js`, `denge.js`, `dinamik.js`, `turbinsecim.js`, `denetci.js` |
+| ChatGPT | 2: `takvim.js`, `plantablo.js`, `grafik.js`, `kabuk.js`, `kabuk.css`; 3: `ptf.js`, `ptfhafta.js`, `piyasa.js`; 4: `optimizasyon.js`, `teklif`, `gunici.js` ve menü; 6: yeni bir Python modülü |
+
+- Sıra: ChatGPT 2, 3, 4, 6; her madde ayrı küçük PR. 4. madde menü adları için `baslangic.js`'e dokunur, o yüzden Claude'un 1. maddesi birleştikten sonra başlar.
+- Ortak dosyalar (`en.json`, `uygulama.css`): yalnız kendi satırların eklenir. `yenilikler.json` satırını birleştirirken Claude yazar.
+- ChatGPT'nin PR'larını Claude, Claude'un hesap PR'larını ChatGPT inceler.
