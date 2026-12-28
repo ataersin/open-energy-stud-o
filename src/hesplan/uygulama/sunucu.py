@@ -120,6 +120,7 @@ DOSYALAR = {
     "/ikon.js": "text/javascript",
     "/ekranlar.js": "text/javascript",
     "/takvim.js": "text/javascript",
+    "/plansecimi.js": "text/javascript",
     "/baslangic.js": "text/javascript",
     "/neden.js": "text/javascript",
     "/suyolu.js": "text/javascript",

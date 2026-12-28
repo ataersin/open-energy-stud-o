@@ -134,6 +134,11 @@ def ekrana_git(p, grup, ekran):
     """Sol ağaçta grubu açar, ekranı seçer."""
     if p.locator(f"[data-grup={grup}]").get_attribute("aria-expanded") == "false":
         p.locator(f"[data-grup={grup}]").click()
+    if ekran == "optimizasyon":  # plan ekranının ünite kuralları açık hâli; ayrı satırı yoktur
+        ekrana_git(p, grup, "takvim")
+        p.get_by_role("group", name="Ünite kuralları").get_by_role("button", name="Kurallı").click()
+        expect(p.locator("#opt-calistir")).to_be_visible()
+        return
     if not yaprak(p, ekran).count():  # ayrıntı ekranları "İsteğe bağlı" satırının altındadır
         p.locator(f"[data-ek={grup}]").click()
     yaprak(p, ekran).click()
@@ -367,7 +372,7 @@ def ekran_kodlari(p):
 
 def test_butun_ekranlar_agacta_ve_aciliyor(sayfa):
     agac = sayfa.evaluate(
-        "async () => (await import('/kabuk.js')).AGAC.flatMap((g) => [...g.ekranlar, ...g.ek].map((e) => [g.id, e]))"
+        "async () => (await import('/kabuk.js')).AGAC.flatMap((g) => [...g.ekranlar, ...(g.kip ?? []), ...g.ek].map((e) => [g.id, e]))"
     )
     # Başlangıç ekranı "HES Planlayıcı" düğmesinden açılır
     assert sorted(e for _, e in agac) == sorted(set(ekran_kodlari(sayfa)) - {"baslangic"})
@@ -395,6 +400,61 @@ def test_agacta_arama_ve_klavye(sayfa):
     expect(yaprak(sayfa, "denge")).to_have_attribute("aria-current", "page")
     ara.fill("böyle bir ekran yok")
     expect(sayfa.locator(".agac")).to_contain_text("Bu adda ekran yok")
+
+
+def test_plan_tek_ekrandir_ve_ayarlar_tasinir(sayfa):
+    """Süre, adım ve ünite kuralları bir satırdadır; geçişte süre ve başlangıç günü korunur."""
+    ekrana_git(sayfa, "plan", "takvim")
+
+    def grup(ad):
+        return sayfa.locator("main").get_by_role("group", name=ad, exact=True)
+
+    def dugme(ad, metin):
+        return grup(ad).get_by_role("button", name=metin, exact=True)
+
+    ilk_gun = sayfa.locator("#t-bas").input_value()
+    dugme("Süre", "Haftalık").click()
+    dugme("Zaman adımı", "15 dk").click()  # kısa adım kuralları açar, en çok 2 gün çözülür
+    expect(sayfa.locator("#opt-gun")).to_have_value(ilk_gun)
+    expect(sayfa.locator("#opt-saat")).to_have_value("00:00")
+    expect(dugme("Ünite kuralları", "Kurallı")).to_have_attribute("aria-pressed", "true")
+    expect(dugme("Süre", "2 günlük")).to_have_attribute("aria-pressed", "true")
+    expect(dugme("Süre", "Haftalık")).to_be_disabled()
+    expect(sayfa.locator("#durum")).to_contain_text("Süre 2 güne indi")
+    dugme("Zaman adımı", "1 saat").click()  # kurallar açık kalır
+    dugme("Süre", "Haftalık").click()
+    expect(dugme("Süre", "Haftalık")).to_have_attribute("aria-pressed", "true")
+    expect(dugme("Süre", "Aylık")).to_be_disabled()
+    # Tek satır, tek sekme; başka ekrandan dönünce son hâli açılır
+    expect(yaprak(sayfa, "optimizasyon")).to_have_count(0)
+    expect(yaprak(sayfa, "takvim")).to_have_attribute("aria-current", "page")
+    expect(sayfa.locator("[data-sekme=takvim]")).to_have_count(0)
+    expect(sayfa.locator("[data-sekme=optimizasyon]")).to_have_count(1)
+    ekrana_git(sayfa, "model", "turbin")
+    yaprak(sayfa, "takvim").click()
+    expect(sayfa.locator("#opt-calistir")).to_be_visible()
+    # Öğleden sonra başlayan kurallı plan, kuralsız hâlde ertesi gece yarısı başlar
+    sayfa.locator("#opt-saat").fill("13:00")
+    sayfa.keyboard.press("Tab")
+    dugme("Ünite kuralları", "Kuralsız").click()
+    ertesi = (datetime.fromisoformat(ilk_gun) + timedelta(days=1)).date().isoformat()
+    expect(sayfa.locator("#t-bas")).to_have_value(ertesi)
+    expect(dugme("Süre", "Haftalık")).to_have_attribute("aria-pressed", "true")
+    expect(dugme("Süre", "Aylık")).to_be_enabled()
+
+
+@pytest.mark.parametrize(
+    ("eski", "gorunen"),
+    [("Optimizasyon", "#opt-calistir"), ("Günlük, haftalık, aylık plan", "#t-bas")],
+)
+def test_eski_ekran_adlari_aramada_bulunur(sayfa, eski, gorunen):
+    sayfa.get_by_label("Ekran ara").fill(eski)
+    expect(sayfa.locator("nav .yaprak")).to_have_text(["Plan ve optimizasyon"])
+    sayfa.get_by_label("Ekran ara").fill("")
+    sayfa.keyboard.press("Control+k")
+    sayfa.get_by_label("Komut ara").fill(eski)
+    sayfa.locator("#komut-liste [role=option]", has_text=f"eski adı: {eski}").click()
+    expect(sayfa.locator(gorunen)).to_be_visible()
 
 
 def test_calisma_kisayollari_gercek_ekranlari_aciyor(sayfa):

@@ -1,5 +1,5 @@
 // Çalışma alanı: açık ekranların sekmeleri ve yan yana ikinci ekran.
-import { EKRANLAR } from "./baslangic.js";
+import { AYNI_EKRAN, EKRANLAR } from "./baslangic.js";
 import { h } from "./grafik.js";
 
 const $ = (secici) => document.querySelector(secici);
@@ -25,6 +25,9 @@ function kapat(ekran) {
 export function ziyaret(ekran) {
   if (yan === ekran) yan = yanaUygun(sonGorunum) && sonGorunum !== ekran ? sonGorunum : null;
   sonGorunum = ekran;
+  // Aynı ekranın iki hâli (saatlik plan, ünite kurallı plan) tek sekmedir
+  const asil = (e) => AYNI_EKRAN[e] ?? e, ayni = acik.findIndex((e) => e !== ekran && asil(e) === asil(ekran));
+  if (ayni >= 0) acik[ayni] = ekran;
   if (EKRANLAR[ekran] && !acik.includes(ekran)) acik.push(ekran);
   while (acik.length > EN_COK) acik.splice(acik.findIndex((e) => e !== ekran), 1);
   cubukCiz();

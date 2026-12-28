@@ -1,6 +1,6 @@
 // Üç panelli kabuk: solda proje ağacı, üstte proje ve hesap çubuğu, sağda model denetimi.
 // Ekranların içini çizmez, sonuç üretmez. Kurallar: docs/kararlar/0028-uc-panelli-arayuz.md
-import { YOLLAR, EKRANLAR, OZETLER, yol } from "./baslangic.js";
+import { YOLLAR, AYNI_EKRAN, EKRANLAR, ESKI_ADLAR, OZETLER, yol } from "./baslangic.js";
 import { akisiYaz, bilgi, guc, netGuc, not, sonFizibilite, tesis, yazildi } from "./ekranlar.js";
 import { formulSekmesi } from "./formul.js";
 import { h, sayi } from "./grafik.js";
@@ -15,18 +15,20 @@ let u;
 const $ = (secici) => document.querySelector(secici);
 const DAR = matchMedia("(max-width: 1399px)");  // bu genişliğin altında sağ panel çekmece olur
 
-// Bütün ekranlar buradadır, veri girişinin sırasıyla. ek: ayrıntı isteyenin açtığı ekranlar
+// Bütün ekranlar buradadır, veri girişinin sırasıyla. ek: ayrıntı isteyenin açtığı ekranlar; kip: bir ekranın ayrı satırı olmayan öbür hâli
 export const AGAC = [
-  { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita", "ag", "denetci", "gecmis"], ek: ["ayarlar", "kilavuz"] },
+  { id: "proje", ad: "Proje", simge: "genel", ekranlar: ["genel", "temel", "harita", "ag", "denetci"], ek: ["gecmis", "ayarlar", "kilavuz"] },
   { id: "su", ad: "Su", simge: "hidroloji", ekranlar: ["hidroloji", "yagmur"], ek: ["mevsim", "yagisakis", "suozellik"] },
   { id: "model", ad: "Santral", simge: "baraj", ekranlar: ["baraj", "suyolu", "turbin", "sebeke"], ek: ["turbinsecim", "kotlar", "govde", "taskin", "denge", "turbinici", "dinamik"] },
   { id: "piyasa", ad: "Piyasa", simge: "piyasa", ekranlar: ["piyasa", "ptf"], ek: ["karne", "teklif", "gip", "takip"] },
   { id: "ekonomi", ad: "Para ve izin", simge: "finans", ekranlar: ["fizibilite", "tasarim", "izin"], ek: ["finans", "ekonomi"] },
-  { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "optimizasyon", "grafikler", "gunici", "sudegeri"], ek: ["fiyatriski", "veri", "sonuc"] },
-  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas", "tarama", "kosular"], ek: [] },
-  { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bugun", "bakim", "scada"], ek: [] },
+  { id: "plan", ad: "Üretim planı", simge: "takvim", ekranlar: ["takvim", "grafikler", "gunici"], kip: ["optimizasyon"], ek: ["sudegeri", "fiyatriski", "veri", "sonuc"] },
+  { id: "senaryo", ad: "Senaryolar", simge: "kiyas", ekranlar: ["senaryolar", "kiyas"], ek: ["tarama", "kosular"] },
+  { id: "isletme", ad: "İşletme", simge: "gunici", ekranlar: ["bugun", "scada"], ek: ["bakim"] },
 ];
-const grupBul = (ekran) => AGAC.find((g) => g.ekranlar.includes(ekran) || g.ek.includes(ekran));
+export const grupEkranlari = (g) => [...g.ekranlar, ...(g.kip ?? []), ...g.ek];
+const grupBul = (ekran) => AGAC.find((g) => grupEkranlari(g).includes(ekran));
+const sonKip = {};  // satır, ekranın en son açık olan hâline döner
 const acik = new Set(["proje", "su", "model", "piyasa"]), ekAcik = new Set();
 let sonGorunum = null, arama = "", panelAcik = null, panelEni = 330, sekme = "denetim";
 
@@ -54,14 +56,15 @@ function enYaz() {
 function yaprak(ekran, simdi) {
   const no = dizi().indexOf(ekran), d = no >= 0 && durum(ekran);
   const engel = ekranEngeli(ekran);
-  return h("li", {}, h("button", { class: "yaprak", "data-ekran": ekran, "aria-current": ekran === simdi ? "page" : null, disabled: !!engel, title: engel ?? (d ? DURUM_ADI[d] : null), "data-no": no >= 0 ? no + 1 : null, "data-durum": d || null, onclick: () => u.git(ekran) }, EKRANLAR[ekran]));
+  return h("li", {}, h("button", { class: "yaprak", "data-ekran": ekran, "aria-current": ekran === (AYNI_EKRAN[simdi] ?? simdi) ? "page" : null, disabled: !!engel, title: engel ?? (d ? DURUM_ADI[d] : null), "data-no": no >= 0 ? no + 1 : null, "data-durum": d || null, onclick: () => u.git(sonKip[ekran] ?? ekran) }, EKRANLAR[ekran]));
 }
 export function agacCiz() {
   const simdi = u.gorunum(), p = u.proje(), aktif = grupBul(simdi), nav = $("#govde > nav");
+  sonKip[AYNI_EKRAN[simdi] ?? simdi] = simdi;
   if (sonGorunum !== simdi) { sonGorunum = simdi; if (aktif) { acik.add(aktif.id); if (aktif.ek.includes(simdi)) ekAcik.add(aktif.id); } }
   const kucuk = (x) => x.toLocaleLowerCase("tr"), aranan = kucuk(arama.trim()), uygun = (g, ad) => !aranan || kucuk(ad).includes(aranan) || kucuk(g.ad).includes(aranan);
   const gruplar = AGAC.map((g) => {
-    const [ekranlar, ek] = [g.ekranlar, g.ek].map((l) => l.filter((e) => uygun(g, EKRANLAR[e])));
+    const [ekranlar, ek] = [g.ekranlar, g.ek].map((l) => l.filter((e) => [e, ...(g.kip ?? []).filter((x) => AYNI_EKRAN[x] === e)].some((x) => uygun(g, `${EKRANLAR[x]} ${ESKI_ADLAR[x] ?? ""}`))));
     if (!ekranlar.length && !ek.length) return null;
     const grupAcik = !!aranan || acik.has(g.id), [metin, tamam] = p.taslak && g.id !== "piyasa" ? [] : OZETLER[g.id]?.() ?? [], ekGoster = !!aranan || ekAcik.has(g.id);
     const hepsi = () => [...ekranlar.map((e) => yaprak(e, simdi)), ek.length > 0 && !aranan && h("li", {}, h("button", { class: "ek-ac", "data-ek": g.id, "aria-expanded": String(ekGoster), onclick: () => { if (ekGoster) ekAcik.delete(g.id); else ekAcik.add(g.id); agacCiz(); $(`[data-ek=${g.id}]`)?.focus(); } }, `İsteğe bağlı (${ek.length})`)), ...(ekGoster ? ek.map((e) => yaprak(e, simdi)) : [])];

@@ -203,6 +203,7 @@ table.unite td { text-align: center; height: 26px; } table.unite .ptf-satiri td,
 h1 { font-size: 23px; } .olculer b { font-size: 25px; }
 .kosul-alanlari { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 26px; margin-bottom: 8px; }
 .kosul-alanlari .alan { grid-template-columns: 1fr 92px 44px; } .kosul-alanlari .alan.genis { grid-template-columns: 1fr 144px; }
+.plan-secimi { display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: center; margin: 0 0 6px; } .plan-ayar { display: flex; align-items: center; gap: 8px; } .plan-ayar > span { font-weight: 600; } .plan-ayar .secmeli button { padding: 3px 10px; } .plan-ayar .secmeli button:disabled { opacity: .45; } .plan-secimi .not { flex-basis: 100%; margin: 0; }
 .kaynak { display: flex; align-items: center; gap: 9px; font-size: 14px; padding: 3px 0; } .kaynak b { font-weight: 600; }
 .nokta { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--uyari-r); } .nokta.iyi { background: var(--iyi-r); }
 .rozet { border-radius: 99px; padding: 3px 11px; font-size: 13.5px; background: var(--uyari-z); color: var(--uyari-y); } .rozet.iyi { background: var(--iyi-z); color: var(--iyi-y); } .rozet.kotu { background: var(--kotu-z); color: var(--kotu-y); } .rozet.mavi { background: var(--secili); color: var(--mavi-y); }
