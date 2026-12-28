@@ -3,7 +3,9 @@
 import copy
 import csv
 import functools
+import itertools
 import json
+import math
 import operator
 import os
 import re
@@ -2856,6 +2858,28 @@ def test_sablondan_baslanir(sayfa):
     expect(sayfa.locator("#gostergeler")).to_contain_text("25,0 MW")
 
 
+def test_tasarim_denetimi_bozulan_boruyu_yakalar_ve_duzeltir(sayfa):
+    sayfa.get_by_role("button", name="HES Planlayıcı").click()
+    sayfa.get_by_role("button", name="Küçük HES").click()
+    devam = sayfa.get_by_role("button", name="Kaydetmeden devam et")
+    if devam.is_visible():
+        devam.click()
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(sayfa.locator("#durum")).to_contain_text("kuruldu", timeout=30_000)
+    ekrana_git(sayfa, "proje", "genel")
+    satir = sayfa.locator("#tasarim-denetimi tbody tr")
+    expect(satir).to_have_count(7, timeout=20_000)
+    expect(sayfa.locator("#tasarim-denetimi tr[data-tamam=true]")).to_have_count(7)
+    ekrana_git(sayfa, "model", "suyolu")
+    sayfa.get_by_label("Boru çapı").first.fill("1")
+    sayfa.keyboard.press("Tab")
+    ekrana_git(sayfa, "proje", "genel")
+    # 3 MW, 55 m: yaklaşık 6,6 m3/s 1 m boruda 8 m/s'yi geçer
+    expect(satir.filter(has_text="Borudaki su hızı")).to_contain_text("Uygun değil")
+    sayfa.get_by_role("button", name="Uygunsuzları düzelt").click()
+    expect(sayfa.locator("#tasarim-denetimi tr[data-tamam=true]")).to_have_count(7, timeout=20_000)
+
+
 def test_paylasilan_dosya_suruklenince_acilir(sayfa, tmp_path, monkeypatch):
     monkeypatch.setattr(depo, "klasoru_goster", lambda k: None)
     ornegi_ac(sayfa)
@@ -4237,6 +4261,181 @@ def test_ornek_fiyatla_karlilik_acikca_soylenir(sayfa):
     expect(sayfa.locator("main").get_by_label("Ortalama satış fiyatı").first).to_have_value("2500")
 
 
+@pytest.mark.parametrize(
+    ("sonuc", "yazi", "iyi"),
+    [
+        ([True, None], "1 satır hesaplanamadı", False),
+        ([None], "1 satır hesaplanamadı", False),
+        ([True, True], "sınırın içinde", True),
+    ],
+)
+def test_hesaplanamayan_satir_yesil_gosterilmez(sayfa, monkeypatch, sonuc, yazi, iyi):
+    satir = {"ekran": "dinamik", "deger": "-", "sinir": "", "neden": "Neden yazısı"}
+    satirlar = [satir | {"ad": f"Satır {k}", "tamam": x} for k, x in enumerate(sonuc)]
+    monkeypatch.setitem(
+        sunucu_modulu.ISLEMLER, "tasarim_denetimi", lambda i: {"satirlar": satirlar}
+    )
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Düşü").fill("50")
+    guc_yaz(sayfa, "12")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(sayfa.locator("footer")).to_contain_text("kuruldu", timeout=30_000)
+    ekrana_git(sayfa, "proje", "genel")
+    kart = sayfa.locator("section.kart", has=sayfa.locator("#tasarim-denetimi"))
+    expect(kart.locator(".bilgi")).to_contain_text(yazi)
+    expect(kart.locator(".bilgi.iyi")).to_have_count(1 if iyi else 0)
+    ekrana_git(sayfa, "proje", "denetci")
+    expect(sayfa.locator("#denetim-listesi", has_text="hesaplanamadı")).to_have_count(
+        0 if iyi else 1
+    )
+
+
+def test_olculu_kesitler_ve_gizlenen_aciklama(sayfa):
+    """Kesitteki sayılar girdiden elle bulunan değerlerdir; açıklamalar menüden gizlenir."""
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Düşü").fill("50")
+    guc_yaz(sayfa, "12")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(sayfa.locator("footer")).to_contain_text("kuruldu", timeout=30_000)
+    ekrana_git(sayfa, "model", "suyolu")
+    cizim = sayfa.locator(".teknik svg")
+    expect(cizim).to_have_attribute("aria-label", "Su yolunun ölçülü boy kesiti")
+    metin = cizim.text_content()
+    s = sayfa.evaluate(
+        "async () => (await import('./uygulama.js')).ortak.proje().santraller[0].santral"
+    )
+    m = s["makine"]
+    brut = f"{s['net_dusu_m']:.1f}".replace(".", ",")
+    hiz = s["turbin_maks_m3s"] / m.get("boru_adedi", 1) / (math.pi * m["boru_capi_m"] ** 2 / 4)
+    assert f"Brüt düşü {brut} m" in metin
+    assert f"V = {hiz:.1f} m/s".replace(".", ",") in metin
+    ekrana_git(sayfa, "model", "govde")
+    expect(cizim).to_have_attribute("aria-label", re.compile("gövdenin ölçülü en kesiti"))
+    aciklama = sayfa.locator("main p.not").first
+    expect(aciklama).to_be_visible()
+    for gorunur in (False, True):
+        sayfa.get_by_role("menuitem", name="Görünüm").click()
+        sayfa.get_by_role("menuitemcheckbox", name="Açıklama yazıları").click()
+        expect(aciklama).to_be_visible(visible=gorunur)
+
+
+KESIT = {
+    "tip": "beton",
+    "yukseklik_m": 50,
+    "ek_dusu_m": 60,
+    "en_az_m": 30,
+    "seviye_m": 40,
+    "dusu_m": 100,
+    "boru_boyu_m": 100,
+    "boru_capi_m": 2,
+    "mw": 8,
+    "surtunme_m": 0.6,
+    "yerel_m": 0.7,
+    "tunel_kaybi_m": 0.3,
+    "tunel_boyu_m": 500,
+    "tunel_capi_m": 4,
+    "hiz_m_s": 10 / math.pi,  # 10 m3/s, 2 m boru
+    "tunel_hiz_m_s": 10 / (4 * math.pi),  # 10 m3/s, 4 m tünel
+    "adet": 1,
+}
+
+
+def _kesit(sayfa, d):
+    """Çizimin yolları, ekrandaki ölçülerden (ölçek çubuğu ve brüt düşü oku) bulunan ölçekle metreye çevrilir."""
+    r = sayfa.evaluate(
+        """async (d) => {
+        const e = (await import('./teknikcizim.js')).yolKesiti(d);
+        const yol = (x) => [...x.getAttribute('d').matchAll(/(-?[\\d.]+) (-?[\\d.]+)/g)].map((m) => [+m[1], +m[2]]);
+        const g = [...e.querySelectorAll('g.olculu')], kutu = [...e.querySelectorAll('g.olculu rect')];
+        return { yazi: e.textContent, eksen: yol(e.querySelector('path.eksen')), enerji: yol(e.querySelector('path.enerji')),
+          basinc: yol(e.querySelector('path.basinc')), brut: yol(g.find((x) => x.textContent.startsWith('Brüt')).querySelector('path')),
+          cubuk: kutu.length ? [2 * kutu[0].getAttribute('width'), parseFloat(kutu[0].parentNode.lastChild.textContent)] : null };
+        }""",
+        d,
+    )
+    dusey = (r["brut"][1][1] - r["brut"][0][1]) / d["dusu_m"]
+    yatay = r["cubuk"][0] / r["cubuk"][1] if r["cubuk"] else None
+    return r, yatay, dusey
+
+
+@pytest.mark.parametrize("tip", ["beton", "dolgu"])
+@pytest.mark.parametrize("tunel", [500, None])
+def test_boy_kesitinde_boru_ve_tunel_kendi_boyunda(sayfa, tip, tunel):
+    r, yatay, dusey = _kesit(sayfa, KESIT | {"tip": tip, "tunel_boyu_m": tunel, "boru_boyu_m": 150})
+    e = r["eksen"]
+    boylar = [
+        math.hypot((b[0] - a[0]) / yatay, (b[1] - a[1]) / dusey) for a, b in itertools.pairwise(e)
+    ]
+    if tunel:
+        assert boylar == pytest.approx([500, 150], rel=0.01)
+    else:
+        assert sum(boylar) == pytest.approx(150, rel=0.01)
+
+
+def test_boy_kesitinde_kisa_dik_boru_ve_kot_farkindan_kisa_boru(sayfa):
+    r, yatay, dusey = _kesit(sayfa, KESIT)
+    (a, b, c) = r["eksen"]
+    assert math.hypot((b[0] - a[0]) / yatay, (b[1] - a[1]) / dusey) == pytest.approx(500, rel=0.01)
+    assert math.hypot((c[0] - b[0]) / yatay, (c[1] - b[1]) / dusey) == pytest.approx(100, rel=0.01)
+    r, yatay, _ = _kesit(sayfa, KESIT | {"boru_boyu_m": 60})
+    assert yatay is None  # ölçek çubuğu çizilmez
+    assert "Yatay uzunluklar temsilidir" in r["yazi"]
+    assert "NaN" not in r["yazi"]
+
+
+def test_basinc_cizgisi_her_kesitin_kendi_hizini_kullanir(sayfa):
+    """10 m3/s: 4 m tünelde V²/2g = 0,032 m, 2 m boruda 0,516 m."""
+    r, _, dusey = _kesit(sayfa, KESIT)
+    enerji, basinc = r["enerji"], r["basinc"]
+    # Enerji çizgisi göl seviyesinden başlar: göl, ağız, tünel sonu, santral
+    agiz, tunel_sonu, santral = enerji[-3:]
+    fark = [
+        (y - x) / dusey
+        for x, y in (
+            (agiz[1], basinc[0][1]),
+            (tunel_sonu[1], basinc[1][1]),
+            (tunel_sonu[1], basinc[2][1]),
+            (santral[1], basinc[3][1]),
+        )
+    ]
+    assert fark == pytest.approx([0.0323, 0.0323, 0.5164, 0.5164], abs=0.01)
+
+
+def test_aciklama_gizliyken_hiz_uyarisi_kalir(sayfa):
+    """25 m3/s, tek 2 m boru: V = 7,96 m/s, 7 m/s sınırının üstünde."""
+    ornegi_ac(sayfa)
+    sayfa.evaluate(
+        """async () => {
+        const u = (await import('./uygulama.js')).ortak;
+        u.degistir(() => { const s = u.proje().santraller[u.secili()].santral; s.turbin_maks_m3s = 25;
+          Object.assign(s.makine, { boru_capi_m: 2, boru_boyu_m: 400, boru_adedi: 1 }); });
+        }"""
+    )
+    ekrana_git(sayfa, "model", "suyolu")
+    uyari = sayfa.locator("main .bilgi", has_text="Hız 7 m/s üstünde")
+    aciklama = sayfa.locator("main p.not", has_text="Boyutlar ölçülüdür")
+    expect(uyari).to_be_visible()
+    expect(aciklama).to_be_visible()
+    sayfa.get_by_role("menuitem", name="Görünüm").click()
+    sayfa.get_by_role("menuitemcheckbox", name="Açıklama yazıları").click()
+    expect(aciklama).to_be_hidden()
+    expect(uyari).to_be_visible()
+    sayfa.reload()
+    sayfa.wait_for_selector("body[data-hazir]")
+    expect(sayfa.locator("html")).to_have_attribute("data-aciklamasiz", re.compile(".*"))
+
+
+@pytest.mark.parametrize("tip", ["francis", "kaplan", "pelton", "capraz"])
+def test_turbin_kesiti_her_tipte_cizilir(sayfa, tip):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "turbin")
+    sayfa.locator("#turbin-tipi").select_option(tip)
+    ekrana_git(sayfa, "model", "turbinici")
+    cizim = sayfa.locator(".teknik svg")
+    expect(cizim).to_contain_text("Çark çapı")
+    assert "NaN" not in cizim.evaluate("(e) => e.outerHTML")
+
+
 def test_plan_ana_grafik_ve_genis_calisma_alani(sayfa):
     sayfa.set_viewport_size({"width": 1366, "height": 768})
     ekrana_git(sayfa, "plan", "takvim")
@@ -4272,3 +4471,30 @@ def test_plan_ana_grafik_ve_genis_calisma_alani(sayfa):
         return b.right <= a.right + 1 && b.left >= a.left - 1;
         }"""
     )
+
+
+def test_plan_gol_ekseni_veriye_gore_daralir(sayfa):
+    """Barajlı örneğin 75–76 m düzeyindeki değişimi sıfır ekseninde ezilmez."""
+    ekrana_git(sayfa, "plan", "takvim")
+    grafik = sayfa.locator("#plan-ana-grafik")
+    expect(grafik).to_be_visible(timeout=60_000)
+    expect(grafik).to_contain_text("Göl ekseni veri aralığına göre ölçeklenir")
+    # Gerçek plan grafiği, sıfırdan başlatılmayan eksenle aynı işaretleri üretir.
+    sonuc = sayfa.evaluate(
+        """async () => {
+        const { zamanGrafikleri } = await import('./grafik.js');
+        const g = document.querySelector('#plan-ana-grafik svg[aria-label="Göl seviyesi"]');
+        const kutu = g.closest('.grafik');
+        const veri = kutu.veri.tablo().satirlar;
+        const isaretler = e => [...e.querySelectorAll('text[text-anchor="end"]')]
+          .filter(t => +t.getAttribute('x') < 100).map(t => t.textContent);
+        const c = zamanGrafikleri(veri.map(r => r[0]), [{ ad: 'Göl seviyesi', birim: 'm',
+          boy: 100, sinirlar: [], seriler: [{ ad: 'Göl seviyesi', veri: veri.map(r => r[1]) }] }]);
+        const sentetik = zamanGrafikleri(['1', '2'], [{ ad: 'Göl seviyesi', birim: 'm',
+          boy: 100, sinirlar: [], seriler: [{ ad: 'Göl seviyesi', veri: [75, 76] }] }]);
+        return { gercek: isaretler(g), beklenen: isaretler(c.el.querySelector('svg')),
+          sentetik: isaretler(sentetik.el.querySelector('svg')) };
+        }"""
+    )
+    assert sonuc["gercek"] == sonuc["beklenen"]
+    assert sonuc["sentetik"] and min(float(x.replace(",", ".")) for x in sonuc["sentetik"]) > 0

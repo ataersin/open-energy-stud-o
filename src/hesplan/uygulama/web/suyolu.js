@@ -1,7 +1,8 @@
 // Su yolu ekranı: borudaki akış, kayıplar ve su darbesi. Kurallar: docs/kararlar/0012-su-yolu.md
 import { egri, h, paylar, RENK, sayi } from "./grafik.js";
-import { baslik, bilgi, boruOner, boruSecenekleri, boruYaz, guc, hesapGirdisi, kart, kesitVerisi, not, olcu, secim, tesis } from "./ekranlar.js";
+import { baslik, bilgi, boruOner, boruSecenekleri, boruYaz, guc, hesapGirdisi, kart, kesitVerisi, not, olcu, ortaSeviye, secim, sinirNotu, tesis } from "./ekranlar.js";
 import { kesit } from "./kesit.js";
+import { yolKesiti } from "./teknikcizim.js";
 import { dalgaCizimi } from "./denge.js";
 import { basligi, birimli, olcuDeger } from "./olcu.js";
 
@@ -47,7 +48,7 @@ function oneriKarti() {
     h("div", { class: "tablo" }, h("table", { id: "boru-secenek" }, h("thead", {}, h("tr", {}, ["Boru", "Çap m", "Aralık m", "Tünel m", "Hız m/s", "Kayıp %", "Yatırım mn TL", "Yıllık gider mn TL", ""].map((x) => h("th", {}, basligi(x))))), h("tbody", {}, r.secenekler.map((x) => h("tr", { class: x.boru_adedi === e.boru_adedi && x.tunel_boyu_m === e.tunel_boyu_m ? "secili" : null }, [sayi(x.boru_adedi), sayi(x.cap_m, 2), `${sayi(x.aralik_m[0], 2)} - ${sayi(x.aralik_m[1], 2)}`, x.tunel_boyu_m ? `${sayi(x.tunel_boyu_m)}, çap ${sayi(x.tunel_capi_m, 1)}` : "yok", sayi(x.hiz_m_s, 1), sayi(100 * x.kayip_orani, 1), olcuDeger(x.yatirim_tl / 1e6, "mn TL"), olcuDeger(x.yillik_tl / 1e6, "mn TL", 1), simdi(x) ? "kullanılıyor" : h("button", { onclick: () => yaz(x) }, "Kullan")].map((y) => h("td", {}, y))))))),
     not(`${ust} Ortalama fiyat ${birimli(r.ortalama_fiyat_tl_mwh, "TL/MWh")} (${r.fiyat_kaynagi}); gerçekleşme payı, vergi ve küçülen türbinin maliyeti hesaba katılır. Yıllık planda santral ${sayi(r.calisma_saati)} saat, ortalama ${birimli(r.ortalama_debi_m3s, "m³/s", 1)} ile çalışır; çelik ${sayi(r.celik_usd_kg, 1)} USD/kg, tünel ${sayi(r.tunel_usd_m3)} USD/m³ alındı. Karşılaştırma: kaybı düşünün %4'ünde tutan ESHA kuralı, tek boruda ${sayi(r.esha_cap_m, 2)} m verir. Çapı 5 m'yi geçen boru sahada zor yapıldığı için varsa daha dar seçenek öne alınır.`),
     !m?.boru_boyu_m && bilgi(`Boru boyu yazılmadığı için baraj yüksekliği ve düşüden ${sayi(e.boru_boyu_m + (e.tunel_boyu_m ?? 0))} m kabul edildi. Gerçek boyu yazıp yeniden hesaplayın.`),
-    not("Bu bir ön taramadır. Taşıma, dış basınç, ankraj ve tünel zemini ayrıca incelenir."));
+    sinirNotu("Bu bir ön taramadır. Taşıma, dış basınç, ankraj ve tünel zemini ayrıca incelenir."));
 }
 const bin = (x) => x >= 1e6 ? `${sayi(x / 1e6, 1)} milyon` : sayi(x);
 const ACIKLAMA = { türbülanslı: "Su girdaplarla karışarak akar. Kaybı hem hız hem boru yüzeyinin pürüzü belirler.", geçiş: "Akış düzenli ile girdaplı arasındadır; kayıp hesabı burada belirsizdir.", laminer: "Su katman katman düzgün akar. HES borusunda beklenmez; debi ve çapı kontrol edin." };
@@ -75,22 +76,28 @@ function darbeKarti(r, brut) {
       kart(null, egri({ baslik: "Vananın önündeki basınç", birim: "m su", xBirim: "s", basamak: 0, xBasamak: 1, sifirdan: false, seriler: [{ ad: "Basınç", renk: RENK.turuncu, noktalar: d.saat_s.map((s, i) => [s, d.vana_m[i]]) }], yatay: [["durgun su", brut]], dikey: [["vana kapandı", kapanma]] })),
       kart(null, egri({ baslik: "Boru boyunca en yüksek ve en düşük basınç", birim: "m su", xBirim: "m, borunun ağzından", basamak: 0, xBasamak: 0, seriler: [{ ad: "En yüksek", renk: RENK.turuncu, noktalar: x.map((v, i) => [v, d.en_cok_m[i] - d.boru_kotu_m[i]]) }, { ad: "En düşük", renk: RENK.mavi, noktalar: basinc(x.map((_, i) => d.en_az_m[i] - d.boru_kotu_m[i])).map((v, i) => [x[i], v]) }], yatay: [["hava basıncı", 0]], not: "Borunun içindeki basınç, kotundan ölçülür. Sıfırın altı vakumdur; -10 m'de su buharlaşır, çizgi orada kesilir." })))];
 }
+// Göl orta seviyedeyken, tam debide. Düşü modelde bu seviyeden ölçülür
+function boyKesiti(r, m) {
+  const t = tesis(), i = u.secili();
+  return yolKesiti({ ...kesitVerisi(), seviye_m: ortaSeviye(i), tepe_payi_m: t.taskin?.tepe_payi_m, dere_kotu_m: t.baraj.dere_kotu_m, surtunme_m: r.surtunme_m, yerel_m: r.yerel_m, hiz_m_s: r.hiz_m_s, tunel_boyu_m: m.isale_boyu_m, tunel_capi_m: m.isale_capi_m, tunel_kaybi_m: r.tunel_kaybi_m, tunel_hiz_m_s: m.isale_capi_m ? santral().santral.turbin_maks_m3s / (Math.PI * m.isale_capi_m ** 2 / 4) : null, adet: m.boru_adedi ?? 1 });
+}
 export function suyoluEkrani() {
-  const s = santral(), t = s.santral, m = t.makine, yer = h("div", {}), ozet = h("div", {}), hazir = m?.boru_capi_m && m.boru_boyu_m;
+  const s = santral(), t = s.santral, m = t.makine, yer = h("div", {}), ozet = h("div", {}), resim = h("div", {}, kesit(kesitVerisi()).el), hazir = m?.boru_capi_m && m.boru_boyu_m;
   if (hazir) (async () => {
     const g = hesapGirdisi(), b = boruBilgisi(), adet = m.boru_adedi ?? 1;
     try {
       const [r, e, b2] = await Promise.all([u.istek("su_yolu", { ...g, darbe: { kapanma_s: b.kapanma_s, kalinlik_mm: b.kalinlik_mm, agiz_derinligi_m: b.agiz_derinligi_m } }), u.istek("boru_egrisi", g), u.istek("makine", { santral: t })]);
       const brutGuc = 9.81 * t.turbin_maks_m3s * t.net_dusu_m / 1000, oran = (r.kayip_m + r.tunel_kaybi_m) / t.net_dusu_m, iletim = t.iletim_kaybi_orani ?? 0, boruSonrasi = brutGuc * (1 - oran), makine = boruSonrasi - b2.guc_mw / (1 - iletim);
+      resim.replaceChildren(boyKesiti(r, m), not(`Boyutlar ölçülüdür; santral binası simgedir. Göl orta seviyede, türbin tam debide.${tesis().baraj.dere_kotu_m == null ? " Kotlar dere yatağından ölçülür." : ""}${tesis().baraj.tip === "beton" ? "" : " Dolgu barajda boru gövdenin yanından geçer; burada aynı düzleme çizildi."}`));
       ozet.replaceChildren(h("div", { class: "olculer" }, adet > 1 && olcu("Boru", sayi(adet), "adet"), olcu("Su hızı", sayi(r.hiz_m_s, 1), "m/s"), olcu("Akış", r.rejim), olcu("Reynolds sayısı", bin(r.reynolds)), olcu("Sürtünme kaybı", sayi(r.surtunme_m, 2), "m"), olcu("Yerel kayıp", sayi(r.yerel_m, 2), "m"), r.tunel_kaybi_m > 0 && olcu("Tünel kaybı", sayi(r.tunel_kaybi_m, 2), "m"), olcu("Düşünün kaybı", "%" + sayi(100 * oran, 1))),
-        not(ACIKLAMA[r.rejim] + (r.hiz_m_s > 6 ? " Hız 6 m/s üstünde: aşınma ve su darbesi artar, çapı büyütün." : "")));
+        ...[(r.rejim === "türbülanslı" ? not : bilgi)(ACIKLAMA[r.rejim]), r.hiz_m_s > 7 && bilgi("Hız 7 m/s üstünde: aşınma ve su darbesi artar, çapı büyütün.")].filter(Boolean));
       yer.replaceChildren(h("div", { class: "ikili" }, ...akisKartlari(r, m, t),
           kart(null, paylar({ baslik: "Suyun gücü nereye gidiyor?", birim: "MW", birimNotu: ", tam debide", basamak: brutGuc < 20 ? 2 : 1, satirlar: [["Şebekeye verilen", (boruSonrasi - makine) * (1 - iletim)], ["Türbin ve jeneratör kaybı", makine], ["Boru sürtünmesi", brutGuc * r.surtunme_m / t.net_dusu_m], ["Ağız, dirsek, vana", brutGuc * r.yerel_m / t.net_dusu_m], ...(r.tunel_kaybi_m > 0 ? [["Tünel sürtünmesi", brutGuc * r.tunel_kaybi_m / t.net_dusu_m]] : []), ["İletim kaybı", (boruSonrasi - makine) * iletim]] })),
           kart(null, egri({ baslik: "Boru çapına göre kayıp", birim: "m", xBirim: "m", xBasamak: 2, basamak: 2, seriler: [{ ad: "Kayıp", renk: RENK.turuncu, noktalar: e.map((x) => [x.cap_m, x.kayip_m]) }], dikey: [["şimdiki çap", m.boru_capi_m]], not: `Büyük çap az kaybettirir ama ağırdır: şimdiki boru yaklaşık ${sayi(e.reduce((a, c) => Math.abs(c.cap_m - m.boru_capi_m) < Math.abs(a.cap_m - m.boru_capi_m) ? c : a).agirlik_t)} ton çelik.` }))),
         ...darbeKarti(r, t.net_dusu_m));
     } catch (x) { yer.replaceChildren(h("p", { class: "bilgi hata" }, x.message)); }
   })();
-  return [baslik("suyolu", "Su yolu ve boru", h("button", { onclick: () => u.git("tasarim") }, "Debiyle birlikte tara")), m && oneriKarti(), h("div", { class: "sol-form" },
+  return [baslik("suyolu", "Su yolu ve boru", h("button", { onclick: () => u.git("tasarim") }, "Debiyle birlikte tara")), kart(hazir ? "Ölçülü boy kesiti" : null, resim), m && oneriKarti(), h("div", { class: "sol-form" },
     m ? boruKarti() : kart("Cebri boru", bilgi("Boru ve türbin henüz seçilmedi."), h("div", { class: "ust" }, h("button", { class: "ana", onclick: () => boruOner() }, "Uygun boru ve türbini öner"), h("button", { onclick: () => u.git("turbin") }, "Kendim seçeceğim"))),
-    h("div", {}, kart(null, kesit(kesitVerisi()).el, not(`Hesaplanan en büyük güç ${birimli(guc(s), "MW", 1)}, düşü ${sayi(t.net_dusu_m, 1)} m, türbin debisi ${birimli(t.turbin_maks_m3s, "m³/s", 1)}.`), ozet))), yer];
+    h("div", {}, kart(null, not(`Hesaplanan en büyük güç ${birimli(guc(s), "MW", 1)}, düşü ${sayi(t.net_dusu_m, 1)} m, türbin debisi ${birimli(t.turbin_maks_m3s, "m³/s", 1)}.`), ozet))), yer];
 }

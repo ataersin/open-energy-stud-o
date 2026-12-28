@@ -2,9 +2,20 @@
 
 import math
 
+import numpy as np
 import pytest
+from scipy.optimize import brentq
 
-from hesplan.ekonomi import Proje, degerlendir, duyarlilik, geri_odeme, irr, nakit_akisi, npv
+from hesplan.ekonomi import (
+    Proje,
+    _irr_kokleri,
+    degerlendir,
+    duyarlilik,
+    geri_odeme,
+    irr,
+    nakit_akisi,
+    npv,
+)
 from hesplan.senaryo import SenaryoHatasi
 
 
@@ -130,3 +141,67 @@ def test_duyarlilik_yonleri():
 def test_hatali_girdi(alan, mesaj):
     with pytest.raises(SenaryoHatasi, match=mesaj):
         proje(**alan)
+
+
+def test_yakin_koklerde_tek_irr_verilmez():
+    # -100 (1 - 1,1001x)(1 - 1,1002x)(1 - 1,2x) açılımı: üç kök %10,01, %10,02 ve %20
+    a, b, c = 1.1001, 1.1002, 1.2
+    akis = [-100, 100 * (a + b + c), -100 * (a * b + a * c + b * c), 100 * a * b * c]
+    assert akis == pytest.approx([-100, 340.03, -385.069002, 145.2396024], abs=1e-6)
+    oran, notu = irr([-100, 340.03, -385.069002, 145.2396024])
+    assert oran is None and "%20,00" in notu and "NPV kullanın" in notu
+
+
+def test_npv_sifira_degip_donerse_tek_irr_verilmez():
+    # -100 (1 - 1,1x)²: %10'da sıfır, başka her oranda eksi
+    oran, notu = irr([-100, 220, -121])
+    assert oran is None and "%10,00" in notu and "NPV kullanın" in notu
+
+
+def test_birden_cok_isaret_degisse_de_tek_kok_bulunur():
+    # Yenileme yılında eksiye düşen akış: NPV'yi sıfır yapan oran ayrı bir kökbulucuyla aynı
+    akis = [-1000.0, *[150.0] * 9, -100.0, *[150.0] * 10]
+    x = brentq(lambda r: sum(a / (1 + r) ** t for t, a in enumerate(akis)), 0.01, 1)
+    assert irr(akis)[0] == pytest.approx(x, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("akis", "kok"),
+    [
+        ([-100, 1], -0.99),  # aralığın alt ucu
+        ([-100, 1100], 10),  # üst ucu
+        ([-100, 1.001], -0.98999),
+        ([-100, 0.999], None),  # -0,99001: aralığın dışında
+        ([-100, 1100.1], None),
+    ],
+)
+def test_irr_araligin_uclari(akis, kok):
+    oran = irr(akis)[0]
+    assert oran is None if kok is None else oran == pytest.approx(kok, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("akis", "kok"),
+    [
+        ([16, -24, 1, -15, 25], 0.25),  # (5x - 4)² (1 + x + x²)
+        (np.convolve([16, -8, 1], [1] * 49).tolist(), -0.75),  # (x - 4)² (1 + x + ... + x^48)
+    ],
+)
+def test_cift_kok_tek_kume_sayilir(akis, kok):
+    kokler, katli = _irr_kokleri(akis)
+    assert kokler == pytest.approx([kok], abs=1e-6) and katli
+    assert irr(akis)[0] is None
+
+
+def test_ayri_kokler_kumelenmez():
+    # (1+r) olarak 1e-5 aralıklı iki kök: 1,1 ve 1,100011
+    a, b = 1.1, 1.1 * (1 + 1e-5)
+    kokler, katli = _irr_kokleri([-100, 100 * (a + b), -100 * a * b])
+    assert kokler == pytest.approx([a - 1, b - 1], abs=1e-8) and not katli
+
+
+@pytest.mark.parametrize("dis", [11.0000022, 0.009999998])
+def test_aralik_disindaki_cift_kok_icerideki_tek_koku_etkilemez(dis):
+    # (1 - dis x)² (1 - 1,1x): çift kök aralığın hemen dışında, %10 içeride
+    akis = np.convolve(np.convolve([1, -dis], [1, -dis]), [1, -1.1]).tolist()
+    assert irr(akis)[0] == pytest.approx(0.1, abs=1e-8)

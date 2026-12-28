@@ -27,7 +27,7 @@ const SABLONLAR = [
   ["Barajlı, orta düşü", "Francis, mevsimlik depolama", { mw: 60, dusu_m: 120, baraj_m: 90, hacim_hm3: 150, rejim: "toros" }],
   ["Nehir tipi, alçak düşü", "Kaplan, az depolama", { mw: 12, dusu_m: 14, baraj_m: 12, hacim_hm3: 2, rejim: "batikara" }],
   ["Yüksek düşü, uzun cebri boru", "Pelton, küçük tutma gölü", { mw: 25, dusu_m: 420, baraj_m: 15, hacim_hm3: 0.4, rejim: "dogukara" }],
-  ["Küçük HES", "Günlük depolama", { mw: 3, dusu_m: 55, baraj_m: 10, hacim_hm3: 0.1, rejim: "marmara" }],
+  ["Küçük HES", "Günlük depolama", { mw: 3, dusu_m: 55, baraj_m: 10, hacim_hm3: 0.1, boru_boyu_m: 150, rejim: "marmara" }],
 ];
 async function sablonAc([ad, , degerler]) {
   if (!await u.yeniYol("kur", "temel")) return;
@@ -57,13 +57,13 @@ export async function baslangicEkrani() {
 // ---- Mevcut santral ----
 const r4 = (x) => +x.toPrecision(4), DEPO_USSU = 2.5;  // V vadi kabulü, ekranlar.js ile aynı
 export const BICIM = [0.9, 1, 1.4, 1.9, 1.6, 1, 0.6, 0.45, 0.45, 0.6, 0.9, 1.2];  // yağış alınamazsa uydurma ama tipik yıl
-export function santralKur({ ad, mw, dusu, debi, hacim, akis, bicim = BICIM, yukseklik, konum, yagis, turbin, unite, gider }, p) {
+export function santralKur({ ad, mw, dusu, debi, hacim, akis, bicim = BICIM, yukseklik, konum, yagis, turbin, unite, gider, boruBoyu }, p) {
   const q = debi ?? r4(mw * 1000 / (9.81 * dusu * 0.9)), o = bicim.reduce((a, b) => a + b, 0) / 12, aylik = bicim.map((x) => r4(x / o * akis)), H = yukseklik;
   const oran = 0.6, min = r4(hacim * oran ** DEPO_USSU), bas = r4((min + hacim) / 2), can = 0.1;
   const hatKm = mw < 1 ? 2 : mw < 10 ? 5 : 10;  // küçük santral dağıtım hattına yakın bağlanır
   const orta = H * (bas / hacim) ** (1 / DEPO_USSU);
   return {
-    santral: { ad, santral: { net_dusu_m: dusu, verim: 0.9, turbin_maks_m3s: q, makine: { turbin_tipi: turbin, unite_sayisi: unite, en_az_calisma_saat: 3, en_az_durus_saat: 1, start_gideri_tl: gider } },
+    santral: { ad, santral: { net_dusu_m: dusu, verim: 0.9, turbin_maks_m3s: q, makine: { turbin_tipi: turbin, unite_sayisi: unite, en_az_calisma_saat: 3, en_az_durus_saat: 1, start_gideri_tl: gider, ...(boruBoyu ? { boru_boyu_m: boruBoyu } : {}) } },
       rezervuar: { min_hm3: min, maks_hm3: hacim, baslangic_hm3: bas }, giris_m3s: aylikSeri(p, aylik), can_suyu_m3s: aylikSeri(p, aylik.map((x) => Math.min(can * akis, 0.9 * x))) },
     tesis: { akis_m3s: aylik, can_orani: can, yagis_mm: yagis ?? null, ...(konum ? { konum } : {}), izin: {}, baraj: { tip: H > 60 ? "dolgu" : "beton", yukseklik_m: H, tepe_boyu_m: 4 * H, en_az_oran: oran, ek_dusu_m: r4(dusu - orta) }, hat: { kv: mw > 40 ? 154 : 34.5, km: hatKm, km_tahmin: hatKm } },
   };

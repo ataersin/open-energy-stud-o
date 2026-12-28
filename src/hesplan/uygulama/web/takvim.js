@@ -222,12 +222,12 @@ function plan(v, s, a, degis) {
   const anaGrafik = zamanGrafikleri(gv.zaman, [
     { ad: "PTF", birim: "TL/MWh", boy: 100, basamak: 0, seriler: [{ ad: "PTF", renk: RENK.turuncu, veri: gv.ptf }] },
     { ad: "Güç", birim: "MW", boy: 100, basamak: 1, seriler: [{ ad: "Güç", renk: RENK.mavi, dolgu: true, veri: gv.guc }] },
-    { ad: "Göl seviyesi", birim: "m", boy: 100, basamak: 2, seriler: [{ ad: "Göl seviyesi", renk: "#17635f", veri: gv.gol }] },
+    { ad: "Göl seviyesi", birim: "m", boy: 100, basamak: 2, sinirlar: [], seriler: [{ ad: "Göl seviyesi", renk: "#17635f", veri: gv.gol }] },
   ], { secili: ilkSecim, secim: grafikOku });
   function anaGrafikSec(i) { anaGrafik.imlec(i); grafikOku(i); }
   grafikOku(ilkSecim);
   const grafikKart = h("section", { id: "plan-ana-grafik", class: "kart plan-ana-grafik", "aria-label": "Üretim planı zaman grafiği" },
-    h("div", { class: "ust" }, h("h2", {}, "Dönem planı"), h("span", { class: "not" }, "Saatlik plan · PTF, güç, göl seviyesi"), zamanOku),
+    h("div", { class: "ust" }, h("h2", {}, "Dönem planı"), h("span", { class: "not" }, "Göl ekseni veri aralığına göre ölçeklenir; sıfırdan başlamayabilir."), zamanOku),
     anaGrafik.el, aralik);
   const acikla = (k) => { saat = k; saatlik.querySelectorAll("tbody tr").forEach((e) => e.classList.toggle("secili", +e.dataset.sira === k)); const m = s.santral.makine; aciklama.replaceChildren(...neden({ saat: 24 * secili + k, fiyat: v.sonuc.fiyat, santral: sn, qmaks: s.santral.turbin_maks_m3s, enAzCalisma: m ? m.en_az_calisma_saat ?? 3 : 0, ad: (j) => `${kisa(ekle(g[0].tarih, Math.floor(j / 24)))} ${String(j % 24).padStart(2, "0")}:00` }), saatTablosu(sn, 24 * secili + k) ?? ""); };
   function sec(i) {

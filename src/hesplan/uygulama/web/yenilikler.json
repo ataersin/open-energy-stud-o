@@ -2,6 +2,11 @@
   {
     "baslik": "28 Aralık 2026: çalışma tablosu",
     "maddeler": [
+      "Özet ekranında Tasarım denetimi: boru hızı ve kaybı, şebeke kopması, taşkın, savak ve gövde tek tabloda; uygunsuz ölçüyü uygulama düzeltebilir",
+      "Dört hazır örnek artık kendi denetiminden geçer; seçilen ölçüler listelenir",
+      "Ölçülü teknik çizimler: su yolunun boy kesiti (kotlar, enerji ve basınç çizgisi, net ve brüt düşü), gövdenin en kesiti ve seçilen türbinin parça adlı kesiti",
+      "Görünüm menüsünden açıklama yazıları gizlenebilir; uyarılar, tablolar ve değerler kalır",
+      "Düzeltme: birbirine çok yakın birden çok iç verim oranı varken tek oran yazılmaz; kısa boruda çok yavaş vana kapanması sonuna kadar hesaplanır",
       "Üretim planının sonucu artık saat ve gün tablosudur: hangi gün hangi saatte ne kadar güç, su, gelir ve hangi fiyatla; altında günlük çalışma süresi, kullanılan su, üretim ve gelir toplamları",
       "Gün gün özet: çalışma saatleri, ünite açılışı, gelen ve kullanılan su, göl değişimi, satış fiyatı",
       "Seçilen günün saat saat tablosu ünite güçlerini, suyu, geliri ve göl seviyesini tek tabloda gösterir; bütün tablolar tek Excel dosyasına yazılır",
