@@ -195,11 +195,12 @@ async function modeliKur(t, v, bekle) {
     if (p.ad === "Yeni proje") p.ad = t.ad;
   });
   u.sifirla();
-  let debiNotu = "";
+  let debiNotu = "", yazilmadi = true;
   if (yeni) {
     await bekle(boruOner(0));
     if (t.mw && !t.debi_m3s) for (let n = 0; n < 3; n++) {  // debi değişince boru, boru değişince debi yenilenir
-      if (!await gucuTuttur(0, t.mw, bekle) || !eskiBoruOnerisi(0)) break;
+      yazilmadi = await gucuTuttur(0, t.mw, bekle);
+      if (!yazilmadi || !eskiBoruOnerisi(0)) break;
       await bekle(boruOner(0));
     }
     if (!t.mw && !t.debi_m3s) {
@@ -213,7 +214,7 @@ async function modeliKur(t, v, bekle) {
     u.bildir("Boru, savak ve gövde birbirine uyduruluyor");
     const d = await bekle(tuttur(0));
     if (d.length) tasarimNotu = ` ${d.length} ölçü tasarım denetiminden geçsin diye değiştirildi; listesi Özet ekranında.`;
-    if (t.mw && !t.debi_m3s) await gucuTuttur(0, t.mw, bekle);  // geniş boru az kaybettirir
+    if (yazilmadi && t.mw && !t.debi_m3s) await gucuTuttur(0, t.mw, bekle);  // geniş boru az kaybettirir
   }
   await hatKaybiOner(u.secili());
   await u.ciz();
