@@ -1,6 +1,7 @@
 // Santral dinamiği ve türbinin içi: canlandırma, hız üçgenleri, grafikler. Kurallar: docs/kararlar/0018-santral-dinamigi.md
 import { BOYA, egri, h, RENK, s, sayi } from "./grafik.js";
 import { baslik, bilgi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
+import { turbinKesiti } from "./teknikcizim.js";
 import { birimli, birimIkili } from "./olcu.js";
 
 let u;
@@ -30,6 +31,8 @@ function dongu(c, ciz) {
 }
 const yazi = (k, m, x, y, { boy = 12, renk = BOYA.koyu, hiza = "left", kalin = false } = {}) => { k.font = `${kalin ? "600 " : ""}${boy}px system-ui, sans-serif`; k.fillStyle = renk; k.textAlign = hiza; k.fillText(m, x, y); };
 const karis = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * Math.min(1, Math.max(0, t)))).join(",")})`;
+const metal = (k, R, acik = "#f7f9fa", koyu = "#8b989f") => { const g = k.createRadialGradient(-R * 0.35, -R * 0.35, R * 0.05, 0, 0, R); g.addColorStop(0, acik); g.addColorStop(1, koyu); return g; };
+const bakir = (k, R) => { const g = k.createLinearGradient(R * 0.3, 0, R, 0); g.addColorStop(0, "#8a5530"); g.addColorStop(0.55, "#e3ab81"); g.addColorStop(1, "#a86c42"); return g; };
 const SU = [26, 120, 160], SICAK = [194, 81, 12], ACIK = [150, 200, 218];
 
 // ---- Çark çizimleri ----
@@ -45,15 +48,15 @@ function kanatliCark(k, x, y, R, aci, tip, acik, su) {  // üstten görünüş: 
     const a = i / kanat * T; k.save(); k.rotate(a); k.translate(R * 1.32, 0); k.rotate(Math.PI / 2 + 0.08 + acik * 0.75);
     k.beginPath(); k.ellipse(0, 0, R * 0.27, R * 0.045, 0, 0, T); k.fillStyle = "#4d6570"; k.fill(); k.restore();
   }
-  k.rotate(aci); k.beginPath(); k.arc(0, 0, R, 0, T); k.fillStyle = "#f4f1ea"; k.fill(); k.strokeStyle = BOYA.koyu; k.lineWidth = 1.5; k.stroke();
+  k.rotate(aci); k.beginPath(); k.arc(0, 0, R, 0, T); k.fillStyle = metal(k, R, "#ffffff", "#c3ccd1"); k.fill(); k.strokeStyle = BOYA.koyu; k.lineWidth = 1.5; k.stroke();
   const n = tip === "francis" ? 13 : 5;
   for (let i = 0; i < n; i++) {
     k.save(); k.rotate(i / n * T); k.beginPath();
-    if (tip === "francis") { k.moveTo(R * 0.97, 0); k.quadraticCurveTo(R * 0.7, R * 0.12, R * 0.34, R * 0.3); k.lineWidth = 3; k.strokeStyle = i ? "#c98a63" : BOYA.turuncu; k.stroke(); }
-    else { k.moveTo(R * 0.36, -R * 0.12); k.quadraticCurveTo(R * 0.8, -R * 0.42, R * 0.95, -R * 0.1); k.quadraticCurveTo(R * 0.98, R * 0.25, R * 0.36, R * 0.12); k.closePath(); k.fillStyle = i ? "#c98a63" : BOYA.turuncu; k.fill(); }
+    if (tip === "francis") { k.moveTo(R * 0.97, 0); k.quadraticCurveTo(R * 0.7, R * 0.12, R * 0.34, R * 0.3); k.lineTo(R * 0.42, R * 0.34); k.quadraticCurveTo(R * 0.74, R * 0.2, R * 0.97, 0); k.closePath(); k.fillStyle = i ? bakir(k, R) : BOYA.turuncu; k.fill(); k.lineWidth = 0.8; k.strokeStyle = "#5e3a20"; k.stroke(); }
+    else { k.moveTo(R * 0.36, -R * 0.12); k.quadraticCurveTo(R * 0.8, -R * 0.42, R * 0.95, -R * 0.1); k.quadraticCurveTo(R * 0.98, R * 0.25, R * 0.36, R * 0.12); k.closePath(); k.fillStyle = i ? bakir(k, R) : BOYA.turuncu; k.fill(); k.lineWidth = 0.8; k.strokeStyle = "#5e3a20"; k.stroke(); }
     k.restore();
   }
-  k.beginPath(); k.arc(0, 0, R * 0.3, 0, T); k.fillStyle = BOYA.koyu; k.fill(); k.restore();
+  k.beginPath(); k.arc(0, 0, R * 0.3, 0, T); k.fillStyle = metal(k, R * 0.3, "#dfe6ea", "#4d5b64"); k.fill(); k.lineWidth = 1.2; k.strokeStyle = BOYA.koyu; k.stroke(); k.restore();
 }
 function kovaliCark(k, x, y, R, aci, jet, acik, tip, sapma, su) {  // Pelton ve çapraz akışlı: huzme çarka teğet gelir
   const kalin = R * (tip === "pelton" ? 0.16 : 0.42) * Math.sqrt(Math.max(0, acik));
@@ -65,8 +68,8 @@ function kovaliCark(k, x, y, R, aci, jet, acik, tip, sapma, su) {  // Pelton ve 
     k.restore();
   }
   k.save(); k.translate(x, y); k.rotate(-aci); const n = tip === "pelton" ? 20 : 26;
-  for (let i = 0; i < n; i++) { k.save(); k.rotate(i / n * T); k.fillStyle = i ? "#c98a63" : BOYA.turuncu; k.beginPath(); if (tip === "pelton") k.ellipse(R * 0.94, 0, R * 0.12, R * 0.075, 0, 0, T); else k.rect(R * 0.68, -1.5, R * 0.3, 3); k.fill(); k.restore(); }
-  k.beginPath(); k.arc(0, 0, R * (tip === "pelton" ? 0.8 : 0.66), 0, T); k.fillStyle = "#f4f1ea"; k.fill(); k.strokeStyle = BOYA.koyu; k.lineWidth = 1.5; k.stroke(); k.beginPath(); k.moveTo(0, 0); k.lineTo(R * 0.6, 0); k.stroke();
+  for (let i = 0; i < n; i++) { k.save(); k.rotate(i / n * T); k.fillStyle = i ? bakir(k, R) : BOYA.turuncu; k.beginPath(); if (tip === "pelton") { k.moveTo(R * 0.76, -R * 0.05); k.quadraticCurveTo(R * 0.94, -R * 0.15, R * 1.1, -R * 0.07); k.quadraticCurveTo(R * 1.03, R * 0.05, R * 0.76, R * 0.05); k.closePath(); } else k.rect(R * 0.68, -1.5, R * 0.3, 3); k.fill(); k.lineWidth = 0.8; k.strokeStyle = "#5e3a20"; k.stroke(); k.restore(); }
+  k.beginPath(); k.arc(0, 0, R * (tip === "pelton" ? 0.8 : 0.66), 0, T); k.fillStyle = metal(k, R, "#ffffff", "#c3ccd1"); k.fill(); k.strokeStyle = BOYA.koyu; k.lineWidth = 1.5; k.stroke(); k.beginPath(); k.moveTo(0, 0); k.lineTo(R * 0.6, 0); k.stroke();
   k.beginPath(); k.arc(0, 0, R * 0.16, 0, T); k.fillStyle = BOYA.koyu; k.fill(); k.restore();
 }
 function taneler(n) { return Array.from({ length: n }, () => ({ r: 1 + Math.random(), a: Math.random() * T, s: 0.25 + 0.6 * Math.random() })); }
@@ -222,7 +225,8 @@ export function turbinIciEkrani() {
       const surgu = h("input", { type: "range", min: 10, max: 100, step: 5, value: 100 * yuk, "aria-label": "Yük, yüzde", oninput: () => { yuk = surgu.value / 100; guncelle(); } });
       guncelle();
       const f = r.halat_hz, kur = r.kurulum_m;
-      yer.replaceChildren(h("div", { class: "ikili" }, h("section", { class: "kart" }, h("h2", {}, `${TIP[r.tip]} türbin, içeriden`), carkTuvali(r, bul), h("label", { class: "oynatici" }, h("span", {}, "Su miktarı ", yaz), surgu), not("Dönüş, görülebilsin diye yavaşlatılmıştır. Durdurmak için resme tıklayın.")),
+      yer.replaceChildren(kart("Ölçülü kesit", turbinKesiti({ ...r, jet: u.proje().santraller[u.secili()].santral.makine?.jet_sayisi ?? 2 }), not(`Çark çapı ve devir düşü ile debiden bulunur; kesin ölçüyü üretici verir.${r.kurulum_m == null ? "" : " Kuyruk suyu, kavitasyon olmayan sınır konumda çizildi."}`)),
+        h("div", { class: "ikili" }, h("section", { class: "kart" }, h("h2", {}, `${TIP[r.tip]} türbin, içeriden`), carkTuvali(r, bul), h("label", { class: "oynatici" }, h("span", {}, "Su miktarı ", yaz), surgu), not("Dönüş, görülebilsin diye yavaşlatılmıştır. Durdurmak için resme tıklayın.")),
         h("section", { class: "kart" }, h("h2", {}, "Suyun çarkı döndürmesi"), degisen, ucgenYeri, not(havali(r.tip) ? "Kova, su huzmesinin yaklaşık yarı hızında dönünce suyun enerjisinin çoğunu alır." : "Su, çarkın dönme yönünde ne kadar hızlı girip ne kadar dönmeden çıkarsa o kadar çok güç verir (Euler denklemi)."))),
         h("div", { class: "olculer" }, olcu("Anma hızı", sayi(r.devir_dk), "devir/dk"), olcu("Çark çapı", sayi(r.cap_m, 2), "m"), olcu("Ambalman hızı", sayi(r.devir_dk * r.ambalman), "devir/dk"), kur === null ? null : olcu("En yüksek kurulum", sayi(kur, 1), "m"), f && olcu("Girdap halatı titreşimi", `${sayi(f[0], 1)}-${sayi(f[1], 1)}`, "Hz"), r.boru_hz && olcu("Borunun kendi titreşimi", sayi(r.boru_hz, 2), "Hz")),
         ...(r.rezonans ? [bilgi(`Girdap halatının titreşimi, borunun kendi titreşimine veya onun 3 ve 5 katına denk gelebilir. Kısmi yükte basınç salınımı büyüyebilir; üreticiden bu yükler için ölçüm isteyin.`)] : []),

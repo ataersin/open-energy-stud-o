@@ -4,6 +4,7 @@ import copy
 import csv
 import functools
 import json
+import math
 import operator
 import os
 import re
@@ -4280,3 +4281,43 @@ def test_hesaplanamayan_satir_yesil_gosterilmez(sayfa, monkeypatch, sonuc, yazi,
     expect(sayfa.locator("#denetim-listesi", has_text="hesaplanamadı")).to_have_count(
         0 if iyi else 1
     )
+
+
+def test_olculu_kesitler_ve_gizlenen_aciklama(sayfa):
+    """Kesitteki sayılar girdiden elle bulunan değerlerdir; açıklamalar menüden gizlenir."""
+    main = degerlerle_basla(sayfa)
+    main.get_by_label("Düşü").fill("50")
+    guc_yaz(sayfa, "12")
+    sayfa.get_by_role("button", name="Modeli kur").click()
+    expect(sayfa.locator("footer")).to_contain_text("kuruldu", timeout=30_000)
+    ekrana_git(sayfa, "model", "suyolu")
+    cizim = sayfa.locator(".teknik svg")
+    expect(cizim).to_have_attribute("aria-label", "Su yolunun ölçülü boy kesiti")
+    metin = cizim.text_content()
+    s = sayfa.evaluate(
+        "async () => (await import('./uygulama.js')).ortak.proje().santraller[0].santral"
+    )
+    m = s["makine"]
+    brut = f"{s['net_dusu_m']:.1f}".replace(".", ",")
+    hiz = s["turbin_maks_m3s"] / m.get("boru_adedi", 1) / (math.pi * m["boru_capi_m"] ** 2 / 4)
+    assert f"Brüt düşü {brut} m" in metin
+    assert f"V = {hiz:.1f} m/s".replace(".", ",") in metin
+    ekrana_git(sayfa, "model", "govde")
+    expect(cizim).to_have_attribute("aria-label", re.compile("gövdenin ölçülü en kesiti"))
+    aciklama = sayfa.locator("main p.not").first
+    expect(aciklama).to_be_visible()
+    for gorunur in (False, True):
+        sayfa.get_by_role("menuitem", name="Görünüm").click()
+        sayfa.get_by_role("menuitemcheckbox", name="Açıklama yazıları").click()
+        expect(aciklama).to_be_visible(visible=gorunur)
+
+
+@pytest.mark.parametrize("tip", ["francis", "kaplan", "pelton", "capraz"])
+def test_turbin_kesiti_her_tipte_cizilir(sayfa, tip):
+    ornegi_ac(sayfa)
+    ekrana_git(sayfa, "model", "turbin")
+    sayfa.locator("#turbin-tipi").select_option(tip)
+    ekrana_git(sayfa, "model", "turbinici")
+    cizim = sayfa.locator(".teknik svg")
+    expect(cizim).to_contain_text("Çark çapı")
+    assert "NaN" not in cizim.evaluate("(e) => e.outerHTML")

@@ -1,6 +1,7 @@
 // Gövde hesabı: beton ağırlık barajın dengesi, dolgunun şevi, dalga ve hava payı. Kurallar: docs/kararlar/0025-govde-ve-karlilik.md
 import { egri, h, RENK, s as svg, sayi } from "./grafik.js";
 import { baslik, bilgi, govdeHacmi, kart, not, olcu, tesis } from "./ekranlar.js";
+import { govdeKesiti } from "./teknikcizim.js";
 import { taskinGirdisi } from "./taskin.js";
 
 let u, durum = "olagan";
@@ -26,13 +27,6 @@ function betonKesiti(r, d) {  // kuvvetler yaklaşık ölçekle çizilir
     svg("circle", { cx: Math.max(6, Math.min(EN - 6, bile)), cy: yt + 7, r: 7, fill: d.devrilme_tamam ? "#1f7a45" : "#b3261e", stroke: "#fff", "stroke-width": 2 }), yazi(x(r.taban_m) + 14, yt + 16, "Bileşke yeşil şeritte kalmalı"),
     d.su_m > 0 && yazi(12, y(d.su_m) - 8, `Su ${sayi(d.su_m, 1)} m`), yazi(x(r.tepe_m) + 10, y(H) + 12, `Tepeye ${sayi(H)} m, taban ${sayi(r.taban_m, 1)} m`));
 }
-function dolguKesiti(r) {
-  const EN = 760, BOY = 300, H = r.toplam_m, k = Math.min(200 / H, 640 / r.taban_m), yt = 250, x0 = (EN - r.taban_m * k) / 2, a = x0 + r.memba_egimi * H * k, b = a + r.tepe_m * k, su = r.yukseklik_m, xs = x0 + r.memba_egimi * su * k;
-  return svg("svg", { viewBox: `0 0 ${EN} ${BOY}`, role: "img", "aria-label": "Dolgu baraj kesiti" }, svg("rect", { x: 0, y: yt, width: EN, height: BOY - yt, fill: "#d9dfd8" }), svg("polygon", { points: `0,${yt} 0,${yt - su * k} ${xs},${yt - su * k} ${x0},${yt}`, fill: "#b9dbe8" }),
-    svg("polygon", { points: `${x0},${yt} ${a},${yt - H * k} ${b},${yt - H * k} ${x0 + r.taban_m * k},${yt}`, fill: "#d8c9a8", stroke: RENK.koyu, "stroke-width": 2 }), svg("polygon", { points: `${(a + b) / 2 - 0.2 * H * k},${yt} ${(a + b) / 2 - 3},${yt - 0.96 * H * k} ${(a + b) / 2 + 3},${yt - 0.96 * H * k} ${(a + b) / 2 + 0.2 * H * k},${yt}`, fill: "#a98f62" }),
-    yazi((a + b) / 2, yt - H * k - 10, `Tepe ${sayi(r.tepe_m)} m`, "middle"), yazi(x0 + 4, yt + 22, `Memba 1 düşey / ${sayi(r.memba_egimi, 2)} yatay`), yazi(x0 + r.taban_m * k - 4, yt + 22, `Mansap 1 düşey / ${sayi(r.mansap_egimi, 2)} yatay`, "end"));
-}
-
 export async function govdeEkrani() {
   const t = tesis(), b = t.baraj, a = (t.govde ??= {}), ciz = () => setTimeout(u.ciz, 0), ust = baslik("baraj", "Gövde hesabı", h("button", { onclick: () => u.git("baraj") }, "Gövde ve göle dön"));
   const alan = (k, ek, hedef = a) => u.sayiAlani({ ...ek, deger: hedef[k] ?? ek.varsayilan, yaz: (x) => { if (x === null) delete hedef[k]; else hedef[k] = x; ciz(); } });
@@ -47,7 +41,8 @@ export async function govdeEkrani() {
   return [ust,
     kart(null, h("p", { class: r.guvenli ? "bilgi iyi" : "bilgi hata" }, h("b", {}, r.guvenli ? "Bu gövde denenen bütün durumlarda ayakta kalıyor. " : "Bu gövde en az bir durumda yetersiz. "), oneri ? (ayni ? "Boyut, yeterli olan en küçük boyuta çok yakın." : `Yeterli olan en küçük gövdede ${farkYaz}.`) : beton ? "Bu temel ve yükseklikte ağırlık baraj uygun görünmüyor; temelin taşıma gücünü ve yüksekliği denetleyin." : "Bu malzeme ve depremde yeterli eğim bulunamadı."),
       oneri && !ayni && h("button", { class: r.guvenli ? "" : "ana", onclick: () => kullan(oneri) }, "Yeterli en küçük gövdeyi kullan")),
-    beton ? kart(null, h("div", { class: "ust" }, h("h2", {}, "Kesit ve kuvvetler"), h("select", { "aria-label": "Yükleme durumu", onchange: (e) => { durum = e.target.value; u.ciz(); } }, r.durumlar.map((x) => h("option", { value: x.durum, selected: x.durum === durum }, x.ad)))), betonKesiti(r, d), not("Barajın 1 metrelik dilimi. Su, barajı itip kaydırmaya ve devirmeye çalışır; ağırlığı karşı koyar. Kırmızı çizgi varsa taban orada açılır.")) : kart("Kesit", dolguKesiti(r), not("Ortadaki koyu kısım kil çekirdeğin temsilidir; çekirdek ayrıca hesaplanmaz.")),
+    kart("Ölçülü kesit", govdeKesiti(r), !beton && not("Kil çekirdek temsilidir; ayrıca hesaplanmaz.")),
+    beton && kart(null, h("div", { class: "ust" }, h("h2", {}, "Kuvvetler"), h("select", { "aria-label": "Yükleme durumu", onchange: (e) => { durum = e.target.value; u.ciz(); } }, r.durumlar.map((x) => h("option", { value: x.durum, selected: x.durum === durum }, x.ad)))), betonKesiti(r, d), not("Barajın 1 metrelik dilimi. Su, barajı itip kaydırmaya ve devirmeye çalışır; ağırlığı karşı koyar. Kırmızı çizgi varsa taban orada açılır.")),
     kart("Güvenlik", h("div", { class: "tablo" }, h("table", {}, h("thead", {}, h("tr", {}, (beton ? ["Durum", "Kaymaya karşı", "en az", "", "Devrilme", "Taban basıncı kPa", ""] : ["Durum", "Kaymaya karşı", "en az", ""]).map((x) => h("th", {}, x)))), h("tbody", {}, r.durumlar.map((x) => h("tr", {}, (beton ? [x.ad, x.kayma === null ? "itki yok" : sayi(x.kayma, 2), sayi(x.en_az_kayma, 1), isaret(x.kayma_tamam), isaret(x.devrilme_tamam), x.gerilme_kpa === null ? "-" : sayi(x.gerilme_kpa), isaret(x.gerilme_tamam)] : [x.ad, sayi(x.guvenlik, 2), sayi(x.en_az, 1), isaret(x.tamam)]).map((v) => h("td", {}, v))))))),
       not(beton ? "Sınırlar USACE EM 1110-2-2200 kılavuzundandır: kayma güvenliği olağan durumda 2, taşkında 1,7, depremde 1,3." : "Yüzeye paralel kayma denetlenir. Derin dairesel kayma, sızma ve çekirdek ayrı zemin hesabı ister.")),
     h("div", { class: "ikili" }, beton && kart(null, egri({ baslik: "Taban genişledikçe kaymaya karşı güvenlik", birim: "kat", xBirim: "taban / yükseklik", xBasamak: 1, basamak: 1, seriler: [{ ad: "Göl dolu", renk: RENK.mavi, noktalar: r.kayma_egrisi.filter((x) => x[1] !== null).map((x) => [x[0], x[1]]) }, { ad: "Deprem", renk: RENK.turuncu, noktalar: r.kayma_egrisi.filter((x) => x[2] !== null).map((x) => [x[0], x[2]]) }], yatay: [["olağan sınır", 2], ["deprem sınırı", 1.3]], dikey: [["şimdiki", r.taban_orani]] })),

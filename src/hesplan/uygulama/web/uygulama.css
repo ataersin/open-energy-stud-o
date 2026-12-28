@@ -252,3 +252,10 @@ table.saatlik { font-size: 12.5px; } table.saatlik th, table.saatlik td { paddin
 .piyasa-saatleri li .not { margin: 2px 0 0; } .piyasa-saatleri li.su-an { border-left-color: var(--mavi-y); background: var(--secili); } .piyasa-saatleri li.gecti { opacity: 0.7; }
 @media (max-width: 640px) { .piyasa-saatleri li { grid-template-columns: 1fr; } }
 .gun-ozetleri { display: flex; flex-wrap: wrap; gap: 6px 34px; margin: 10px 0; }
+/* Ölçülü teknik çizimler */
+.teknik { background: #fdfdfb; } .teknik svg text { fill: #1b232c; font-size: 13px; } .teknik svg text.kalin { font-weight: 600; font-size: 13.5px; stroke: none; } .teknik svg text.turuncu { fill: #a04508; font-weight: 600; }
+.teknik path.kalin, .teknik rect.kalin, .teknik circle.kalin { stroke: #1b232c; stroke-width: 1.7; } .teknik .ince { stroke: #55616e; stroke-width: 0.8; } .teknik path.ince:not([fill]) { fill: none; } .teknik path.kalin:not([fill]) { fill: none; }
+.teknik .eksen { stroke: #55616e; stroke-width: 0.9; stroke-dasharray: 14 4 3 4; fill: none; } .teknik .kesik { stroke: #55616e; stroke-width: 0.8; stroke-dasharray: 5 4; fill: none; } .teknik .su { stroke: #1c6ca8; stroke-width: 1.8; fill: none; } .teknik .akim { stroke: #1c6ca8; stroke-width: 2.2; fill: none; }
+.teknik .enerji { stroke: #b4500b; stroke-width: 1.8; fill: none; } .teknik .basinc { stroke: #1c6ca8; stroke-width: 1.6; stroke-dasharray: 9 4; fill: none; } .teknik .ok { fill: #1b232c; } .teknik .seviye path:first-child { fill: #fff; stroke: #1c6ca8; stroke-width: 1.4; } .teknik .cerceve { fill: none; stroke: #1b232c; stroke-width: 1.4; } .teknik .parca circle { fill: #1b232c; }
+.teknik .olculu text, .teknik .parca text, .teknik .seviye text { paint-order: stroke; stroke: #fdfdfb; stroke-width: 3.5px; }
+html[data-aciklamasiz] main p.not { display: none; }
