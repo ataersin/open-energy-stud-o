@@ -1,11 +1,13 @@
 """Pencerenin görünüm tercihleri. Projeye değil, bu bilgisayara aittir."""
 
 import json
+import threading
 
 from hesplan.denetim import SenaryoHatasi
 from hesplan.uygulama import depo
 
 DOSYA = "tercihler.json"
+_KILIT = threading.Lock()
 SECENEKLER = {
     "tema": ("sistem", "acik", "koyu"),
     "gunluk": (False, True),
@@ -33,6 +35,7 @@ def oku() -> dict:
 def yaz(ad: str, deger) -> dict:
     if deger not in SECENEKLER.get(ad, ()):
         raise SenaryoHatasi("Bilinmeyen tercih")
-    yeni = oku() | {ad: deger}
-    depo.yaz(depo.ana_klasor() / DOSYA, json.dumps(yeni, ensure_ascii=False).encode())
+    with _KILIT:  # sunucu isteklere aynı anda bakar; okuma ile yazma arasına başka tercih girmesin
+        yeni = oku() | {ad: deger}
+        depo.yaz(depo.ana_klasor() / DOSYA, json.dumps(yeni, ensure_ascii=False).encode())
     return yeni

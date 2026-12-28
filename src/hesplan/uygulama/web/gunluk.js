@@ -19,7 +19,10 @@ export function ekle(tur, metin) {
 }
 export const acikMi = () => acik;
 export function ac(deger) { acik = deger; if (acik) gorulmeyen = 0; ciz(); }
-export function degistir() { ac(!acik); u.istek("tercih_yaz", { ad: "gunluk", deger: acik }).catch(() => {}); }
+// Tercihler tıklama sırasıyla yazılır: arka arkaya iki değişiklikte son söylenen kalır
+let sira = Promise.resolve();
+export function tercihGonder(ad, deger) { const is = sira.then(() => u.istek("tercih_yaz", { ad, deger })); sira = is.catch(() => {}); return is; }
+export function degistir() { ac(!acik); tercihGonder("gunluk", acik).catch(() => {}); }
 
 const saat = (z) => z.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const satirMetni = (k) => `${saat(k.zaman)}\t${TURLER[k.tur]}\t${k.metin}`;

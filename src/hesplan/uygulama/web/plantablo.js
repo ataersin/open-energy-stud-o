@@ -46,12 +46,12 @@ export function planGrafikVerisi(p) {
 
 // ---- Saat × gün ----
 // Excel gibi: üstte günler, solda saatler. hucre(gün, saat): {deger, alt, stil, baslik, sinif}; dipler: [[ad, [gün başına yazı]], ...]
-// ek: {baslik, deger(saat)} sağdaki toplam sütunu; sec(gün, saat): güne veya hücreye basınca
-export function gunSaat(id, gunler, hucre, dipler, { ek, sec, secili } = {}) {
+// sade: sıralama ve dışa aktarma düğmesi konmaz. ek: {baslik, deger(saat)} sağdaki toplam sütunu; sec(gün, saat): güne veya hücreye basınca
+export function gunSaat(id, gunler, hucre, dipler, { ek, sec, secili, sade = false } = {}) {
   const td = (c, d, s) => h("td", { style: c.stil, title: c.baslik, class: [c.sinif, sec && "sec"].filter(Boolean).join(" ") || null, onclick: sec && (() => sec(d, s)) }, c.deger, c.alt != null && h("small", {}, c.alt));
   const bas = (t, d) => h("th", { scope: "col" }, sec ? h("button", { type: "button", "aria-pressed": String(d === secili), title: "Bu günün ayrıntısı", onclick: () => sec(d) }, gunBasligi(t)) : gunBasligi(t));
   // Başlığı gün seçen tabloya sıralama düğmesi konmaz
-  return h("div", { class: "tablo hafta-tablo", id, tabindex: 0, role: "region", "aria-label": "Saat ve gün tablosu; yatay kaydırılabilir" }, h("table", { "data-donandi": sec ? "1" : null }, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Saat"), gunler.map(bas), ek && h("th", { scope: "col", class: "toplam" }, ek.baslik))),
+  return h("div", { class: "tablo hafta-tablo", id, tabindex: 0, role: "region", "aria-label": "Saat ve gün tablosu; yatay kaydırılabilir" }, h("table", { "data-donandi": sec || sade ? "1" : null }, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Saat"), gunler.map(bas), ek && h("th", { scope: "col", class: "toplam" }, ek.baslik))),
     h("tbody", {}, SAATLER.map((s, i) => h("tr", {}, h("th", { scope: "row" }, s), gunler.map((_, g) => td(hucre(g, i), g, i)), ek && h("td", { class: "toplam" }, ek.deger(i))))),
     h("tfoot", {}, dipler.map(([ad, l]) => h("tr", {}, h("th", { scope: "row" }, ad), l.map((x, i) => h("td", { class: ek && i === gunler.length ? "toplam" : null }, x)))))));
 }

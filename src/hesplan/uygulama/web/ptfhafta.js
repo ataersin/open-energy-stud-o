@@ -29,6 +29,21 @@ const csv = (ad, satirlar) => u.dene(async () => {
 const eminRengi = (e) => `background:rgba(${e >= 0.5 ? "46,140,87" : "209,94,20"},${(0.9 * Math.abs(e - 0.5)).toFixed(2)})`;
 const fiyatRengi = (x, a, b) => { const o = b > a ? 2 * (x - a) / (b - a) - 1 : 0; return `background:rgba(${o > 0 ? "194,81,12" : "26,120,160"},${(0.38 * Math.abs(o)).toFixed(2)})`; };
 
+// Yalnız görünüm örneği: proje verisine, tahmin motoruna veya planlamaya aktarılmaz.
+export function ornekHaftaKarti() {
+  const tarih = Array.from({ length: 7 }, (_, d) => gunEkle("2026-01-05", d));
+  const profil = [1400, 1300, 1200, 1100, 1150, 1400, 1750, 2200, 2600, 2350, 1900, 1600, 1450, 1500, 1750, 2000, 2450, 3000, 3300, 3400, 3100, 2650, 2100, 1750];
+  const fiyat = tarih.map((_, d) => profil.map((x) => x + [0, 80, 160, 40, 120, -150, -250][d]));
+  const hep = fiyat.flat(), enAz = Math.min(...hep), enCok = Math.max(...hep);
+  return kart(`Örnek veri: 7 günlük PTF tablosu, ${birimi("TL/MWh")}`,
+    bilgi("Tamamen sentetik ekran örneği; gerçek PTF veya tahmin değildir. Projeye kaydedilmez, optimizasyonda kullanılmaz. Geçmiş fiyat yüklendiğinde yerini hesaplanan tablo alır."),
+    gunSaat("ptf-ornek-hafta", tarih, (d, s) => {
+      const x = fiyat[d][s];
+      return { deger: olcuDeger(x, "TL/MWh"), alt: "Örnek veri", sinif: "d-ornek", stil: fiyatRengi(x, enAz, enCok), baslik: `Örnek veri, gerçek PTF değil: ${birimli(x, "TL/MWh")}` };
+    }, [["Fiyat türü", tarih.map(() => "Örnek veri")], ["Ortalama", fiyat.map((g) => olcuDeger(ort(g), "TL/MWh"))]], { sade: true }),  // örnek fiyat dışa aktarılmasın
+    not("Mavi ucuz, turuncu pahalı örnek saattir."));
+}
+
 // Yük, rüzgâr ve güneş tahmininin tabloda nasıl kullanıldığı
 function ekVeri(t) {
   const x = t.ileri, fark = x && ` Geçmiş denemelerde bu, hatayı ${birimli(x.onsuz, "TL/MWh")} yerine ${birimli(x.mae, "TL/MWh")} yaptı.`;

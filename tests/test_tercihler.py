@@ -1,8 +1,11 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from hesplan import iptal
 from hesplan.denetim import SenaryoHatasi
-from hesplan.uygulama import tercihler
+from hesplan.uygulama import depo, tercihler
 from hesplan.uygulama.sunucu import ISLEMLER, _isler
 
 VARSAYILAN = {
@@ -80,3 +83,18 @@ def test_kollarda_sirayi_korur_ve_durdurulunca_baslamaz():
     with iptal.izle(isi), pytest.raises(iptal.Iptal):
         list(iptal.kollarda(kare, range(500)))
     assert 5 in denenen and len(denenen) < 500
+
+
+def test_ayni_anda_yazilan_tercihler_birbirini_silmez(tmp_path, monkeypatch):
+    monkeypatch.setenv("HESPLAN_KLASOR", str(tmp_path))
+    asil = depo.yaz
+
+    def yavas(yol, veri):
+        time.sleep(0.05)
+        asil(yol, veri)
+
+    monkeypatch.setattr(depo, "yaz", yavas)
+    yeni = {"tema": "koyu", "debi": "ls", "para": "usd", "dil": "en"}
+    with ThreadPoolExecutor(4) as havuz:
+        list(havuz.map(lambda x: tercihler.yaz(*x), yeni.items()))
+    assert tercihler.oku() == VARSAYILAN | yeni
