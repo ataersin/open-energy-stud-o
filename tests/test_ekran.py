@@ -3,6 +3,7 @@
 import copy
 import csv
 import functools
+import itertools
 import json
 import math
 import operator
@@ -4310,6 +4311,112 @@ def test_olculu_kesitler_ve_gizlenen_aciklama(sayfa):
         sayfa.get_by_role("menuitem", name="Görünüm").click()
         sayfa.get_by_role("menuitemcheckbox", name="Açıklama yazıları").click()
         expect(aciklama).to_be_visible(visible=gorunur)
+
+
+KESIT = {
+    "tip": "beton",
+    "yukseklik_m": 50,
+    "ek_dusu_m": 60,
+    "en_az_m": 30,
+    "seviye_m": 40,
+    "dusu_m": 100,
+    "boru_boyu_m": 100,
+    "boru_capi_m": 2,
+    "mw": 8,
+    "surtunme_m": 0.6,
+    "yerel_m": 0.7,
+    "tunel_kaybi_m": 0.3,
+    "tunel_boyu_m": 500,
+    "tunel_capi_m": 4,
+    "hiz_m_s": 10 / math.pi,  # 10 m3/s, 2 m boru
+    "tunel_hiz_m_s": 10 / (4 * math.pi),  # 10 m3/s, 4 m tünel
+    "adet": 1,
+}
+
+
+def _kesit(sayfa, d):
+    """Çizimin yolları, ekrandaki ölçülerden (ölçek çubuğu ve brüt düşü oku) bulunan ölçekle metreye çevrilir."""
+    r = sayfa.evaluate(
+        """async (d) => {
+        const e = (await import('./teknikcizim.js')).yolKesiti(d);
+        const yol = (x) => [...x.getAttribute('d').matchAll(/(-?[\\d.]+) (-?[\\d.]+)/g)].map((m) => [+m[1], +m[2]]);
+        const g = [...e.querySelectorAll('g.olculu')], kutu = [...e.querySelectorAll('g.olculu rect')];
+        return { yazi: e.textContent, eksen: yol(e.querySelector('path.eksen')), enerji: yol(e.querySelector('path.enerji')),
+          basinc: yol(e.querySelector('path.basinc')), brut: yol(g.find((x) => x.textContent.startsWith('Brüt')).querySelector('path')),
+          cubuk: kutu.length ? [2 * kutu[0].getAttribute('width'), parseFloat(kutu[0].parentNode.lastChild.textContent)] : null };
+        }""",
+        d,
+    )
+    dusey = (r["brut"][1][1] - r["brut"][0][1]) / d["dusu_m"]
+    yatay = r["cubuk"][0] / r["cubuk"][1] if r["cubuk"] else None
+    return r, yatay, dusey
+
+
+@pytest.mark.parametrize("tip", ["beton", "dolgu"])
+@pytest.mark.parametrize("tunel", [500, None])
+def test_boy_kesitinde_boru_ve_tunel_kendi_boyunda(sayfa, tip, tunel):
+    r, yatay, dusey = _kesit(sayfa, KESIT | {"tip": tip, "tunel_boyu_m": tunel, "boru_boyu_m": 150})
+    e = r["eksen"]
+    boylar = [
+        math.hypot((b[0] - a[0]) / yatay, (b[1] - a[1]) / dusey) for a, b in itertools.pairwise(e)
+    ]
+    if tunel:
+        assert boylar == pytest.approx([500, 150], rel=0.01)
+    else:
+        assert sum(boylar) == pytest.approx(150, rel=0.01)
+
+
+def test_boy_kesitinde_kisa_dik_boru_ve_kot_farkindan_kisa_boru(sayfa):
+    r, yatay, dusey = _kesit(sayfa, KESIT)
+    (a, b, c) = r["eksen"]
+    assert math.hypot((b[0] - a[0]) / yatay, (b[1] - a[1]) / dusey) == pytest.approx(500, rel=0.01)
+    assert math.hypot((c[0] - b[0]) / yatay, (c[1] - b[1]) / dusey) == pytest.approx(100, rel=0.01)
+    r, yatay, _ = _kesit(sayfa, KESIT | {"boru_boyu_m": 60})
+    assert yatay is None  # ölçek çubuğu çizilmez
+    assert "Yatay uzunluklar temsilidir" in r["yazi"]
+    assert "NaN" not in r["yazi"]
+
+
+def test_basinc_cizgisi_her_kesitin_kendi_hizini_kullanir(sayfa):
+    """10 m3/s: 4 m tünelde V²/2g = 0,032 m, 2 m boruda 0,516 m."""
+    r, _, dusey = _kesit(sayfa, KESIT)
+    enerji, basinc = r["enerji"], r["basinc"]
+    # Enerji çizgisi göl seviyesinden başlar: göl, ağız, tünel sonu, santral
+    agiz, tunel_sonu, santral = enerji[-3:]
+    fark = [
+        (y - x) / dusey
+        for x, y in (
+            (agiz[1], basinc[0][1]),
+            (tunel_sonu[1], basinc[1][1]),
+            (tunel_sonu[1], basinc[2][1]),
+            (santral[1], basinc[3][1]),
+        )
+    ]
+    assert fark == pytest.approx([0.0323, 0.0323, 0.5164, 0.5164], abs=0.01)
+
+
+def test_aciklama_gizliyken_hiz_uyarisi_kalir(sayfa):
+    """25 m3/s, tek 2 m boru: V = 7,96 m/s, 7 m/s sınırının üstünde."""
+    ornegi_ac(sayfa)
+    sayfa.evaluate(
+        """async () => {
+        const u = (await import('./uygulama.js')).ortak;
+        u.degistir(() => { const s = u.proje().santraller[u.secili()].santral; s.turbin_maks_m3s = 25;
+          Object.assign(s.makine, { boru_capi_m: 2, boru_boyu_m: 400, boru_adedi: 1 }); });
+        }"""
+    )
+    ekrana_git(sayfa, "model", "suyolu")
+    uyari = sayfa.locator("main .bilgi", has_text="Hız 7 m/s üstünde")
+    aciklama = sayfa.locator("main p.not", has_text="Boyutlar ölçülüdür")
+    expect(uyari).to_be_visible()
+    expect(aciklama).to_be_visible()
+    sayfa.get_by_role("menuitem", name="Görünüm").click()
+    sayfa.get_by_role("menuitemcheckbox", name="Açıklama yazıları").click()
+    expect(aciklama).to_be_hidden()
+    expect(uyari).to_be_visible()
+    sayfa.reload()
+    sayfa.wait_for_selector("body[data-hazir]")
+    expect(sayfa.locator("html")).to_have_attribute("data-aciklamasiz", re.compile(".*"))
 
 
 @pytest.mark.parametrize("tip", ["francis", "kaplan", "pelton", "capraz"])

@@ -1,6 +1,6 @@
 // Santral dinamiği ve türbinin içi: canlandırma, hız üçgenleri, grafikler. Kurallar: docs/kararlar/0018-santral-dinamigi.md
 import { BOYA, egri, h, RENK, s, sayi } from "./grafik.js";
-import { baslik, bilgi, hesapGirdisi, kart, not, olcu, secim, tesis } from "./ekranlar.js";
+import { baslik, bilgi, hesapGirdisi, kart, not, olcu, secim, sinirNotu, tesis } from "./ekranlar.js";
 import { turbinKesiti } from "./teknikcizim.js";
 import { birimli, birimIkili } from "./olcu.js";
 
@@ -233,7 +233,7 @@ export function turbinIciEkrani() {
         h("div", { class: "ikili" }, kart(null, egri({ baslik: "Yüke göre verim", birim: "%", xBirim: "% su", basamak: 1, xBasamak: 0, seriler: [{ ad: "Verim", renk: RENK.mavi, noktalar: r.satirlar.map((x) => [100 * x.yuk, 100 * x.verim]) }], dikey: [["en iyi nokta", 100 * r.en_iyi_yuk]] })),
           havali(r.tip) ? kart("Seçilen hız ve çap", alan("devir_dk", { ad: "Anma hızı", birim: "devir/dk", alt: 30, ust: 3000, bos: true }), not("Boşsa düşüye uygun hız seçilir. 50 Hz için hız 3000'in tam sayıya bölümüdür."))
             : kart("Seçilen hız ve kurulum", alan("devir_dk", { ad: "Anma hızı", birim: "devir/dk", alt: 30, ust: 3000, bos: true }), alan("kot_m", { ad: "Santralin deniz seviyesinden yüksekliği", birim: "m", alt: 0, ust: 5000, bos: true }),
-              not(`Boşsa düşüye uygun hız seçilir. ${kur < 0 ? `Kavitasyon olmaması için çark kuyruk suyunun en az ${sayi(-kur, 1)} m altına konmalı.` : `Çark kuyruk suyundan en çok ${sayi(kur, 1)} m yukarı konabilir; daha yüksekte kavitasyon başlar.`}`))));
+              not("Boşsa düşüye uygun hız seçilir."), sinirNotu(`${kur < 0 ? `Kavitasyon olmaması için çark kuyruk suyunun en az ${sayi(-kur, 1)} m altına konmalı.` : `Çark kuyruk suyundan en çok ${sayi(kur, 1)} m yukarı konabilir; daha yüksekte kavitasyon başlar.`}`))));
     } catch (e) { yer.replaceChildren(h("p", { class: "bilgi hata" }, e.message)); }
   })();
   return [baslik("turbinici", "Türbinin içi", h("button", { onclick: () => u.git("turbin") }, "Türbin tipini değiştir")), uniteSec && h("div", { class: "sol-form" }, kart(null, uniteSec), h("div", {})), yer];

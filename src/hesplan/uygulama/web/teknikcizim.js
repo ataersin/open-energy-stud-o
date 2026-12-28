@@ -39,15 +39,33 @@ export function yolKesiti(d) {
   const EN = 1000, BOY = 470, k = ++no, H = d.yukseklik_m, ek = Math.max(0, d.ek_dusu_m ?? 0), kuyruk = d.seviye_m - d.dusu_m, D = d.boru_capi_m, tunel = d.tunel_boyu_m ?? 0;
   const ust = H + Math.max(1, d.tepe_payi_m ?? 0.05 * H), alt = Math.min(kuyruk, -ek), ara = ust - alt, dag = tunel ? 0.22 * ara : 0, py = 285 / (ara + dag), y = (z) => 62 + (ust + dag - z) * py;
   const agiz = Math.min(d.seviye_m - 0.5, Math.max(D / 2, (d.en_az_m ?? 0.6 * H) - Math.max(D, 0.12 * H))), santral = alt - Math.min(D, 0.05 * ara);
-  const x0 = 250, x1 = 800, boy = d.boru_boyu_m + tunel, yatay = Math.sqrt(Math.max(boy ** 2 - (agiz - santral) ** 2, (0.2 * boy) ** 2)), px = (x1 - x0) / yatay;
-  const beton = d.tip === "beton", taban = Math.max(34, Math.min(150, (beton ? 0.8 : 3.5) * H * px)), sag = x0 + (beton ? taban : taban / 2), sol = beton ? x0 : x0 - taban / 2, tepeX = beton ? [x0, x0 + 12] : [x0 - 7, x0 + 7];
-  const xt = tunel ? x0 + (x1 - x0) * tunel / boy : null, zt = tunel ? agiz - 0.04 * (agiz - santral) : null, etekZ = Math.min(agiz, Math.max(santral, D));
-  const xa = beton ? x0 : sol + (tepeX[0] - sol) * agiz / ust, eksen = tunel ? [[xa, agiz], [xt, zt], [x1, santral]] : sag < x1 - 60 && agiz > etekZ ? [[xa, agiz], [sag, etekZ], [x1, santral]] : [[xa, agiz], [x1, santral]];
+  const x0 = 250, x1 = 800, boy = d.boru_boyu_m + tunel, beton = d.tip === "beton", tepeX = beton ? [x0, x0 + 12] : [x0 - 7, x0 + 7], zt = tunel ? agiz - 0.04 * (agiz - santral) : null, etekZ = Math.min(agiz, Math.max(santral, D));
+  // Yatay ölçek p (piksel/m) seçilince eksenin yeri. Boru ile tünelin yatay uzunluğu ayrı ayrı kendi boyundan ve kot farkından bulunur
+  const yerlestir = (p) => {
+    const taban = Math.max(34, Math.min(150, (beton ? 0.8 : 3.5) * H * p)), sag = x0 + (beton ? taban : taban / 2), sol = beton ? x0 : x0 - taban / 2, xa = beton ? x0 : sol + (tepeX[0] - sol) * agiz / ust;
+    const xt = tunel ? x1 - Math.sqrt(Math.max(0, d.boru_boyu_m ** 2 - (zt - santral) ** 2)) * p : null;
+    return { sag, sol, xt, eksen: tunel ? [[xa, agiz], [xt, zt], [x1, santral]] : agiz > etekZ ? [[xa, agiz], [sag, etekZ], [x1, santral]] : [[xa, agiz], [x1, santral]] };
+  };
+  const uzun = ([xa, za], [xb, zb], p) => Math.hypot((xb - xa) / p, zb - za);
+  // Boy, iki ucun kot farkından kısaysa yol ölçülü çizilemez
+  const olculu = tunel ? d.boru_boyu_m > zt - santral && tunel > agiz - zt : boy > agiz - santral;
+  let px = (x1 - x0) / (0.2 * boy);
+  if (olculu) {
+    let az = 1e-7, cok = 1e5;  // p büyüdükçe çizilen yol kısalır; istenen boyu veren p ikiye bölerek aranır
+    for (let i = 0; i < 90; i++) {
+      const p = Math.sqrt(az * cok), { eksen: e, xt } = yerlestir(p);
+      if (tunel ? xt > e[0][0] && uzun(e[0], e[1], p) > tunel : e.slice(1).reduce((t, n, j) => t + uzun(e[j], n, p), 0) > boy) az = p; else cok = p;
+    }
+    px = az;
+  }
+  const yerler = yerlestir(px), { sag, sol } = yerler;
+  if (tunel && !olculu) { yerler.xt = x0 + (x1 - x0) * tunel / boy; yerler.eksen[1][0] = yerler.xt; }
+  const { xt, eksen } = yerler;
   const yol = (l) => l.map(([x, z], i) => `${i ? "L" : "M"}${x} ${y(z)}`).join(""), kalin = Math.max(5, Math.min(13, D * py));
   // Zemin: tünelde dağ borunun üstündedir, açık boruda boru zemine oturur
   const yer = tunel ? [[sag, 0], [sag + 40, ust + 0.3 * dag], [(sag + xt) / 2, ust + 0.8 * dag], [xt, zt + 0.05 * ara], [x1 - 34, alt + 0.02 * ara]] : [[sag, 0], [x1 - 34, alt + 0.02 * ara]];
   const zeminYol = `M12 ${y(0.22 * H)} Q90 ${y(0.05 * H)} 170 ${y(0)} H${sag}${yer.slice(1).map(([x, z]) => `L${x} ${y(z)}`).join("")} V${y(alt) + 14} H${EN - 12}`;
-  const kayip = (d.surtunme_m ?? 0) + (d.yerel_m ?? 0) + (d.tunel_kaybi_m ?? 0), hizYuku = (d.hiz_m_s ?? 0) ** 2 / 19.62, e0 = d.seviye_m - (d.yerel_m ?? 0), e1 = d.seviye_m - kayip, et = e0 - (d.tunel_kaybi_m ?? 0), enerji = tunel ? [[x0, e0], [xt, et], [x1, e1]] : [[x0, e0], [x1, e1]];
+  const kayip = (d.surtunme_m ?? 0) + (d.yerel_m ?? 0) + (d.tunel_kaybi_m ?? 0), hizYuku = (d.hiz_m_s ?? 0) ** 2 / 19.62, tunelYuku = (d.tunel_hiz_m_s ?? 0) ** 2 / 19.62, e0 = d.seviye_m - (d.yerel_m ?? 0), e1 = d.seviye_m - kayip, et = e0 - (d.tunel_kaybi_m ?? 0), enerji = tunel ? [[x0, e0], [xt, et], [x1, e1]] : [[x0, e0], [x1, e1]];
   const kot = (z) => d.dere_kotu_m != null ? `${sayi(d.dere_kotu_m + z, 1)} m` : `${kotYaz(z, 1)} m`, yp = y(santral), boru = [cizgi(yol(eksen), "", { stroke: RENK.cizgi, "stroke-width": kalin + 3, fill: "none", "stroke-linejoin": "round" }), cizgi(yol(eksen), "", { stroke: "#dbeaf3", "stroke-width": kalin, fill: "none", "stroke-linejoin": "round" })], orta = tunel ? [(xt + x1) / 2, (zt + santral) / 2] : [(x0 + x1) / 2 + 40, (eksen.at(-2)[1] + santral) / 2], oranKat = py / px;
   return pafta(EN, BOY, "Su yolunun ölçülü boy kesiti", k, 
     s("path", { d: `M12 ${y(d.seviye_m)}H${x0}V${y(0)}H170Q90 ${y(0.05 * H)} 12 ${y(0.22 * H)}Z`, fill: `url(#su-${k})` }), s("path", { d: `M${x1 + 40} ${y(kuyruk)}H${EN - 12}V${y(alt) + 16}H${x1 + 40}Z`, fill: `url(#su-${k})` }),
@@ -55,22 +73,24 @@ export function yolKesiti(d) {
     !beton && boru,  // dolgu gövdenin yanından geçen boru gövdenin arkasında kalır
     s("path", { d: `M${sol} ${y(0) + 5}L${tepeX[0]} ${y(ust)}H${tepeX[1]}L${sag} ${y(0) + 5}Z`, fill: `url(#${beton ? "beton" : "dolgu"}-${k})`, class: "kalin" }),
     beton && boru, cizgi(yol(eksen), "eksen"),
-    tunel && ad((x0 + xt) / 2, y((agiz + zt) / 2), (x0 + xt) / 2 + 20, y((agiz + zt) / 2) + 34, `Tünel ${sayi(tunel)} m, Ø ${sayi(d.tunel_capi_m, 1)} m`),
+    tunel && ad((x0 + xt) / 2, y((agiz + zt) / 2), (x0 + xt) / 2 + 20, y((agiz + zt) / 2) + 34, `Tünel ${sayi(tunel)} m, Ø ${sayi(d.tunel_capi_m, 1)} m${d.tunel_hiz_m_s ? `, V = ${sayi(d.tunel_hiz_m_s, 1)} m/s` : ""}`),
     // Santral
     s("path", { d: `M${x1 - 20} ${yp + 16}V${y(alt) - 34}H${x1 + 44}V${yp + 16}Z`, fill: `url(#beton-${k})`, class: "kalin" }), s("rect", { x: x1 - 12, y: y(alt) - 27, width: 48, height: 20, fill: "#fff", stroke: RENK.ince }), s("circle", { cx: x1 + 6, cy: yp, r: 8, fill: "#fff", stroke: RENK.cizgi, "stroke-width": 1.6 }), cizgi(`M${x1 + 6} ${yp - 8}V${y(alt) - 16}M${x1 - 2} ${yp}h16`, "kalin"), s("rect", { x: x1 - 3, y: y(alt) - 22, width: 18, height: 10, fill: RENK.metal, stroke: RENK.cizgi }),
-    yaz(x1 + 12, y(alt) - 41, d.mw < 1 ? `${sayi(1000 * d.mw)} kW` : `${sayi(d.mw, d.mw < 10 ? 1 : 0)} MW`, "kalin", "middle"),
+    yaz(x1 + 22, y(alt) - 41, d.mw < 1 ? `${sayi(1000 * d.mw)} kW` : `${sayi(d.mw, d.mw < 10 ? 1 : 0)} MW`, "kalin", "middle"),
     // Seviyeler ve enerji çizgisi
     cizgi(`M12 ${y(d.seviye_m)}H${x0}`, "su"), cizgi(`M${x0} ${y(d.seviye_m)}H935`, "kesik"), Math.abs(y(H) - y(d.seviye_m)) > 14 && [cizgi(`M12 ${y(H)}H${x0}`, "kesik"), seviye(212, y(H), `Dolu göl ${kot(H)}`, "end")], d.en_az_m != null && y(d.en_az_m) - y(d.seviye_m) > 14 && [cizgi(`M12 ${y(d.en_az_m)}H${x0}`, "kesik"), seviye(212, y(d.en_az_m), `En az ${kot(d.en_az_m)}`, "end")],
     seviye(150, y(d.seviye_m), `Göl ${kot(d.seviye_m)}`, "end"), seviye(EN - 40, y(kuyruk), "", "end"), yaz(EN - 22, y(alt) + 34, `Kuyruk suyu ${kot(kuyruk)}`, "zeminde", "end"),
-    kayip > 0 && [cizgi(`M${x0} ${y(d.seviye_m)}L${yol(enerji).slice(1)}`, "enerji"), cizgi(yol(enerji.map(([x, z]) => [x, z - hizYuku])), "basinc")],
+    kayip > 0 && [cizgi(`M${x0} ${y(d.seviye_m)}L${yol(enerji).slice(1)}`, "enerji"), // Hız her kesitte farklıdır: tünelden boruya geçişte basınç çizgisi basamak yapar
+      cizgi(yol(tunel ? [[x0, e0 - tunelYuku], [xt, et - tunelYuku], [xt, et - hizYuku], [x1, e1 - hizYuku]] : enerji.map(([x, z]) => [x, z - hizYuku])), "basinc")],
     // Ölçüler
     olcu(x1 + 72, y(e1), x1 + 72, y(kuyruk), `Net düşü ${sayi(e1 - kuyruk, 1)} m`), cizgi(`M${x1} ${y(e1)}H${x1 + 78}`, "ince"), olcu(x1 + 112, y(d.seviye_m), x1 + 112, y(kuyruk), `Brüt düşü ${sayi(d.dusu_m, 1)} m`),
     kayip > 0 && yaz(x1 - 14, y(d.seviye_m) - 6, `Kayıp ${sayi(kayip, 2)} m`, "turuncu", "end"),
     ust * py > 30 && [olcu(sag + 16, y(ust), sag + 16, y(0), `${sayi(ust, 1)} m`, { yan: 1 }), cizgi(`M${tepeX[1]} ${y(ust)}H${sag + 22}`, "ince")],
     ad(orta[0], y(orta[1]), orta[0] + (tunel ? -26 : 20), y(orta[1]) + (tunel ? 40 : -34), `${d.adet > 1 ? `${sayi(d.adet)} boru, ` : ""}L = ${sayi(d.boru_boyu_m)} m, Ø ${sayi(D, 2)} m${d.hiz_m_s ? `, V = ${sayi(d.hiz_m_s, 1)} m/s` : ""}`, tunel ? "end" : "start"),
     // Gösterim
-    s("g", { transform: `translate(${EN - 330} 30)` }, cizgi("M0 0h26", "enerji"), yaz(32, 4, "Enerji çizgisi"), cizgi("M150 0h26", "basinc"), yaz(182, 4, "Basınç çizgisi")), cubuk(32, BOY - 48, px),
-    antet(EN, BOY, "Su yolu boy kesiti", `Düşey ölçek yatayın ${sayi(oranKat, oranKat < 10 ? 1 : 0)} katı. Ön tasarım`));
+    s("g", { transform: `translate(${EN - 330} 30)` }, cizgi("M0 0h26", "enerji"), yaz(32, 4, "Enerji çizgisi"), cizgi("M150 0h26", "basinc"), yaz(182, 4, "Basınç çizgisi")), olculu && cubuk(32, BOY - 48, px),
+    antet(EN, BOY, "Su yolu boy kesiti", olculu ? `Düşey ölçek yatayın ${sayi(oranKat, oranKat < 10 ? 1 : 0)} katı. Ön tasarım` : "Yatay ölçek temsili"),
+    !olculu && yaz(EN / 2, BOY - 46, "Yazılan boru veya tünel boyu iki ucun kot farkından kısa. Yatay uzunluklar temsilidir.", "turuncu", "middle"));
 }
 
 // Gövdenin en kesiti; yatay ve düşey ölçek aynıdır. r: "govde" isteğinin sonucu

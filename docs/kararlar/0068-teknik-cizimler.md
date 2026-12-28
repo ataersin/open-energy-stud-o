@@ -8,11 +8,13 @@ Kod: `web/teknikcizim.js`. Ata daha profesyonel çizim istedi (0066, 5. madde).
 | Gövde en kesiti | Gövde hesabı | Bütün ölçüler; yatay ve düşey ölçek aynı | Kil çekirdek |
 | Türbin kesiti | Türbinin içi | Çark çapı, devir, kuyruk suyunun sınır konumu (yazıyla) | Salyangoz, emme borusu, mil ve kanat oranları |
 
-- Boy kesitinde düşey ölçek yataydan farklıdır; kaç katı olduğu çizimin altında yazar. Boru, eksen boyunca ölçülen boyundan yatay
-  uzunluğa çevrilir. Göl, düşünün tanımlandığı orta seviyededir; bu yüzden brüt düşü ekrandaki düşüyle aynıdır.
-- Enerji çizgisi göl seviyesinden yerel kayıp ve sürtünme düşülerek, basınç çizgisi bunun hız yüksekliği (V²/2g) kadar altına çizilir.
-  Yerel kaybın tamamı boru ağzında gösterilir.
+- Boy kesitinde düşey ölçek yataydan farklıdır; kaç katı olduğu çizimin altında yazar. Boru ile tünelin yatay uzunluğu ayrı ayrı,
+  kendi boyundan ve iki ucunun kot farkından bulunur. Yazılan boy bu farktan kısaysa yatay ölçek çubuğu çizilmez, çizimde yatay
+  uzunlukların temsili olduğu yazar. Göl, düşünün tanımlandığı orta seviyededir; bu yüzden brüt düşü ekrandaki düşüyle aynıdır.
+- Enerji çizgisi göl seviyesinden yerel kayıp ve sürtünme düşülerek, basınç çizgisi bunun o kesitteki hız yüksekliği (V²/2g) kadar
+  altına çizilir; çap tünelden boruya geçerken değiştiği için basınç çizgisi orada basamak yapar. Yerel kaybın tamamı boru ağzında
+  gösterilir.
 - Deniz seviyesinden kot biliniyorsa o, bilinmiyorsa dere yatağına göre kot yazılır.
 - Pelton'da en çok iki meme çizilir; fazlası yazıyla belirtilir.
-- **Açıklamalar:** Görünüm menüsündeki "Açıklama yazıları" kapatılınca soluk açıklama paragrafları gizlenir. Uyarı kutuları, tablolar ve
-  değerler gizlenmez. Tercih bilgisayara aittir, projeye yazılmaz.
+- **Açıklamalar:** Görünüm menüsündeki "Açıklama yazıları" kapatılınca soluk açıklama paragrafları gizlenir. Uyarı kutuları, tablolar,
+  değerler ve hesabın sınırını söyleyen yazılar (`sinirNotu`) gizlenmez. Tercih bilgisayara aittir, projeye yazılmaz.
