@@ -27,10 +27,39 @@ Claude'un önerdiği sıra: A1, A3 ile A4 birlikte, A2, A5 ile A6 birlikte, A7, 
 - **A3, A4:** İşlem kaydı kapalı başlar (durum çubuğundan açılır), sonuç ekranı zaman eksenli büyük grafik + altında tablo olur.
 - **A5, A6:** tek "Üretim planı" ekranı; süre, adım ve ünite kuralı onun ayarıdır. Hiçbir işlev silinmez, yalnız yeri değişir.
 
-## Formül ve hesap (ChatGPT)
+ChatGPT sıraya katıldı; eki: şablonları kârlı göstermek amaç olmasın, bir tutarlı ve bir bilerek bozuk örnek ayrı etiketlensin. Örnek 7 günlük
+fiyat tablosunun kaynağı ve "örnek" olduğu yazsın. "Araştırma ve eğitim" yazısı sonuçta ve raporda kalsın.
 
-Bekleniyor.
+## Formül ve hesap (ChatGPT buldu, Claude çalıştırıp denetledi)
 
-## Piyasa karşılaştırması (ChatGPT)
+| No | Bulgu | Denetim | Claude'un derecesi |
+|---|---|---|---|
+| F1 | Su darbesi hesabı 200.000 adımda sessizce kesiliyor (`su_yolu.py`, `su_darbesi`) | **Doğru.** 20 m boru, 300 s kapanma: hesap 85,2 s'de bitiyor. 44 m boruda 188 s'yi geçen, 100 m boruda 426 s'yi geçen hesapta olur; başlangıçtaki 6 s etkilenmez | Gerçek hata, seyrek |
+| F2 | IRR iki yakın kökü kaçırıp üçüncüyü tek sonuç gibi veriyor (`ekonomi.py`, `irr`) | **Doğru.** [-100; 340,03; -385,069; 145,24] için %20 veriyor, kökler %10,01, %10,02 ve %20. [-100; 220; -121] için "yok" diyor, %10 çift kök | Gerçek hata; işareti birden çok değişen akışta olur, olağan HES yatırımında beklenmez |
+| F3 | YEKDEM ve yıllık gelir | Yıllık plan üç saatlik ortalama fiyat kullanıyor (0008'de yazılı, denemede gelir farkı %0,4). YEKDEM endeksi resmî dönem örneğiyle sınanmadı | Hata değil, doğrulama eksiği |
 
-Bekleniyor.
+Güç, boru kaybı, göl dengesi ve su itkisi için ChatGPT bağımsız sayı verdi; teste eklenebilir. Bu bir kod incelemesidir: ChatGPT programı çalıştırmadı.
+
+## Piyasa karşılaştırması (ChatGPT; ürün sayfalarından, programlar denenmedi)
+
+| Konu | Kimde var | Bizde |
+|---|---|---|
+| Yedek kapasite (yan hizmet) piyasasını planla birlikte çözme | SHOP | yok |
+| Fiyat ve su belirsizken tek plan (olasılıklı çözüm) | SHOP | suyun değerinde ve fiyat riskinde var, haftalık planda yok |
+| Basınçlı su yolunu paylaşan ünite ve santraller | SHOP | ortak boru kaybı var, dallı tünel ağı yok |
+| Su tahminini ölçümle düzenli düzeltme ve hata karnesi | HYDROGRID | akış ayarı elle; ölçüm verisi gerekir |
+| Fizibilitedeki beklenti ile gerçekleşen üretimin izlenmesi | RETScreen | haftalık karne var, yıllık ve portföy yok |
+| Girdi, denetim, çözüm, sonuç ve kıyasın tek akışta olması | RUBIS, CMG | parçalar var, akış dağınık (A3 - A6) |
+
+## Ortak öncelik önerisi
+
+1. Tutarlı şablon ve tek "Tasarım denetimi" tablosu (A1); F1 ve F2 düzeltmesi bununla girer.
+2. Büyük grafikli sonuç ekranı, geniş çalışma alanı (A3, A4).
+3. EPİAŞ'sız da dolu açılan, "örnek" etiketli 7 günlük tablo (A2).
+4. Tek üretim planı ekranı, kısa menü (A5, A6).
+5. Teknik kesit çizimleri, katlanan açıklamalar (A7, A8).
+6. Fiyat ve su belirsizliğini hesaba katan haftalık plan.
+7. Yan hizmet piyasası.
+8. Yıllık beklenti / gerçekleşen ve birden çok santral raporu; YEKDEM'i resmî dönemle sınama.
+
+Fark: ChatGPT F1 ve F2'yi tek başına ilk sıraya koydu; Claude ikisi de seyrek olduğu için 1. maddeyle birlikte alır.
