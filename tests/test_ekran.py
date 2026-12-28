@@ -2311,6 +2311,26 @@ def test_karlilik_bolgenin_gunluk_akisini_kullanir(sayfa):
     expect(main.get_by_label("Aylara dağılım")).to_have_value("guneydogu")
 
 
+def test_ptf_verisiz_hafta_ornegi_yalniz_gorunum(sayfa):
+    """Geçmiş yokken 168 sentetik hücre görünür; fiyat verisine veya modele yazılmaz."""
+    oku = """async () => { const p = (await import("./uygulama.js")).ortak.proje();
+        return [p.ptf ?? null, p.fiyat_tl_mwh, p.seri_kaynagi ?? null]; }"""
+    sayfa.evaluate("""async () => { const u = (await import("./uygulama.js")).ortak;
+        u.degistir((p) => { delete p.ptf; }); }""")
+    once = sayfa.evaluate(oku)
+    ekrana_git(sayfa, "piyasa", "ptf")
+    ornek = sayfa.locator("#ptf-ornek-hafta")
+    expect(ornek).to_be_visible()
+    expect(ornek.locator("thead th")).to_have_count(8)
+    expect(ornek.locator("tbody tr")).to_have_count(24)
+    expect(ornek.locator("tbody td")).to_have_count(168)
+    assert ornek.locator("tbody td small").all_inner_texts() == ["Örnek veri"] * 168
+    expect(sayfa.locator("main")).to_contain_text("gerçek PTF veya tahmin değildir")
+    expect(sayfa.locator("#ptf-hafta-kullan")).to_have_count(0)
+    expect(ornek.locator("button")).to_have_count(0)
+    assert sayfa.evaluate(oku) == once
+
+
 def test_ptf_tahmini_tablosu(sayfa):
     ekrana_git(sayfa, "piyasa", "ptf")
     main = sayfa.locator("main")
@@ -2377,6 +2397,7 @@ def test_ptf_sayfasi_ile_piyasa_ayni_tabloyu_gosterir(sayfa):
         assert hucreler[0].replace("\n", "") == ilk_hucre
         assert turler == [tur] + ["Tahmin"] * 6
         assert oku("ptf") == (hucreler, turler)
+        expect(sayfa.locator("#ptf-ornek-hafta")).to_have_count(0)
         # Karışık serinin kaynağı modelde tahmindir; dağılımı künyeye yazılır
         sayfa.locator("#ptf-hafta-kullan").click()
         expect(sayfa.locator("#durum")).to_contain_text("Haftanın fiyatı modele yazıldı")
@@ -2720,6 +2741,9 @@ def test_f5_hesaplar_gostergeler_ve_gunluk(sayfa):
     sayfa.keyboard.press("Control+j")
     expect(gunluk).to_be_hidden()
     # Tercih bu bilgisayarda saklanır
+    sayfa.wait_for_function(
+        """async () => (await (await import('./uygulama.js')).ortak.istek('tercihler', {})).gunluk === false"""
+    )
     sayfa.wait_for_timeout(300)
     assert sunucu_modulu.ISLEMLER["tercihler"]({})["gunluk"] is False
     # Girdi değişince eski üretim gösterge olarak kalmaz
@@ -2728,6 +2752,26 @@ def test_f5_hesaplar_gostergeler_ve_gunluk(sayfa):
     kutu.fill("70")
     kutu.press("Tab")
     expect(sayfa.locator("[data-gosterge='Plan üretimi'] b")).to_have_text("–")
+
+
+def test_tercih_tiklama_sirasiyla_yazilir(sayfa, monkeypatch):
+    """İlk istek sunucuda gecikse de son söylenen tercih kalır."""
+    yaz, gelen = sunucu_modulu.ISLEMLER["tercih_yaz"], []
+
+    def yavas(i):
+        if i["deger"] is True:
+            time.sleep(0.6)
+        gelen.append(i["deger"])
+        return yaz(i)
+
+    monkeypatch.setitem(sunucu_modulu.ISLEMLER, "tercih_yaz", yavas)
+    ornegi_ac(sayfa)
+    dugme = sayfa.locator("#gunluk-dugme")
+    dugme.click()
+    dugme.click()
+    sayfa.wait_for_timeout(1500)
+    assert gelen == [True, False]
+    assert sunucu_modulu.ISLEMLER["tercihler"]({})["gunluk"] is False
 
 
 def test_plan_hesabi_durdurulur(sayfa, monkeypatch):

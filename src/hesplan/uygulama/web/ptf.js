@@ -3,7 +3,7 @@ import { cubuk, h, isi, katkilar, paylar, RENK, sacilim, sayi, zamanGrafikleri }
 import { acilir, baslik, bilgi, kart, konular, not, olcu, secim } from "./ekranlar.js";
 import { birimli, birimIkili } from "./olcu.js";
 import { eskiFiyat } from "./piyasa.js";
-import { haftaKaynagi, haftaTahmini } from "./ptfhafta.js";
+import { haftaKaynagi, haftaTahmini, ornekHaftaKarti } from "./ptfhafta.js";
 
 let u;
 export const bagla = (uygulama) => { u = uygulama; };
@@ -133,7 +133,7 @@ function nasil(p, r) {
 // tam: ayrıntı bitmeden ekran verilmez (rapor)
 export async function ptfEkrani({ tam = false } = {}) {
   const p = u.proje().ptf;
-  if (!p) return [baslik("ptf", "PTF tahmini"), h("p", {}, "Yarının, haftanın, ayın veya yılın fiyatını tahmin eder ve saat saat tablo olarak gösterir. Üretim planı bu fiyata göre yapılır."), bilgi("Tahmin için önce geçmiş fiyat gerekir: EPİAŞ dosyasını seçin ya da yalnız denemek için uydurma geçmiş kullanın."), kart("Geçmiş fiyatlar", gecmisGirisi()), nasil(null, null)];
+  if (!p) return [baslik("ptf", "PTF tahmini"), ornekHaftaKarti(), h("p", {}, "Yarının, haftanın, ayın veya yılın fiyatını tahmin eder ve saat saat tablo olarak gösterir. Üretim planı bu fiyata göre yapılır."), bilgi("Tahmin için önce geçmiş fiyat gerekir: EPİAŞ dosyasını seçin ya da yalnız denemek için uydurma geçmiş kullanın."), kart("Geçmiş fiyatlar", gecmisGirisi()), nasil(null, null)];
   const gun = p.fiyat_tl_mwh.length / 24, son = gunEkle(p.ilk_gun, gun);
   // Üstteki tablo, Piyasa ekranındakiyle aynı hesaptan gelir
   const v = await u.istek("epias_goster", { gun: 7 }), hafta = await haftaTahmini(p, v.yarin.gun);

@@ -167,9 +167,9 @@ function komutAra() {
 
 // ---- Tema ve tercihler ----
 function temaUygula() { document.documentElement.dataset.tema = tema === "sistem" ? (KOYU.matches ? "koyu" : "acik") : tema; }
-async function temaSec(k) { tema = k; temaUygula(); await u.istek("tercih_yaz", { ad: "tema", deger: k }); }
+async function temaSec(k) { tema = k; temaUygula(); await gunluk.tercihGonder("tema", k); }
 export const tercih = (ad) => tercihler[ad];
-export async function tercihYaz(ad, deger) { tercihler = await u.istek("tercih_yaz", { ad, deger }); }
+export async function tercihYaz(ad, deger) { tercihler = await gunluk.tercihGonder(ad, deger); }
 export async function tercihleriAl() {
   const t = await u.istek("tercihler");
   tercihler = t; tema = t.tema; temaUygula(); aciklamaUygula(); gunluk.ac(t.gunluk); await dil.sec(t.dil);
